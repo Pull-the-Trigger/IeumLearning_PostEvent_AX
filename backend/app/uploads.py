@@ -42,25 +42,25 @@ class SyncSettingsBody(BaseModel):
 def _read_upload(file):
     fname = unicodedata.normalize("NFC", os.path.basename(file.filename or ""))
     if not fname.lower().endswith(".xlsx"):
-        raise HTTPException(400, f"엑셀(.xlsx) 파일만 올릴 수 있습니다: {fname or '(이름 없음)'}")
+        raise HTTPException(400, f"엑셀(.xlsx) 파일만 올릴 수 있어요: {fname or '(이름 없음)'}")
     data = file.file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
-        raise HTTPException(400, "파일이 5MB 보다 큽니다.")
+        raise HTTPException(400, "파일이 5MB 보다 커요.")
     if not data:
-        raise HTTPException(400, "빈 파일입니다.")
+        raise HTTPException(400, "빈 파일이에요.")
     return fname, data
 
 
 def _event(con, event_id):
     ev = con.execute(f"SELECT {th.EVENT_COLS} FROM events WHERE event_id = ?", [event_id]).fetchone()
     if ev is None:
-        raise HTTPException(404, f"행사 {event_id} 가 없습니다.")
+        raise HTTPException(404, f"행사 {event_id} 가 없어요.")
     return dict(ev)
 
 
 def _guard_after_event(ev, t):
     if ev["event_date"] and ev["event_date"] > t.isoformat():
-        raise HTTPException(409, f"아직 행사 전입니다 (행사일 {ev['event_date']}, 기준일 {t.isoformat()}).")
+        raise HTTPException(409, f"아직 행사 전이에요 (행사일 {ev['event_date']}, 기준일 {t.isoformat()}).")
 
 
 def _status(con, ev, now):
@@ -97,30 +97,29 @@ def _analyze_attendance(con, ev, fname, data):
     errors, warnings = [], []
     cfg = bt.read_config()
     if eid in cfg.get("exclude_events", []) or eid in bp.MAP["test_events"]:
-        errors.append(f"{eid} 는 감사 메일을 만들지 않는 행사(테스트·제외)입니다.")
+        errors.append(f"{eid} 는 감사 메일을 만들지 않는 행사(테스트·제외)예요.")
     fid = bp.file_event_id(fname)
     if fid is None:
-        warnings.append(f"파일 이름에 행사 ID(E00)가 없습니다. {eid} 명단으로 봅니다.")
+        warnings.append(f"파일 이름에 행사 ID가 없어서 {eid} 명단으로 봐요.")
     elif fid != eid:
-        errors.append(f"다른 행사({fid})의 명단 파일입니다. {eid} 명단 파일을 올려 주세요.")
+        errors.append(f"다른 행사({fid})의 명단 파일이에요. {eid} 명단 파일을 올려 주세요.")
 
     start = len(bp.errors)
     try:
         recs, steps, _ = bp.parse_participation_file(io.BytesIO(data), fname, eid)
     except Exception as e:  # 엑셀이 아니거나 깨진 파일
         bp.take_errors(start)
-        raise HTTPException(400, f"엑셀 파일을 읽지 못했습니다: {e}")
+        raise HTTPException(400, f"엑셀 파일을 읽지 못했어요: {e}")
     file_errors = bp.take_errors(start)
 
     columns = {col: field for col, (field, _) in steps.items()}
     mapped = {f for f in columns.values() if f and f != "(무시)"}
     missing_cols = [label for f, label in REQUIRED_LABELS.items() if f not in mapped]
     for label in missing_cols:
-        errors.append(f"{label} 열을 찾지 못했습니다.")
+        errors.append(f"{label} 열을 찾지 못했어요.")
+    # 열별 문제(row 없음)는 warnings 에 넣지 않음: 열 변환 결과(columns)에 그대로 나와서 중복
     for e in file_errors:
-        if e["row"] is None and e["column"]:
-            warnings.append(f"'{e['column']}' 열은 쓰지 않습니다 ({e['reason']}).")
-        elif e["reason"].startswith("값 사전에 없는 값"):
+        if e["row"] is not None and e["reason"].startswith("값 사전에 없는 값"):
             warnings.append(f"{e['row']}행 [{e['column']}]: {e['reason']}")
 
     valid, seen, missing, dup = [], set(), 0, 0
@@ -134,11 +133,11 @@ def _analyze_attendance(con, ev, fname, data):
         seen.add(r["email"])
         valid.append(r)
     if missing:
-        warnings.append(f"이메일·이름·출석 중 빈 칸이 있는 {missing}행은 빼고 저장합니다.")
+        warnings.append(f"이메일·이름·출석 중 빈 칸이 있는 {missing}행은 빼고 저장해요.")
     if dup:
-        warnings.append(f"같은 이메일이 두 번 이상 나온 {dup}행은 첫 행만 저장합니다.")
+        warnings.append(f"같은 이메일이 두 번 이상 나온 {dup}행은 첫 행만 저장해요.")
     if mapped >= set(REQUIRED_LABELS) and not valid:
-        errors.append("저장할 수 있는 행이 없습니다.")
+        errors.append("저장할 수 있는 행이 없어요.")
 
     known = {r[0] for r in con.execute("SELECT email FROM customers")}
     preview = {
@@ -159,7 +158,7 @@ def attendance_preview(event_id: str, file: UploadFile = File(...)):
         ev = _event(con, event_id)
         preview, _ = _analyze_attendance(con, ev, fname, data)
         if ev["event_date"] and ev["event_date"] > today().isoformat():
-            preview["errors"].append(f"아직 행사 전입니다 (행사일 {ev['event_date']}). 행사가 끝난 뒤 올려 주세요.")
+            preview["errors"].append(f"아직 행사 전이에요 (행사일 {ev['event_date']}). 행사가 끝난 뒤 올려 주세요.")
             preview["canSave"] = False
         return preview
     finally:
@@ -188,7 +187,7 @@ def attendance_save(event_id: str, file: UploadFile = File(...)):
 
         upload_id, drafts = _transaction(con, work)
         if drafts["frozen"]:
-            preview["warnings"].append("감사 메일이 이미 발송된 행사라 명단만 저장하고 초안은 바꾸지 않았습니다.")
+            preview["warnings"].append("감사 메일이 이미 발송된 행사라 명단만 저장하고 초안은 바꾸지 않았어요.")
         return {**preview, "uploadId": upload_id, "uploadedAt": now, "drafts": _drafts_out(drafts),
                 **_status(con, ev, now)}
     finally:
@@ -237,26 +236,26 @@ def _analyze_survey_file(con, ev, fname, data, t):
         rows = bp.parse_surveys_file(io.BytesIO(data), fname)
     except ValueError as e:  # '응답' 시트 없음 등
         bp.take_errors(start)
-        raise HTTPException(400, f"설문 파일을 읽지 못했습니다 ('응답' 시트가 있어야 합니다): {e}")
+        raise HTTPException(400, f"설문 파일을 읽지 못했어요 ('응답' 시트가 있어야 해요): {e}")
     except Exception as e:
         bp.take_errors(start)
-        raise HTTPException(400, f"엑셀 파일을 읽지 못했습니다: {e}")
+        raise HTTPException(400, f"엑셀 파일을 읽지 못했어요: {e}")
     for e in bp.take_errors(start):
         warnings.append(f"{e['row']}행 [{e['column']}]: {e['reason']}" if e["row"] else
-                        f"'{e['column']}' 열은 쓰지 않습니다 ({e['reason']}).")
+                        f"'{e['column']}' 열은 쓰지 않아요 ({e['reason']}).")
     if not any(r.get("event_id") for r in rows):
-        errors.append("행사 ID 열을 찾지 못했습니다.")
+        errors.append("행사 ID 열을 찾지 못했어요.")
     if not any(r.get("response_date") for r in rows):
-        errors.append("응답일 열을 찾지 못했습니다.")
+        errors.append("응답일 열을 찾지 못했어요.")
     new, stats = _survey_candidates(con, ev["event_id"], rows, t)
     if not errors and not stats["eventRows"]:
-        errors.append(f"이 파일에 {ev['event_id']} 응답이 없습니다.")
+        errors.append(f"이 파일에 {ev['event_id']} 응답이 없어요.")
     if stats["otherEventRows"]:
-        warnings.append(f"다른 행사 응답 {stats['otherEventRows']}행은 넣지 않습니다.")
+        warnings.append(f"다른 행사 응답 {stats['otherEventRows']}행은 넣지 않아요.")
     if stats["futureRows"]:
-        warnings.append(f"응답일이 기준일({t.isoformat()}) 뒤이거나 비어 있는 {stats['futureRows']}행은 넣지 않습니다.")
+        warnings.append(f"응답일이 기준일({t.isoformat()}) 뒤이거나 비어 있는 {stats['futureRows']}행은 넣지 않아요.")
     if stats["unknownEmailRows"]:
-        warnings.append(f"명단에 없는 이메일 {stats['unknownEmailRows']}건은 이메일 없이(익명) 넣습니다.")
+        warnings.append(f"명단에 없는 이메일 {stats['unknownEmailRows']}건은 이메일 없이(익명) 넣어요.")
     preview = {"eventId": ev["event_id"], "fileName": fname, "rowCount": len(rows), **stats,
                "errors": errors, "warnings": warnings, "canSave": not errors}
     return preview, new
@@ -270,7 +269,7 @@ def survey_file_preview(event_id: str, file: UploadFile = File(...)):
         ev = _event(con, event_id)
         preview, _ = _analyze_survey_file(con, ev, fname, data, today())
         if ev["event_date"] and ev["event_date"] > today().isoformat():
-            preview["errors"].append(f"아직 행사 전입니다 (행사일 {ev['event_date']}). 행사가 끝난 뒤 올려 주세요.")
+            preview["errors"].append(f"아직 행사 전이에요 (행사일 {ev['event_date']}). 행사가 끝난 뒤 올려 주세요.")
             preview["canSave"] = False
         return preview
     finally:
@@ -309,7 +308,7 @@ def _connection(con, event_id):
     try:
         r = con.execute("SELECT * FROM survey_connections WHERE event_id = ?", [event_id]).fetchone()
     except Exception:
-        raise HTTPException(503, "survey_connections 표가 없습니다. python backend/db/load.py 를 먼저 실행해 주세요.")
+        raise HTTPException(503, "survey_connections 표가 없어요. python backend/db/load.py 를 먼저 실행해 주세요.")
     return dict(r) if r else None
 
 
@@ -335,9 +334,9 @@ def survey_sync_get(event_id: str):
 def survey_sync_save(event_id: str, body: SyncSettingsBody):
     url = (body.sheetUrl or "").strip()
     if body.connected and not url:
-        raise HTTPException(400, "연결하려면 응답 시트 주소가 있어야 합니다.")
+        raise HTTPException(400, "연결하려면 응답 시트 주소가 있어야 해요.")
     if url and not bt.URL_RE.fullmatch(url):
-        raise HTTPException(400, f"응답 시트 주소는 http:// 또는 https:// 로 시작하고 공백·'@'가 없어야 합니다: {url}")
+        raise HTTPException(400, f"응답 시트 주소는 http:// 또는 https:// 로 시작하고 공백·'@'가 없어야 해요: {url}")
     con = ma.open_db()
     try:
         _event(con, event_id)
@@ -363,11 +362,11 @@ def survey_sync_pull(event_id: str):
         t, now = today(), ma.now_str()
         c = _connection(con, event_id)
         if not c or c["connected"] != "Y":
-            raise HTTPException(409, "설문 응답 시트가 연결되지 않았습니다. 먼저 연결해 주세요.")
+            raise HTTPException(409, "설문 응답 시트가 연결되지 않았어요. 먼저 연결해 주세요.")
         _guard_after_event(ev, t)
         paths = sorted(glob.glob(SURVEY_SOURCE_GLOB))
         if not paths:
-            raise HTTPException(503, "시뮬레이션 원본(data/raw/02_*.xlsx)이 없습니다.")
+            raise HTTPException(503, "시뮬레이션 원본(data/raw/02_*.xlsx)이 없어요.")
         start = len(bp.errors)
         rows = bp.parse_surveys_file(paths[0], os.path.basename(paths[0]))
         bp.take_errors(start)
