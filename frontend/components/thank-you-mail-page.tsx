@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, CalendarCheck, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardList, History, Info, Lock, RotateCcw, Save, Search, Send, Settings2, Upload, UserPlus, Users, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, CalendarCheck, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardList, History, Info, Lock, RotateCcw, Save, Search, Send, Settings2, Upload, UserPlus, Users, X } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { StatusText } from "@/components/status-text";
 import { PageHeader } from "@/components/page-header";
@@ -501,7 +501,7 @@ export function ThankYouMailPage() {
         {approvalNotice && <NoticeBanner notice={approvalNotice} />}
         {event.status === "review" ? <>
           <div className="thank-you-bar-row">
-            <div className="thank-you-bar-count"><strong>최종 발송 {finalCount}명</strong>{overdue && <span className="thank-you-danger-text">발송 기한({md(event.sendBy)})이 지났어요.<br />확인 후 바로 보내 주세요.</span>}</div>
+            <div className="thank-you-bar-count"><strong>최종 발송 {finalCount}명</strong>{overdue && <span className="thank-you-danger-text thank-you-bar-alert"><AlertCircle size={16} aria-hidden="true" /><span>발송 기한({md(event.sendBy)})이 지났어요.<br />확인 후 바로 보내 주세요.</span></span>}</div>
             <div className="thank-you-bar-schedule"><span className="thank-you-bar-label" id="send-at-label">발송 일시</span><div className="thank-you-bar-inputs" role="group" aria-labelledby="send-at-label"><DatePicker value={schedule.date} onChange={(date) => setSchedule({ date })} clearable={false} calendarIcon ariaLabel="발송 날짜" /><TimeSelect value={schedule.time} onChange={(time) => setSchedule({ time })} /></div></div>
             <div className="thank-you-bar-actions"><button className="secondary-button" type="button" onClick={() => requestConfirmation("immediate")} disabled={!canApprove}><Send size={15} /> 지금 발송</button><button className="primary-button" type="button" onClick={() => requestConfirmation("scheduled")} disabled={!canApprove}><CalendarCheck size={15} /> 예약 발송</button></div>
           </div>
@@ -519,7 +519,7 @@ export function ThankYouMailPage() {
       </section>
 
       <details className="mail-card thank-you-history" key={`history-${event.eventId}-${event.status}`} open={isSent}>
-        <summary><History size={15} /> 발송 이력{!isSent && <span>없음</span>}</summary>
+        <summary>발송 이력{!isSent && <span>없음</span>}</summary>
         <div className="history-list">{isSent ? <div className="history-row"><span className="history-icon"><History size={16} /></span><span className="history-line">{event.sentSource === "record" ? md(event.sentAt) : mdTime(event.sentAt)} · {serverFinalCount}명 발송 · 제외 {event.excludedCount}명{event.approvedBy ? ` · 승인 ${event.approvedBy}` : ""}</span></div> : <EmptyState message="아직 발송된 감사 메일이 없습니다." />}</div>
       </details>
     </>;
