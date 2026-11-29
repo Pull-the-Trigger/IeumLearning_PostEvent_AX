@@ -1381,7 +1381,7 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .survey-admin-compact .survey-response-pagination { margin-top: 12px; }
 .survey-admin-compact .survey-response-pagination .page-button { width: 32px; height: 32px; border-radius: 8px; }
 
-/* 업로드 창 (만족도 설문 응답 업로드 · 참석 명단 업로드 · 명단 수정): 머리 17px + "행사명 · MM.DD", 섹션 간격 16px, 파일 칸 하나에 오류까지 */
+/* 업로드 창 (만족도 설문 응답 업로드 · 참석 명단 업로드 · 참석 명단 수정): 머리 17px + "행사명 · MM.DD", 섹션 간격 16px, 파일 칸 하나에 오류까지 */
 .upload-modal .modal-header { padding: 20px 24px 16px; }
 .upload-modal .modal-header h2 { margin: 0 0 4px; font-size: 17px; font-weight: 700; }
 .upload-modal .modal-header p { margin: 0; color: var(--text-secondary); font-size: 13px; }

@@ -200,7 +200,7 @@ def _detail(con, event_id, now):
 
 
 def load_exclusions(con, event_id):
-    """저장된 제외 이메일 (명단 수정으로 빠진 사람 포함, 부르는 쪽이 지금 초안과 겹치는 사람만 씀)."""
+    """저장된 제외 이메일 (참석 명단 수정으로 빠진 사람 포함, 부르는 쪽이 지금 초안과 겹치는 사람만 씀)."""
     try:
         return {r[0] for r in con.execute("SELECT email FROM thanks_exclusions WHERE event_id = ?", [event_id])}
     except sqlite3.OperationalError:
