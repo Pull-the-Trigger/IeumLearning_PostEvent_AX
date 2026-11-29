@@ -147,6 +147,12 @@
 - 아이콘만 있는 버튼에는 `aria-label`을 단다.
 - 버튼 문구는 짧은 동사형 2~5글자로 쓴다 (저장, 연결, 동기화, 지금 발송, 예약 발송, 기본 문안 복원). 같은 동작에는 같은 문구를 쓰고, 확인창·안내 문구 안에서 버튼을 가리킬 때도 같은 이름을 쓴다.
 
+### 5-1. 선택 상자 (select)
+
+- 모양은 `globals.css`의 공통 `select` 규칙 하나만 쓴다: `appearance: none` + 오른쪽 ChevronDown(`--select-chevron`, 14px) + `padding-right: 32px`, `--bg-card` 배경, `--border` 테두리, 모서리 `--radius`, 포커스 때 `--accent` 테두리, 막힘은 `--bg-subtle` 배경 + `--icon-muted` 글자.
+- 크기는 두 가지: 기본 40px / 14px, 작은 크기 32px / 13px (`className="select-sm"`, 표 아래 페이지 크기 `.pagination select`는 자동으로 작은 크기).
+- 화면별 CSS는 너비·최소 너비만 정한다. 패딩·색·테두리·모서리·화살표를 다시 쓰지 않고, 화살표 아이콘을 따로 그리지 않는다.
+
 ## 6. 화면 구성 패턴
 
 ### 6-1. 페이지 머리

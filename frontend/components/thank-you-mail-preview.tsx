@@ -10,7 +10,7 @@
  *   저장 안 한 변경이 없을 때 이 글자와 실제 초안(API)을 비교해 다르면 알린다.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, Pencil } from "lucide-react";
+import { Pencil } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { StatusText } from "@/components/status-text";
 import type { ThanksRecipient, ThanksTemplate } from "@/lib/thanks-api";
@@ -150,7 +150,7 @@ export function MailContentPreview({ template, draft, recipients, excluded, even
       <div className="select-wrap"><select value={person.email} onChange={(e) => { setEmail(e.target.value); setEditing(null); }} aria-label="미리볼 받는 사람">
         {asking.length > 0 && <optgroup label={`설문 요청 포함 (${asking.length}명)`}>{asking.map((item) => <option key={item.email} value={item.email}>{item.name} · {item.email}{excluded.has(item.email) ? " (제외)" : ""}</option>)}</optgroup>}
         {thanked.length > 0 && <optgroup label={`설문 요청 미포함 (${thanked.length}명)`}>{thanked.map((item) => <option key={item.email} value={item.email}>{item.name} · {item.email}{excluded.has(item.email) ? " (제외)" : ""}</option>)}</optgroup>}
-      </select><ChevronDown size={15} /></div>
+      </select></div>
       <StatusText tone={person.surveyIncluded ? "pending" : "complete"}>{person.surveyIncluded ? `설문 요청 포함 (${asking.length}명)` : `설문 요청 미포함 (${thanked.length}명)`}</StatusText>
     </div>
     <div className="preview-meta"><span>발신자</span><strong>{person.sender}</strong><span>수신자</span><strong>{person.email}</strong><span>제목</span>{editableBlock({ field: "subjectTemplate" }, draft.subjectTemplate.trim(), "제목", { singleLine: true, className: "mail-subject" })}</div>

@@ -2,7 +2,7 @@
 
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Download, Search, X } from "lucide-react";
+import { ChevronRight, Download, Search, X } from "lucide-react";
 import * as XLSX from "xlsx";
 import { EmptyState } from "@/components/empty-state";
 import { normalizeEmail } from "@/lib/thank-you-mail-data";
@@ -144,7 +144,7 @@ function SurveyManagementModalContent({ eventId, eventName, eventDate, syncSlot,
           <td>{row.answers.Q1 ? `${row.answers.Q1} / 5` : "—"}</td><td>{row.answers.Q2 ? `${row.answers.Q2} / 5` : "—"}</td><td>{row.answers.Q3 ? `${row.answers.Q3} / 10` : "—"}</td>
           <td>{md(row.responseDate)}</td><td className="survey-row-chevron"><ChevronRight size={16} aria-hidden="true" /></td>
         </tr>)}</tbody></table>{loaded.status === "loading" ? <EmptyState message="데이터를 불러오는 중입니다." /> : loaded.status === "error" ? <EmptyState message={LOAD_ERROR_MESSAGE} /> : visible.length === 0 && <EmptyState message="조건에 맞는 설문 응답이 없습니다." />}</div>
-        <div className="pagination survey-response-pagination"><span>전체 {responses.length}건 중 {filtered.length ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, filtered.length)}` : "0"}건</span><div>{responses.length > 20 && <span className="select-wrap survey-page-size"><select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} aria-label="페이지당 표시 수"><option value="10">10건</option><option value="20">20건</option><option value="50">50건</option></select><ChevronDown size={14} aria-hidden="true" /></span>}<button className="page-button" type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button><span>{page} / {pageCount}</span><button className="page-button" type="button" disabled={page >= pageCount} onClick={() => setPage(page + 1)}>›</button></div></div>
+        <div className="pagination survey-response-pagination"><span>전체 {responses.length}건 중 {filtered.length ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, filtered.length)}` : "0"}건</span><div>{responses.length > 20 && <select className="select-sm" value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} aria-label="페이지당 표시 수"><option value="10">10건</option><option value="20">20건</option><option value="50">50건</option></select>}<button className="page-button" type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button><span>{page} / {pageCount}</span><button className="page-button" type="button" disabled={page >= pageCount} onClick={() => setPage(page + 1)}>›</button></div></div>
       </section>
     </div>
     <div className="modal-footer survey-admin-footer"><button className="secondary-button" type="button" onClick={onClose}>닫기</button></div>

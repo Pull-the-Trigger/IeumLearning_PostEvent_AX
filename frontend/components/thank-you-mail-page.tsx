@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, History, Info, Lock, RotateCcw, Save, Search, Send, Settings2, Upload, UserPlus, Users, X } from "lucide-react";
+import { AlertTriangle, CalendarCheck, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardList, History, Info, Lock, RotateCcw, Save, Search, Send, Settings2, Upload, UserPlus, Users, X } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { StatusText } from "@/components/status-text";
 import { PageHeader } from "@/components/page-header";
@@ -792,7 +792,7 @@ function TimeSelect({ value, onChange }: { value: string; onChange: (value: stri
   const options: string[] = [];
   for (let minutes = TIME_FIRST; minutes <= TIME_LAST; minutes += TIME_STEP) options.push(hhmm(minutes));
   if (value && !options.includes(value)) { options.push(value); options.sort(); }
-  return <div className="select-wrap time-select"><select value={value} onChange={(event) => onChange(event.target.value)} aria-label="발송 시간">{options.map((option) => <option key={option} value={option}>{timeLabel(option)}</option>)}</select><ChevronDown size={15} /></div>;
+  return <div className="select-wrap time-select"><select value={value} onChange={(event) => onChange(event.target.value)} aria-label="발송 시간">{options.map((option) => <option key={option} value={option}>{timeLabel(option)}</option>)}</select></div>;
 }
 
 function SendConfirmationDialog({ type, status, count, schedule, busy, onClose, onConfirm }: { type: "immediate" | "scheduled"; status: ThanksSummary["status"]; count: number; schedule: Schedule; busy: boolean; onClose: () => void; onConfirm: () => void }) {
