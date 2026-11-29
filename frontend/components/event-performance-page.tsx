@@ -1,12 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { BarChart3, CircleHelp, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { initialThankYouEvents, getFinalRecipients, type ThankYouEvent } from "@/lib/thank-you-mail-data";
 import { demoInquiries } from "@/lib/request-data";
-import { getNavigationGroup } from "@/lib/navigation";
+import { PageHeader } from "@/components/page-header";
 import { readSurveyResponses } from "@/lib/survey-data";
 
 type Metric = { label: string; value: string; detail?: string; tone?: "warning" | "pending" | "complete" };
@@ -32,8 +31,7 @@ export function EventPerformancePage() {
   const metrics = buildMetrics(event, responses.length);
   const eventInquiries = demoInquiries.filter((item) => item.eventName === event.name);
   return <div className="mail-page event-performance-page">
-    <div className="mail-breadcrumb"><Link href="/">홈</Link><span>/</span><Link href={getNavigationGroup("sales").items[0].href}>행사 성과 확인 &amp; 영업 관리</Link><span>/</span><strong>행사 성과 확인</strong></div>
-    <div className="mail-page-header"><div><p className="eyebrow">EVENT PERFORMANCE</p><h1>행사 성과 확인</h1><p>행사별 참여 현황, 고객 반응 및 후속 관리 성과를 확인합니다.</p></div><div className="event-performance-header-tools"><div className="event-performance-mode-toggle" role="group" aria-label="데이터 보기 방식"><button className={mode === "actual" ? "active" : ""} type="button" onClick={() => setMode("actual")}>실제 데이터 보기</button><button className={mode === "sample" ? "active" : ""} type="button" onClick={() => setMode("sample")}>예시 데이터 보기</button></div><span className={`event-performance-mode-notice ${mode === "sample" ? "sample" : ""}`}>{mode === "sample" ? "예시 데이터 · 화면 검토용" : "실제 연결 데이터 · 미연동 항목은 별도 표시"}</span></div></div>
+    <PageHeader href="/sales/event-performance" description="행사별 참여 현황, 참가자 반응 및 후속 연락 성과를 확인합니다." badge={mode === "sample" ? "예시 데이터" : undefined} actions={<div className="event-performance-mode-toggle" role="group" aria-label="데이터 보기 방식"><button className={mode === "actual" ? "active" : ""} type="button" onClick={() => setMode("actual")}>실제 데이터 보기</button><button className={mode === "sample" ? "active" : ""} type="button" onClick={() => setMode("sample")}>예시 데이터 보기</button></div>} />
     <section className="mail-section event-performance-event-selector"><div className="mail-section-heading"><div><h2>행사 선택</h2><p>분석할 행사를 선택하면 아래 성과 영역이 함께 갱신됩니다.</p></div></div><div className="event-performance-selector-card"><label htmlFor="performance-event">행사</label><select id="performance-event" value={event.id} onChange={(current) => setEventId(current.target.value)}>{initialThankYouEvents.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select><div className="event-performance-event-meta"><strong>{event.id}</strong><span>{event.eventDate}</span><span>{event.status === "sent" ? "감사 메일 발송 완료" : "후속 관리 진행 중"}</span></div></div></section>
     <section className="mail-section"><div className="event-performance-metric-grid">{metrics.map((metric) => <MetricCard key={metric.label} metric={metric} />)}</div></section>
     <section className="mail-section event-performance-analysis-section"><div className="mail-section-heading"><div><h2>행사 성과 분석</h2><p>현재 연결된 행사 데이터만 사용하여 지표를 계산합니다.</p></div></div><div className="event-performance-analysis-grid">

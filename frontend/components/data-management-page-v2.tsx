@@ -4,8 +4,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import * as XLSX from "xlsx";
 import { Download, FilePlus2, FileSpreadsheet, Info, Link2, Search, Upload, X } from "lucide-react";
-import Link from "next/link";
 import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
 import { PeopleRegistrationCard } from "@/components/people-registration-card";
 import { DatePicker } from "@/components/thank-you-mail-page";
 import { addBusinessDays, addDays, getContentRows, getCustomerRows, getDataTitle, getEventRows, getInteractionRows, getParticipationRows, getSurveyRows, uploadSchemas, type CustomerRow, type DataManagementKind, type DataTab, type EventRow } from "@/lib/data-management-data";
@@ -118,8 +118,7 @@ export function DataManagementPageV2({ kind }: { kind: DataManagementKind }) {
   function resetFilters() { setQuery(""); setFrom(""); setTo(""); setEventType("all"); setChannel("all"); setPage(1); }
 
   return <div className="mail-page data-management-page">
-    <div className="mail-breadcrumb"><Link href="/">홈</Link><span>/</span><Link href="/data/events">데이터 관리</Link><span>/</span><strong>{getDataTitle(kind)}</strong></div>
-    <div className="mail-page-header"><div><p className="eyebrow">DATA MANAGEMENT</p><h1>{getDataTitle(kind)}</h1><p>원본 자료를 등록하고 표준화·통합된 데이터를 확인합니다.</p></div></div>
+    <PageHeader href={`/data/${kind}`} description="원본 자료를 등록하고 표준화·통합된 데이터를 확인합니다." />
     {kind === "people" ? <PeopleRegistrationCard onSchema={setSchemaKey} onHistory={() => setHistoryOpen(true)} onFiles={inspectFiles} onParticipant={() => setParticipantModal(true)} onInteraction={() => setInteractionModal(true)} /> : <RegistrationCard kind={kind} uploads={uploads} onSchema={setSchemaKey} onHistory={() => setHistoryOpen(true)} onChooseFile={chooseFile} onFiles={inspectFiles} onEvent={() => setEventModal(true)} onParticipant={() => setParticipantModal(true)} onInteraction={() => setInteractionModal(true)} onPublication={() => setPublicationModal(true)} onAsset={() => setAssetModal(true)} fileRefs={fileRefs} />}
     {kind === "people" && <div className="data-tabs">{([['customers', '통합 고객'], ['participation', '참가 기록'], ['surveys', '설문 응답'], ['interactions', '연락 기록']] as [DataTab, string][]).map(([id, label]) => <button type="button" className={tab === id ? "active" : ""} key={id} onClick={() => { setTab(id); setPage(1); }}>{label}</button>)}</div>}
     {kind === "content" && <div className="data-tabs"><button type="button" className={contentTab === "publications" ? "active" : ""} onClick={() => { setContentTab("publications"); setPage(1); }}>발행 콘텐츠</button><button type="button" className={contentTab === "assets" ? "active" : ""} onClick={() => { setContentTab("assets"); setPage(1); }}>전달 자료</button></div>}

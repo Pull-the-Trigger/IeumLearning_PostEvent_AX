@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import Link from "next/link";
 import { AlertTriangle, CalendarCheck, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, Clock3, ExternalLink, History, RotateCcw, Save, Search, Send, Settings2, UserPlus, Users, X } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { StatusText } from "@/components/status-text";
+import { PageHeader } from "@/components/page-header";
 import { getStatusLabel, getStatusTone, type RecipientFilter } from "@/lib/thank-you-mail-data";
 import { surveyDefinitions } from "@/lib/survey-data";
 import { getSurveyRows, type SurveyRow } from "@/lib/data-management-data";
@@ -90,14 +90,14 @@ export function ThankYouMailPage() {
 
   if (list.status !== "ready") {
     return <div className="mail-page">
-      <PageHeader />
+      <ThankYouHeader />
       <EmptyState message={list.status === "loading" ? "데이터를 불러오는 중입니다." : LOAD_ERROR_MESSAGE} />
     </div>;
   }
 
   const events = list.data;
   const event = events.find((item) => item.eventId === selectedId) ?? events[0];
-  if (!event) return <div className="mail-page"><PageHeader /><EmptyState message="감사 메일을 보낼 행사가 없습니다." /></div>;
+  if (!event) return <div className="mail-page"><ThankYouHeader /><EmptyState message="감사 메일을 보낼 행사가 없습니다." /></div>;
 
   const detailLoad = details[event.eventId] ?? { status: "loading" as const };
   const detail = detailLoad.status === "ready" ? detailLoad.data : null;
@@ -198,7 +198,7 @@ export function ThankYouMailPage() {
   }
 
   return <div className="mail-page thank-you-page">
-    <PageHeader />
+    <ThankYouHeader />
 
     <section className="mail-section"><div className="mail-section-heading"><div><h2>업무 현황 요약</h2><p>행사별 감사 메일 상태를 기준으로 집계합니다.</p></div></div><div className="status-summary-grid"><SummaryCard label="작성 대기" count={statusCounts.draft} tone="warning" /><SummaryCard label="검토 대기" count={statusCounts.review} tone="pending" /><SummaryCard label="발송 예정" count={statusCounts.scheduled} tone="pending" /><SummaryCard label="발송 완료" count={statusCounts.sent} tone="complete" /></div></section>
 
@@ -281,11 +281,8 @@ function TemplateEditor({ template, draft, locked, exampleName, onChange }: { te
   </div>;
 }
 
-function PageHeader() {
-  return <>
-    <div className="mail-breadcrumb"><Link href="/">홈</Link><span>/</span><Link href="/follow-up/thank-you">행사별 후속 관리</Link><span>/</span><strong>감사 메일</strong></div>
-    <div className="mail-page-header"><div><p className="eyebrow">FOLLOW-UP MAIL</p><h1>감사 메일</h1><p>행사 참석자에게 감사 인사와 행사 관련 안내를 전달합니다.</p></div><span className="mock-badge">승인 상태만 기록 · 실제 메일 미발송</span></div>
-  </>;
+function ThankYouHeader() {
+  return <PageHeader href="/follow-up/thank-you" description="행사 참가자에게 감사 인사와 행사 관련 안내를 전달합니다." badge="발송 시뮬레이션" />;
 }
 
 function SummaryCard({ label, count, tone }: { label: string; count: number; tone: "warning" | "pending" | "complete" }) { return <div className={`summary-card summary-${tone}`}><span>{label}</span><strong>{count}<small>개 행사</small></strong></div>; }

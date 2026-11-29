@@ -40,3 +40,8 @@ export function getNavigationLabel(href: string) {
   if (!item) throw new Error(`navigation.ts 에 없는 메뉴 주소입니다: ${href}`);
   return item.label;
 }
+
+/** href 가 들어 있는 그룹 (숨긴 항목 포함) */
+export function getNavigationGroupByHref(href: string) {
+  return navigationGroups.find((group) => group.items.some((item) => item.href === href));
+}

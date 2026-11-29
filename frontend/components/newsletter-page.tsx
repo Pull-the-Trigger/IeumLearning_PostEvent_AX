@@ -1,11 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { CalendarCheck, ChevronLeft, ChevronRight, ExternalLink, Eye, FileText, Plus, RotateCcw, Search, Send, Trash2, Users, X } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { StatusText } from "@/components/status-text";
+import { PageHeader } from "@/components/page-header";
 import { isValidUrl } from "@/lib/thank-you-mail-data";
 import { getNewsletterProfiles, initialNewsletters, newsletterCompanySizes, newsletterIndustries, newsletterInterests, newsletterRoles, newsletterStorageKey, publicationCatalog, type NewsletterAudience, type NewsletterRecord, type NewsletterStatus, type Publication } from "@/lib/newsletter-data";
 
@@ -95,8 +95,7 @@ export function NewsletterPage() {
   };
 
   return <div className="mail-page newsletter-page">
-    <div className="mail-breadcrumb"><Link href="/">홈</Link><span>/</span><Link href="/broadcast/newsletter">정기 발송</Link><span>/</span><strong>뉴스레터</strong></div>
-    <div className="mail-page-header"><div><p className="eyebrow">NEWSLETTER</p><h1>뉴스레터</h1><p>고객에게 발송할 뉴스레터를 작성하고 예약 및 발송 상태를 관리합니다.</p></div><span className="mock-badge">모의 데이터 · 실제 발송 없음</span></div>
+    <PageHeader href="/broadcast/newsletter" description="참가자에게 발송할 뉴스레터를 작성하고 예약 및 발송 상태를 관리합니다." badge="예시 데이터" trail={selected ? [{ label: selected.title || "새 뉴스레터" }] : undefined} onMenuClick={() => setSelectedId(null)} />
     <section className="mail-section"><div className="mail-section-heading"><div><h2>업무 현황 요약</h2><p>뉴스레터 발행 기록의 상태를 기준으로 집계합니다.</p></div></div><div className="status-summary-grid newsletter-summary-grid">{(Object.keys(labels) as NewsletterStatus[]).map((status) => <button key={status} type="button" className={`summary-card newsletter-summary summary-${tones[status]} ${filter === status ? "is-active" : ""}`} onClick={() => { setFilter(filter === status ? "all" : status); setPage(1); }}><span>{labels[status]}</span><strong>{counts[status]}<small>건</small></strong><small>목록 보기</small></button>)}</div></section>
     {selected ? <Editor record={selected} onChange={update} onBack={() => setSelectedId(null)} onAudience={() => setModal("audience")} onContent={() => setModal("content")} onLink={() => setModal("link")} onPreview={() => setModal("preview")} onAction={openSendAction} /> : <NewsletterList records={records} visible={visible} filtered={filtered} query={query} filter={filter} from={from} to={to} page={page} pageSize={pageSize} setQuery={(value) => { setQuery(value); setPage(1); }} setFilter={(value) => { setFilter(value); setPage(1); }} setFrom={(value) => { setFrom(value); setPage(1); }} setTo={(value) => { setTo(value); setPage(1); }} setPage={setPage} setPageSize={(value) => { setPageSize(value); setPage(1); }} onOpen={setSelectedId} onNew={addNew} />}
     {selected && modal === "audience" && <AudienceModal audience={selected.audience} onChange={(audience) => update({ audience })} onClose={() => setModal(null)} />}
