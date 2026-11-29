@@ -5,12 +5,13 @@
 - refresh_survey_matched       surveys.matched (이메일이 참가자 명단에 있는지) 다시 계산
 - insert_new_surveys           아직 없는 설문 응답만 추가 (중복 판정 = survey_key)
 - sync_thanks_drafts           그 행사 감사 메일 초안을 DB 기준으로 다시 맞춤 (바뀐 사람만 승인 무효)
-- ensure_schema                기존 DB 에 새 표·칸 추가 (서버 시작·load.py 때)
+- ensure_schema                기존 DB 에 새 표·칸 추가 (서버 시작·load.py 때, 분석·영업 표 포함)
 
 정제·정규화는 backend/data/build_profile.py 함수를 그대로 씁니다. 트랜잭션은 부르는 쪽이 관리합니다.
 """
 import hashlib
 import json
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -185,10 +186,33 @@ def sync_thanks_drafts(con, event_id, t, now):
 
 # ---- 기존 DB 호환 ----
 
+SCHEMA_PATH = ROOT / "backend" / "db" / "schema.sql"
+# schema.sql 에서 이 표부터 끝까지가 분석·영업 표 (설문 주제 분석, 사전 질문 분류, 영업 후보·성과)
+ANALYSIS_SCHEMA_START = "CREATE TABLE IF NOT EXISTS survey_analysis_runs"
+
+
+def analysis_schema_statements():
+    """schema.sql 의 분석·영업 표 문장들 (모두 CREATE ... IF NOT EXISTS). 같은 문장을 여기 다시 적지 않으려고 잘라 씀."""
+    text = SCHEMA_PATH.read_text(encoding="utf-8")
+    if ANALYSIS_SCHEMA_START not in text:
+        raise RuntimeError(f"schema.sql 에 '{ANALYSIS_SCHEMA_START}' 가 없습니다.")
+    statements, buf = [], ""
+    for line in text[text.index(ANALYSIS_SCHEMA_START):].splitlines(keepends=True):
+        buf += line
+        if sqlite3.complete_statement(buf):
+            statements.append(buf.strip())
+            buf = ""
+    return statements
+
+
 def ensure_schema(con):
     """기존 DB(ieum_demo_base.db 복사본 포함)에 없는 표·칸을 추가. 여러 번 불러도 됨.
-    thanks_exclusions 를 이번에 처음 만들면 기존 승인 기록의 excluded 로 채움."""
+    thanks_exclusions 를 이번에 처음 만들면 기존 승인 기록의 excluded 로 채움.
+    분석·영업 표(survey_analysis_*, question_analysis_*, sales_*)는 빈 표로 만듦 (행사 표가 있는 DB 만)."""
     tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    if "events" in tables:
+        for statement in analysis_schema_statements():
+            con.execute(statement)
     if "mail_approvals" in tables:
         cols = {r[1] for r in con.execute("PRAGMA table_info(mail_approvals)")}
         if "approved_by" not in cols:

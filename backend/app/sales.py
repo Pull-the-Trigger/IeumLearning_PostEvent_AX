@@ -367,9 +367,9 @@ def sales_performance(event_id: str):
         """, (event_id,)).fetchall()
         candidate_ids = [row["candidate_id"] for row in rows]
         analysis_by_candidate: dict[str, list[str]] = defaultdict(list)
+        hash_expr = _evidence_hash_expr(con)  # 아래 분석 상태 집계에서도 씀 (후보가 0명이어도 필요)
         if candidate_ids:
             marks = ",".join("?" for _ in candidate_ids)
-            hash_expr = _evidence_hash_expr(con)
             analysis_rows = con.execute(
                 f"""
                 SELECT ev.candidate_id, ai.status
