@@ -131,6 +131,7 @@
 
 - 줄바꿈: 한글은 낱말 단위로 끊는다 (`body`에 `word-break: keep-all`, `overflow-wrap: break-word`). 글자 중간에서 끊기지 않는다.
 - 띄어쓰기 없는 긴 링크·이메일·코드(`a`, `code`, `pre`, 이메일 칸)는 칸을 넘치지 않게 `overflow-wrap: anywhere`로 어디서든 끊는다.
+- 태그 전체(`section`, `div` 등)에 여백을 주는 규칙은 쓰지 않는다. 간격은 부모의 `gap`이나 그 클래스의 margin으로 준다.
 
 ## 5. 버튼
 

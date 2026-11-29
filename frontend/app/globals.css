@@ -115,7 +115,10 @@ button { color: inherit; font: inherit; }
 .eyebrow { margin: 0 0 8px; color: var(--accent); font-size: 10px; font-weight: 800; letter-spacing: .14em; }
 h1, h2, h3, p { margin-top: 0; }
 h1 { margin-bottom: 7px; color: var(--heading); font-size: 24px; font-weight: 700; letter-spacing: -.04em; }
-section { margin-bottom: 34px; }
+/* 예전 전체 규칙 section { margin-bottom: 34px } 을 지우면서, 그 34px 에 기대던 곳만 같은 값을 직접 줌 (감사 메일 화면·창은 보정 안 함) */
+.dashboard-page > section, section.event-performance-detail-block, section.event-performance-detail-full, section.newsletter-editor-section, section.personal-content-compose,
+section.request-analysis, section.request-composer, section.request-profile-section, section.request-progress, section.request-request-list, section.request-thread,
+section.sales-info-card, section.sales-compose-card, .sales-report-sections section, .sales-report-paper section, section.management-card { margin-bottom: 34px; }
 .section-header { justify-content: space-between; gap: 16px; margin-bottom: 14px; }
 .section-header h2 { margin: 0; color: var(--heading); font-size: 17px; font-weight: 700; letter-spacing: -.02em; }
 .section-header p { margin-bottom: 0; color: var(--muted); font-size: 12px; }
