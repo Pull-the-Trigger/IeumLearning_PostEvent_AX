@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, History, Lock, RotateCcw, Save, Search, Send, Settings2, Upload, UserPlus, Users, X } from "lucide-react";
+import { AlertTriangle, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, History, Info, Lock, RotateCcw, Save, Search, Send, Settings2, Upload, UserPlus, Users, X } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { StatusText } from "@/components/status-text";
 import { PageHeader } from "@/components/page-header";
@@ -424,12 +424,13 @@ export function ThankYouMailPage() {
   const surveyLine = syncLoad.status === "ready"
     ? <>만족도 설문 응답 <strong>{syncLoad.data.responseCount}</strong>건 · 이메일 확인 <strong>{respondedCount}</strong>명 → 설문 요청 미포함</>
     : syncLoad.status === "loading" ? "만족도 설문 응답 수를 불러오는 중…" : null;
-  const syncSummary = <div className="thank-you-sync-summary">
+  // 회색 줄 전체가 [만족도 설문 관리] 창을 여는 버튼 (끝의 [설문 관리 ›] 는 보조 버튼 모양 표시)
+  const syncSummary = <button type="button" className="thank-you-sync-summary" onClick={() => setSurveyManagementOpen(true)}>
     {syncLoad.status === "ready" ? (syncLoad.data.connected
       ? <span>응답 {syncLoad.data.responseCount}건 · {syncLoad.data.lastSyncedAt ? `${mdTime(syncLoad.data.lastSyncedAt)} 동기화됨` : "아직 동기화 안 함"}</span>
       : <span>응답 시트 연결 안 됨</span>) : syncLoad.status === "loading" ? <span>응답 시트 상태를 불러오는 중…</span> : <span>응답 시트 상태를 불러오지 못했어요</span>}
-    <button className="secondary-button" type="button" onClick={() => setSurveyManagementOpen(true)}>응답 보기</button>
-  </div>;
+    <span className="secondary-button thank-you-sync-open" aria-hidden="true">설문 관리 <ChevronRight size={16} /></span>
+  </button>;
   const lockBand = isScheduled && event.scheduledAt
     ? `${koDateTime(event.scheduledAt)}에 ${serverFinalCount}명에게 발송돼요. 문안이나 대상을 고치려면 승인을 취소하세요.`
     : isSent ? "발송된 메일은 고칠 수 없어요." : null;
@@ -518,8 +519,8 @@ export function ThankYouMailPage() {
       </section>
 
       <details className="mail-card thank-you-history" key={`history-${event.eventId}-${event.status}`} open={isSent}>
-        <summary><History size={15} /> 발송 이력 <span>{isSent ? `1건 · ${mdTime(event.sentAt)}` : "없음"}</span></summary>
-        <div className="history-list">{isSent ? <div className="history-row"><span className="history-icon"><History size={16} /></span><span className="history-line">{mdTime(event.sentAt)} · {serverFinalCount}명 발송 · 제외 {event.excludedCount}명{event.approvedBy ? ` · 승인 ${event.approvedBy}` : ""}</span></div> : <EmptyState message="아직 발송된 감사 메일이 없습니다." />}</div>
+        <summary><History size={15} /> 발송 이력{!isSent && <span>없음</span>}</summary>
+        <div className="history-list">{isSent ? <div className="history-row"><span className="history-icon"><History size={16} /></span><span className="history-line">{event.sentSource === "record" ? md(event.sentAt) : mdTime(event.sentAt)} · {serverFinalCount}명 발송 · 제외 {event.excludedCount}명{event.approvedBy ? ` · 승인 ${event.approvedBy}` : ""}</span></div> : <EmptyState message="아직 발송된 감사 메일이 없습니다." />}</div>
       </details>
     </>;
   }
@@ -592,18 +593,31 @@ function StageSteps({ current }: { current: number }) {
 
 type FilePick<P> = { file: File; status: "loading" } | { file: File; status: "ready"; preview: P } | { file: File; status: "error"; message: string };
 
-function FileDrop({ label, disabled, onFile }: { label: string; disabled: boolean; onFile: (file: File) => void }) {
+/** 파일 칸 (점선 상자). invalid 가 있으면 같은 자리를 붉은 점선 오류 칸으로 바꿔 이유 + [다른 파일 선택] + 파일명을 보여 줌 (끌어 놓기도 그대로 됨) */
+function FileDrop({ label, disabled, onFile, invalid }: { label: string; disabled: boolean; onFile: (file: File) => void; invalid?: { title: string; fileName: string; reason: React.ReactNode } }) {
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const open = () => { if (!disabled) inputRef.current?.click(); };
-  return <div className={`registration-dropzone${dragging ? " dragging" : ""}`} role="button" tabIndex={disabled ? -1 : 0} aria-disabled={disabled} onClick={open}
-    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }}
-    onDragEnter={(e) => { e.preventDefault(); if (!disabled) setDragging(true); }} onDragOver={(e) => e.preventDefault()} onDragLeave={() => setDragging(false)}
-    onDrop={(e) => { e.preventDefault(); setDragging(false); const file = e.dataTransfer.files[0]; if (file && !disabled) onFile(file); }}>
+  const dropProps = {
+    onDragEnter: (e: React.DragEvent) => { e.preventDefault(); if (!disabled) setDragging(true); }, onDragOver: (e: React.DragEvent) => e.preventDefault(), onDragLeave: () => setDragging(false),
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); setDragging(false); const file = e.dataTransfer.files[0]; if (file && !disabled) onFile(file); },
+  };
+  const input = <input ref={inputRef} type="file" accept=".xlsx" aria-label={`${label} 파일 선택`} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) onFile(file); }} />;
+  if (invalid) {
+    return <div className={`registration-dropzone upload-drop is-invalid${dragging ? " dragging" : ""}`} role="alert" {...dropProps}>
+      <strong className="upload-invalid-title"><AlertTriangle size={16} aria-hidden="true" /> {invalid.title}</strong>
+      <div className="upload-invalid-reason">{invalid.reason}</div>
+      <button className="secondary-button" type="button" onClick={open} disabled={disabled}><Upload size={15} /> 다른 파일 선택</button>
+      <em>{invalid.fileName}</em>
+      {input}
+    </div>;
+  }
+  return <div className={`registration-dropzone upload-drop${dragging ? " dragging" : ""}`} role="button" tabIndex={disabled ? -1 : 0} aria-disabled={disabled} aria-label={`${label} 파일 선택`} onClick={open}
+    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }} {...dropProps}>
     <Upload size={20} aria-hidden="true" />
-    <span>파일 선택 또는 끌어다 놓기</span>
-    <em>엑셀 파일 (.xlsx)</em>
-    <input ref={inputRef} type="file" accept=".xlsx" aria-label={`${label} 파일 선택`} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) onFile(file); }} />
+    <span>파일을 끌어 놓거나 <b className="upload-drop-pick">파일 선택</b></span>
+    <em>저장하기 전에 내용을 먼저 확인해요</em>
+    {input}
   </div>;
 }
 
@@ -636,15 +650,6 @@ function ColumnTable({ preview, open }: { preview: AttendancePreview; open?: boo
   </details>;
 }
 
-/** 잘못된 파일 상자 (빨간 상자 하나): 제목 + 이유 + [다른 파일 선택] + 파일명 */
-function InvalidFileBox({ title, fileName, onClear, disabled, children }: { title: string; fileName: string; onClear: () => void; disabled: boolean; children: React.ReactNode }) {
-  return <div className="upload-invalid" role="alert">
-    <strong className="upload-invalid-title"><AlertTriangle size={16} aria-hidden="true" /> {title}</strong>
-    <div className="upload-invalid-reason">{children}</div>
-    <div className="upload-invalid-actions"><button className="secondary-button" type="button" onClick={onClear} disabled={disabled}><Upload size={15} /> 다른 파일 선택</button><span>{fileName}</span></div>
-  </div>;
-}
-
 const COLUMN_LABEL: Record<string, string> = { name: "이름", company: "회사", title: "직함", email: "이메일", pre_question: "사전 질문", attended: "출석", consent: "수신 동의", note: "비고" };
 
 function SurveyResult({ preview }: { preview: SurveyFilePreview }) {
@@ -654,7 +659,7 @@ function SurveyResult({ preview }: { preview: SurveyFilePreview }) {
   </>;
 }
 
-/** invalid: 이 파일이 아예 맞지 않는 종류일 때 빨간 상자로 보여 줌 (title + 이유·덧붙일 내용을 돌려주는 함수) */
+/** invalid: 파일을 못 읽었거나 아예 맞지 않는 종류일 때 파일 칸을 오류 칸으로 바꿔 보여 줌 (title + 이유·덧붙일 내용을 돌려주는 함수) */
 type InvalidSpec<P> = { title: string; reasonOf: (preview: P) => React.ReactNode | null; extra?: (preview: P) => React.ReactNode };
 
 function UploadSection<P>({ title, required, hint, pick, disabled, onFile, onClear, render, invalid }: { title: string; required: boolean; hint: string; pick: FilePick<P> | null; disabled: boolean; onFile: (file: File) => void; onClear: () => void; render: (preview: P) => React.ReactNode; invalid?: InvalidSpec<P> }) {
@@ -662,7 +667,7 @@ function UploadSection<P>({ title, required, hint, pick, disabled, onFile, onCle
   if (invalid && pick && reason) {
     return <section className="upload-section">
       <div className="upload-section-head"><strong>{title}</strong><StatusText tone={required ? "warning" : "muted"}>{required ? "필수" : "선택"}</StatusText></div>
-      <InvalidFileBox title={invalid.title} fileName={pick.file.name} onClear={onClear} disabled={disabled}>{reason}</InvalidFileBox>
+      <FileDrop label={title} disabled={disabled} onFile={onFile} invalid={{ title: invalid.title, fileName: pick.file.name, reason }} />
       {pick.status === "ready" && invalid.extra?.(pick.preview)}
     </section>;
   }
@@ -710,9 +715,6 @@ function UploadDialog({ event, mode, onClose, onSaved }: { event: ThanksSummary;
   const attendanceOk = surveyOnly || (attendance?.status === "ready" && attendance.preview.canSave);
   const surveyOk = surveyOnly ? survey?.status === "ready" && survey.preview.canSave : !survey || (survey.status === "ready" && survey.preview.canSave);
   const canSave = attendanceOk && surveyOk && !saving;
-  const blocker = surveyOnly
-    ? (!survey ? "설문 응답 파일을 골라 주세요." : survey.status === "ready" && !surveyOk ? "오류를 고친 파일을 다시 골라 주세요." : "")
-    : !attendance ? "참석 명단 파일을 골라 주세요." : attendance.status !== "ready" || (survey && survey.status === "loading") ? "" : !attendanceOk || !surveyOk ? "오류를 고친 파일을 다시 골라 주세요." : "";
 
   async function save() {
     if (!canSave) return;
@@ -744,13 +746,15 @@ function UploadDialog({ event, mode, onClose, onSaved }: { event: ThanksSummary;
 
   if (typeof document === "undefined") return null;
   return createPortal(<div className="modal-backdrop upload-backdrop" role="presentation"><div className="upload-modal" role="dialog" aria-modal="true" aria-labelledby="upload-title">
-    <div className="modal-header"><div><h2 id="upload-title">{surveyOnly ? "만족도 설문 응답 올리기" : mode === "replace" ? "명단 수정" : "행사 자료 올리기"} · {event.eventName}</h2><p>{mode === "replace" ? "새 명단 파일로 바꿔요. 이 행사의 참석 기록과 메일 초안이 새 파일 기준으로 바뀝니다." : `${koDate(event.eventDate)} 행사 · 파일을 고르면 저장하기 전에 내용을 먼저 확인해요.`}</p></div><button className="icon-button" onClick={onClose} type="button" aria-label="닫기" disabled={saving}><X size={20} /></button></div>
+    <div className="modal-header"><div><h2 id="upload-title">{surveyOnly ? "만족도 설문 응답 올리기" : mode === "replace" ? "명단 수정" : "참석 명단 올리기"}</h2><p>{event.eventName} · {md(event.eventDate)}</p></div><button className="icon-button" onClick={onClose} type="button" aria-label="닫기" disabled={saving}><X size={20} /></button></div>
     <div className="upload-modal-body">
-      {!surveyOnly && <UploadSection title="참석 명단" required hint="원본 참가자 명단 엑셀(01_참가자명단 형식). 행사마다 열 이름이 달라도 읽어요." pick={attendance} disabled={saving} onFile={pickAttendance} onClear={() => setAttendance(null)} render={(preview) => <AttendanceResult preview={preview} />}
+      {mode === "replace" && <div className="info-banner muted-banner"><Info size={15} aria-hidden="true" /><span>새 명단 파일로 바꿔요. 이 행사의 참석 기록과 메일 초안이 새 파일 기준으로 바뀌어요.</span></div>}
+      {!surveyOnly && <UploadSection title="참석 명단" required hint="참가자 명단 엑셀(01_참가자명단 형식) · 행사마다 열 이름이 달라도 읽어요" pick={attendance} disabled={saving} onFile={pickAttendance} onClear={() => setAttendance(null)} render={(preview) => <AttendanceResult preview={preview} />}
         invalid={{ title: "이 파일은 참석 명단이 아니에요", reasonOf: (preview) => preview.missingColumns?.length ? <>참석 명단에 꼭 있어야 하는 열을 찾지 못했어요: {preview.missingColumns.map((name, index) => <span key={name}>{index > 0 && ", "}<strong>{name}</strong></span>)}</> : null, extra: (preview) => <ColumnTable preview={preview} open /> }} />}
-      <UploadSection title={surveyOnly ? "설문 응답 파일" : "현장 설문 응답"} required={surveyOnly} hint={surveyOnly ? "구글 연결이 안 될 때 응답 시트를 엑셀('응답' 시트)로 내려받아 올려요. 다른 행사 응답과 이미 들어온 응답은 넣지 않아요." : "만족도 설문 응답 엑셀('응답' 시트). 다른 행사 응답과 이미 들어온 응답은 넣지 않아요."} pick={survey} disabled={saving} onFile={pickSurvey} onClear={() => setSurvey(null)} render={(preview) => <SurveyResult preview={preview} />} />
+      <UploadSection title={surveyOnly ? "설문 응답 파일" : "현장 설문 응답"} required={surveyOnly} hint={surveyOnly ? "응답 시트를 엑셀('응답' 시트)로 내려받아 올려요 · 다른 행사·이미 들어온 응답은 빼요" : "만족도 설문 응답 엑셀('응답' 시트) · 다른 행사·이미 들어온 응답은 빼요"} pick={survey} disabled={saving} onFile={pickSurvey} onClear={() => setSurvey(null)} render={(preview) => <SurveyResult preview={preview} />}
+        invalid={{ title: "이 파일을 읽지 못했어요", reasonOf: () => null }} />
     </div>
-    <div className="modal-footer"><span className={saveError ? "thank-you-danger-text" : "form-help"}>{saveError || blocker}</span><div><button className="secondary-button" type="button" onClick={onClose} disabled={saving}>취소</button><button className="primary-button" type="button" onClick={save} disabled={!canSave}>{saving ? "저장하는 중…" : <><Save size={15} /> 저장</>}</button></div></div>
+    <div className="modal-footer"><span className="thank-you-danger-text" role={saveError ? "alert" : undefined}>{saveError}</span><div><button className="secondary-button" type="button" onClick={onClose} disabled={saving}>취소</button><button className="primary-button" type="button" onClick={save} disabled={!canSave}>{saving ? "저장하는 중…" : <><Save size={15} /> 저장</>}</button></div></div>
   </div></div>, document.body);
 }
 

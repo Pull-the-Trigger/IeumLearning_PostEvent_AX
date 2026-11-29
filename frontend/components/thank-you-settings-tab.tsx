@@ -14,12 +14,12 @@ export type SettingsDraft = { surveyUrl: string; slidesUrl: string; slidesShared
 
 function isHttpUrl(value: string) { return /^https?:\/\/[^\s@]+$/i.test(value.trim()); }
 
-/** 입력칸 + [열기 ↗] 한 줄 (40px). 칸 이름은 묶음 제목이 대신하므로 aria-label 로만 둠 */
+/** 입력칸 + [열기] 한 줄 (40px). 칸 이름은 묶음 제목이 대신하므로 aria-label 로만 둠 */
 function UrlRow({ label, value, disabled, onChange }: { label: string; value: string; disabled: boolean; onChange: (value: string) => void }) {
   return <>
     <div className="settings-url-row">
       <input value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} placeholder="https://" aria-label={label} />
-      <button className="secondary-button" type="button" disabled={disabled || !isHttpUrl(value)} onClick={() => window.open(value.trim(), "_blank", "noopener,noreferrer")}><ExternalLink size={14} /> 열기 ↗</button>
+      <button className="secondary-button" type="button" disabled={disabled || !isHttpUrl(value)} onClick={() => window.open(value.trim(), "_blank", "noopener,noreferrer")}><ExternalLink size={14} /> 열기</button>
     </div>
     {!disabled && value && !isHttpUrl(value) && <small className="settings-error">http:// 또는 https:// 로 시작하고 공백·&apos;@&apos;가 없는 주소를 입력해 주세요.</small>}
   </>;
@@ -42,12 +42,12 @@ export function MailSettingsForm({ template, draft, dirty, locked, busy, syncSum
         </div>
       </div>
       <UrlRow label="발표 자료 링크" value={draft.slidesUrl} disabled={disabled || !draft.slidesShared} onChange={(slidesUrl) => onChange({ slidesUrl })} />
-      {!draft.slidesShared && <>
+      {!draft.slidesShared && <div className="settings-unshared">
         <div className="settings-reason"><span>미공유 사유</span>
           <div className="segmented" role="group" aria-label="미공유 사유">{(["instructor", "other"] as const).map((reason) => <button key={reason} type="button" className={draft.unsharedReason === reason ? "active" : ""} aria-pressed={draft.unsharedReason === reason} disabled={disabled} onClick={() => onChange({ unsharedReason: reason })}>{reason === "instructor" ? "강사 요청" : "기타"}</button>)}</div>
         </div>
         {reasonText && <div className="settings-preview"><span>메일에 들어갈 문단</span><p>{reasonText}</p></div>}
-      </>}
+      </div>}
     </section>
     <section className="settings-group">
       <h3>설문 링크</h3>

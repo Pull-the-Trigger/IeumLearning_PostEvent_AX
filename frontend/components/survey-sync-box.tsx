@@ -7,13 +7,14 @@
  */
 import { useState } from "react";
 import { ExternalLink, RefreshCw, Upload } from "lucide-react";
-import { StatusText } from "@/components/status-text";
+import { SimulationBadge, StatusText } from "@/components/status-text";
 import type { SurveySync, ThanksStatus } from "@/lib/thanks-api";
 
 export type SyncNotice = { tone: "complete" | "warning" | "danger"; lines: string[] };
 type Load<T> = { status: "loading" } | { status: "error" } | { status: "ready"; data: T };
 
 function isHttpUrl(value: string) { return /^https?:\/\/[^\s@]+$/i.test(value.trim()); }
+const connectBadge = <SimulationBadge label="연결 시뮬레이션" tip="실제 구글 시트와 연결되지 않아요" />;
 function mdTime(value: string) { return `${value.slice(5, 7)}.${value.slice(8, 10)} ${value.slice(11, 16)}`; }
 
 export function SurveySyncBox({ sync, status, busy, notice, compact = false, onConnect, onDisconnect, onPull, onRetry, onUploadFile }: {
@@ -32,13 +33,13 @@ export function SurveySyncBox({ sync, status, busy, notice, compact = false, onC
       <div className="survey-sync-line">
         {data.connected ? <>
           <span className="survey-sync-state"><span className="survey-sync-dot" aria-hidden="true">●</span> 응답 시트 연결됨 · {data.lastSyncedAt ? `${mdTime(data.lastSyncedAt)} 동기화됨` : "아직 동기화 안 함"}</span>
-          <StatusText tone="muted">연결 시뮬레이션</StatusText>
+          {connectBadge}
           <span className="survey-sync-spacer" />
           <button className="text-button" type="button" onClick={onUploadFile} disabled={busy}>파일로 올리기</button>
           <button className="secondary-button" type="button" onClick={onPull} disabled={busy}><RefreshCw size={15} /> 동기화</button>
         </> : <>
           <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="응답 시트 주소 (https://docs.google.com/spreadsheets/…)" aria-label="응답 시트 주소" disabled={busy} />
-          <StatusText tone="muted">연결 시뮬레이션</StatusText>
+          {connectBadge}
           <button className="text-button" type="button" onClick={onUploadFile} disabled={busy}>파일로 올리기</button>
           <button className="secondary-button" type="button" onClick={() => onConnect(url.trim())} disabled={busy || !isHttpUrl(url)}><ExternalLink size={15} /> 연결</button>
         </>}
@@ -51,7 +52,7 @@ export function SurveySyncBox({ sync, status, busy, notice, compact = false, onC
 
   return <div className="survey-sync-box">
     {noticeBand}
-    <div className="survey-sync-head"><strong>만족도 설문 응답</strong><StatusText tone="muted">연결 시뮬레이션</StatusText></div>
+    <div className="survey-sync-head"><strong>만족도 설문 응답</strong>{connectBadge}</div>
     {data.connected ? <>
       <div className="survey-sync-row">
         <div className="survey-sync-copy">

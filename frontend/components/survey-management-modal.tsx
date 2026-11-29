@@ -2,7 +2,7 @@
 
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ChevronRight, FileSpreadsheet, Search, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, Search, X } from "lucide-react";
 import * as XLSX from "xlsx";
 import { EmptyState } from "@/components/empty-state";
 import { normalizeEmail } from "@/lib/thank-you-mail-data";
@@ -137,14 +137,14 @@ function SurveyManagementModalContent({ eventId, eventName, eventDate, syncSlot,
           <h3>응답 목록</h3>
           <div className="dialog-chips" role="group" aria-label="응답 보기">{chips.map((item) => <button className={filter === item.id ? "active" : ""} aria-pressed={filter === item.id} type="button" key={item.id} onClick={() => { setFilter(item.id); setPage(1); }}>{item.label} <span>{item.count}</span></button>)}</div>
           <label className="search-input"><Search size={16} /><input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="이름, 회사명, 이메일 검색" aria-label="응답 검색" /></label>
-          <button className="secondary-button" type="button" onClick={downloadResponses} disabled={loaded.status !== "ready" || responses.length === 0}><FileSpreadsheet size={15} /> 엑셀</button>
+          <button className="secondary-button" type="button" onClick={downloadResponses} disabled={loaded.status !== "ready" || responses.length === 0}><Download size={15} /> 엑셀 내려받기</button>
         </div>
-        <div className="survey-response-table-wrap"><table className="recipient-table survey-response-table"><thead><tr><th>응답자</th><th>만족도</th><th>업무 도움</th><th>추천</th><th>응답일</th><th aria-label="상세" /></tr></thead><tbody>{visible.map((row) => <tr key={row.responseId} className="survey-response-row" tabIndex={0} onClick={() => setDetail(row)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetail(row); } }} aria-label={`${row.person?.name ?? "익명 응답"} 응답 상세`}>
+        <div className="survey-response-table-wrap"><table className="recipient-table survey-response-table"><thead><tr><th>응답자</th><th className="is-center">만족도</th><th className="is-center">업무 도움</th><th className="is-center">추천</th><th className="is-center">응답일</th><th aria-label="상세" /></tr></thead><tbody>{visible.map((row) => <tr key={row.responseId} className="survey-response-row" tabIndex={0} onClick={() => setDetail(row)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetail(row); } }} aria-label={`${row.person?.name ?? "익명 응답"} 응답 상세`}>
           <td>{row.person ? <div className="survey-respondent"><strong>{row.person.name}</strong><small>{[row.person.company, row.person.title].filter(Boolean).join(" · ") || "—"}</small></div> : <span className="survey-anonymous">{row.identification === "unmatched" ? "미매칭 응답" : "익명 응답"}</span>}</td>
           <td>{row.answers.Q1 ? `${row.answers.Q1} / 5` : "—"}</td><td>{row.answers.Q2 ? `${row.answers.Q2} / 5` : "—"}</td><td>{row.answers.Q3 ? `${row.answers.Q3} / 10` : "—"}</td>
           <td>{md(row.responseDate)}</td><td className="survey-row-chevron"><ChevronRight size={16} aria-hidden="true" /></td>
         </tr>)}</tbody></table>{loaded.status === "loading" ? <EmptyState message="데이터를 불러오는 중입니다." /> : loaded.status === "error" ? <EmptyState message={LOAD_ERROR_MESSAGE} /> : visible.length === 0 && <EmptyState message="조건에 맞는 설문 응답이 없습니다." />}</div>
-        <div className="pagination survey-response-pagination"><span>전체 {responses.length}건 중 {filtered.length ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, filtered.length)}` : "0"}건</span><div><select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} aria-label="페이지당 표시 수"><option value="10">10건</option><option value="20">20건</option><option value="50">50건</option></select><button className="page-button" type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button><span>{page} / {pageCount}</span><button className="page-button" type="button" disabled={page >= pageCount} onClick={() => setPage(page + 1)}>›</button></div></div>
+        <div className="pagination survey-response-pagination"><span>전체 {responses.length}건 중 {filtered.length ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, filtered.length)}` : "0"}건</span><div>{responses.length > 20 && <span className="select-wrap survey-page-size"><select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} aria-label="페이지당 표시 수"><option value="10">10건</option><option value="20">20건</option><option value="50">50건</option></select><ChevronDown size={14} aria-hidden="true" /></span>}<button className="page-button" type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button><span>{page} / {pageCount}</span><button className="page-button" type="button" disabled={page >= pageCount} onClick={() => setPage(page + 1)}>›</button></div></div>
       </section>
     </div>
     <div className="modal-footer survey-admin-footer"><button className="secondary-button" type="button" onClick={onClose}>닫기</button></div>
