@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, CalendarCheck, ChevronLeft, ChevronRight, ClipboardList, History, Lock, RotateCcw, Save, Search, Send, Settings2, Upload, UserPlus, Users, X } from "lucide-react";
+import { AlertTriangle, CalendarCheck, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, History, Lock, RotateCcw, Save, Search, Send, Settings2, Upload, UserPlus, Users, X } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { StatusText } from "@/components/status-text";
 import { PageHeader } from "@/components/page-header";
@@ -20,7 +20,7 @@ const DEFAULT_SCHEDULE_TIME = "09:00";
 
 type Load<T> = { status: "loading" } | { status: "error" } | { status: "ready"; data: T };
 type Schedule = { date: string; time: string };
-type Notice = { eventId: string; area: "approval" | "template" | "upload" | "settings"; tone: "complete" | "warning" | "danger"; lines: string[] };
+type Notice = { eventId: string; area: "approval" | "template" | "upload" | "settings" | "sync"; tone: "complete" | "warning" | "danger"; lines: string[] };
 /** 화면 단계: 행사 전(phase before)은 API 상태와 따로 표시 */
 type Stage = "before" | ThanksStatus;
 type StageFilter = "all" | ThanksStatus;
@@ -164,6 +164,7 @@ export function ThankYouMailPage() {
   function runPull(id: string, auto: boolean) {
     return pullSurveySync(id).then((result) => {
       if (!auto || result.newResponses > 0) setSyncNotices((current) => ({ ...current, [id]: pullNotice(result, auto) }));
+      if (auto && result.newResponses > 0) setNotice({ eventId: id, area: "sync", ...pullNotice(result, true) });
       if (result.newResponses > 0) { setSurveyRefresh((n) => n + 1); void loadDetail(id, false); void fetchList(); }
       return loadSync(id);
     }).catch((error) => {
@@ -245,8 +246,8 @@ export function ThankYouMailPage() {
   const templateLocked = editLocked || busy;
   const approvalNotice = notice?.eventId === event.eventId && notice.area === "approval" ? notice : null;
   const templateNotice = notice?.eventId === event.eventId && notice.area === "template" ? notice : null;
-  const uploadNotice = notice?.eventId === event.eventId && notice.area === "upload" ? notice : null;
   const settingsNotice = notice?.eventId === event.eventId && notice.area === "settings" ? notice : null;
+  const summaryNotice = notice?.eventId === event.eventId && (notice.area === "upload" || notice.area === "sync") ? notice : null;
   const canApprove = !!detail && event.status === "review" && !busy && finalCount > 0;
   const stageBadges = <><StatusText tone={STAGE_TONE[stage]}>{STAGE_LABEL[stage]}</StatusText>{overdue && <StatusText tone="danger">기한 지남</StatusText>}</>;
 
@@ -283,6 +284,8 @@ export function ThankYouMailPage() {
     setSettingsDrafts((current) => ({ ...current, [event.eventId]: { ...settingsDraft, ...patch } }));
   }
 
+  function discardSettings() { if (savedSettings) setSettingsDrafts((current) => ({ ...current, [event.eventId]: savedSettings })); }
+
   async function saveSettings() {
     if (busy || !settingsDraft) return;
     const id = event.eventId;
@@ -307,7 +310,7 @@ export function ThankYouMailPage() {
     try {
       const data = await saveSurveySync(id, { connected: true, sheetUrl });
       setSyncs((current) => ({ ...current, [id]: { status: "ready", data } }));
-      setSyncNotices((current) => ({ ...current, [id]: { tone: "complete", lines: ["응답 시트를 연결했어요. [응답 새로 가져오기]로 응답을 가져와 주세요."] } }));
+      setSyncNotices((current) => ({ ...current, [id]: { tone: "complete", lines: ["응답 시트를 연결했어요. [동기화]를 눌러 응답을 가져와 주세요."] } }));
     } catch (error) {
       setSyncNotices((current) => ({ ...current, [id]: { tone: "danger", lines: [errorMessage(error)] } }));
     } finally {
@@ -339,14 +342,14 @@ export function ThankYouMailPage() {
 
   async function changeTemplate(kind: "save" | "reset") {
     if (busy || !templateDraft) return;
-    if (kind === "reset" && !window.confirm("저장한 문안을 지우고 기본 문안으로 되돌릴까요? 이 행사 초안 전체가 다시 만들어집니다. (자료·설문 링크는 그대로)")) return;
+    if (kind === "reset" && !window.confirm("기본 문안으로 복원할까요? 이 행사용으로 저장한 문안이 지워지고 초안 전체가 다시 만들어져요. (자료·설문 링크는 그대로)")) return;
     if (kind === "save" && !templateDraft.bodyTemplate.includes("{이름}") && !window.confirm("이름이 메일에 들어가지 않아요. 그대로 저장할까요?")) return;
     const id = event.eventId;
     setBusy(true);
     try {
       const result: ThanksTemplateSaveResult = kind === "save" ? await saveThanksTemplate(id, templateDraft) : await resetThanksTemplate(id);
       applyTemplate(id, result, true);
-      const lines = [kind === "save" ? `문안·링크를 저장하고 초안 ${event.draftCount}통을 다시 만들었어요.` : "기본 문안으로 되돌리고 초안을 다시 만들었어요."];
+      const lines = [kind === "save" ? `문안을 저장하고 초안 ${event.draftCount}통을 다시 만들었어요.` : "기본 문안으로 복원하고 초안을 다시 만들었어요."];
       if (result.invalidatedCount > 0) lines.push(`승인이 무효가 된 사람 ${result.invalidatedCount}명 · 다시 승인이 필요해요.`);
       lines.push(...result.warnings.map((warning) => `글쓰기 기준: ${warning}`));
       setNotice({ eventId: id, area: "template", tone: result.invalidatedCount > 0 || result.warnings.length ? "warning" : "complete", lines });
@@ -361,7 +364,7 @@ export function ThankYouMailPage() {
   function setSchedule(patch: Partial<Schedule>) { setScheduleByEvent((current) => ({ ...current, [event.eventId]: { ...schedule, ...patch } })); }
 
   function requestConfirmation(type: "immediate" | "scheduled") {
-    if (type === "scheduled" && (!schedule.date || !schedule.time)) { setNotice({ eventId: event.eventId, area: "approval", tone: "danger", lines: ["발송 예정일과 시간을 설정해 주세요."] }); return; }
+    if (type === "scheduled" && (!schedule.date || !schedule.time)) { setNotice({ eventId: event.eventId, area: "approval", tone: "danger", lines: ["발송 일시(날짜와 시간)를 골라 주세요."] }); return; }
     setConfirmation(type);
   }
 
@@ -371,7 +374,7 @@ export function ThankYouMailPage() {
     setBusy(true);
     try {
       const result = await approveThanks(id, { mode, scheduledAt: mode === "scheduled" ? `${schedule.date} ${schedule.time}` : undefined, excludedEmails: [...excluded] });
-      const done = mode === "now" ? `발송 처리했어요 · ${shortTime(result.sentAt)} · ${result.draftCount - result.excludedCount}명 (실제 메일은 보내지 않고 상태만 기록)` : `예약 발송을 승인했어요 · ${shortTime(result.scheduledAt)} · ${result.draftCount - result.excludedCount}명`;
+      const done = mode === "now" ? `발송 처리했어요 · ${shortTime(result.sentAt)} · ${result.draftCount - result.excludedCount}명 (실제 메일은 보내지 않고 상태만 기록)` : `예약 발송을 걸었어요 · ${shortTime(result.scheduledAt)} · ${result.draftCount - result.excludedCount}명`;
       setNotice({ eventId: id, area: "approval", tone: result.warnings.length ? "warning" : "complete", lines: [done, ...result.warnings] });
       await loadDetail(id, true);
     } catch (error) {
@@ -389,7 +392,7 @@ export function ThankYouMailPage() {
     setBusy(true);
     try {
       await cancelThanks(id);
-      setNotice({ eventId: id, area: "approval", tone: "complete", lines: ["예약 발송 승인을 취소했어요. 문안과 대상을 고친 뒤 다시 승인해 주세요."] });
+      setNotice({ eventId: id, area: "approval", tone: "complete", lines: ["예약 발송을 취소했어요. 문안과 대상을 고친 뒤 다시 [예약 발송] 또는 [지금 발송]을 눌러 주세요."] });
     } catch (error) {
       setNotice({ eventId: id, area: "approval", tone: "danger", lines: [errorMessage(error)] });
     } finally {
@@ -418,8 +421,14 @@ export function ThankYouMailPage() {
   }
 
   const surveyLine = syncLoad.status === "ready"
-    ? `만족도 설문 응답 ${syncLoad.data.responseCount}건 중 이메일로 확인된 ${respondedCount}명은 설문 요청 대신 응답 감사 문단이 들어가요.`
+    ? <>만족도 설문 응답 <strong>{syncLoad.data.responseCount}</strong>건 · 이메일 확인 <strong>{respondedCount}</strong>명 → 설문 요청 미포함</>
     : syncLoad.status === "loading" ? "만족도 설문 응답 수를 불러오는 중…" : null;
+  const syncSummary = <div className="thank-you-sync-summary">
+    {syncLoad.status === "ready" ? (syncLoad.data.connected
+      ? <span>응답 <strong>{syncLoad.data.responseCount}</strong>건 · {syncLoad.data.lastSyncedAt ? `${mdTime(syncLoad.data.lastSyncedAt)} 동기화됨` : "아직 동기화 안 함"}</span>
+      : <span>응답 시트 연결 안 됨</span>) : syncLoad.status === "loading" ? <span>응답 시트 상태를 불러오는 중…</span> : <span>응답 시트 상태를 불러오지 못했어요</span>}
+    <button className="text-button" type="button" onClick={() => setSurveyManagementOpen(true)}>만족도 설문 관리 ›</button>
+  </div>;
   const lockBand = isScheduled && event.scheduledAt
     ? `${koDateTime(event.scheduledAt)}에 ${serverFinalCount}명에게 발송돼요. 문안이나 대상을 고치려면 승인을 취소하세요.`
     : isSent ? "발송된 메일은 고칠 수 없어요." : null;
@@ -447,11 +456,12 @@ export function ThankYouMailPage() {
   } else {
     work = <>
       <section className="mail-card thank-you-summary">
-        <div className="thank-you-summary-head"><h2>{event.eventName}</h2>{stageBadges}</div>
-        <p className="thank-you-summary-meta">{md(event.eventDate)} 개최 · 참석 {event.draftCount}명 · 발송 기한 {mdTime(event.sendBy)}</p>
-        <div className="recipient-summary-grid"><Metric label="기본 대상" value={`${recipients.length}명`} /><Metric label="제외" value={`${excluded.size}명`} /><Metric label="설문 요청" value={`${surveyIncludedCount}명`} /><Metric label="최종 발송" value={`${finalCount}명`} accent /></div>
+        {summaryNotice && <NoticeBanner notice={summaryNotice} />}
         {approvalInvalid && <div className="info-banner"><AlertTriangle size={16} /><span>내용이 바뀌어 다시 승인이 필요해요. (승인 후 제목·본문이 바뀐 받는 사람 {recipients.filter((person) => person.approvalInvalid).length}명)</span></div>}
-        {exclusionsDirty && event.status === "review" && <div className="info-banner"><Users size={16} /><span>발송 대상 변경은 승인할 때 반영돼요.</span></div>}
+        {exclusionsDirty && event.status === "review" && <div className="info-banner"><Users size={16} /><span>발송 대상 변경은 [예약 발송]·[지금 발송]을 누를 때 반영돼요.</span></div>}
+        <div className="thank-you-summary-head"><h2>{event.eventName}</h2>{stageBadges}</div>
+        <dl className="thank-you-facts"><div><dt>개최</dt><dd>{md(event.eventDate)}</dd></div><div><dt>참석</dt><dd>{event.draftCount}명</dd></div><div><dt>발송 기한</dt><dd>{mdTime(event.sendBy)}</dd></div></dl>
+        <div className="recipient-summary-grid"><Metric label="기본 대상" value={`${recipients.length}명`} /><Metric label="제외" value={`${excluded.size}명`} /><Metric label="설문 요청" value={`${surveyIncludedCount}명`} /><Metric label="최종 발송" value={`${finalCount}명`} accent /></div>
       </section>
 
       <div className="thank-you-guide">
@@ -463,37 +473,36 @@ export function ThankYouMailPage() {
       </div>
 
       <section className="mail-card thank-you-mail-card">
+        {templateNotice && <NoticeBanner notice={templateNotice} />}
+        {settingsNotice && <NoticeBanner notice={settingsNotice} />}
         <div className="card-heading"><div className="thank-you-card-title"><h2>메일 내용</h2>{textDirty && <StatusText tone="warning">저장 안 됨</StatusText>}</div><StatusText tone="muted">{template?.customized ? `이 행사용 문안${template.updatedAt ? ` · ${shortTime(template.updatedAt)} 저장` : ""}` : "기본 문안"}</StatusText></div>
         {lockBand && <div className="info-banner muted-banner thank-you-lock-band"><Lock size={15} /><span>{lockBand}</span></div>}
         <div className="mail-tabs" role="tablist"><button className={mailTab === "content" ? "active" : ""} role="tab" aria-selected={mailTab === "content"} onClick={() => setMailTab("content")} type="button">메일 내용{textDirty ? " •" : ""}</button><button className={mailTab === "links" ? "active" : ""} role="tab" aria-selected={mailTab === "links"} onClick={() => setMailTab("links")} type="button">자료·설문 링크{linksDirty ? " •" : ""}</button></div>
         {!template || !templateDraft ? (templateLoad.status === "error" ? <LoadError onRetry={retryTemplate} /> : <span className="skeleton skeleton-line" />) : mailTab === "content" ? <>
           <p className="template-help thank-you-content-help">{templateLocked ? "잠긴 상태라 미리보기만 볼 수 있어요." : "테두리가 생기는 부분을 누르면 그 자리에서 고칠 수 있어요. 흐린 글씨는 고정 문단이에요."}</p>
           <MailContentPreview key={event.eventId} template={template} draft={templateDraft} recipients={recipients} excluded={excluded} event={event} locked={templateLocked} textDirty={textDirty} onChange={editTemplate} />
-          <div className="approval-actions thank-you-content-actions"><button className="text-button" type="button" onClick={() => changeTemplate("reset")} disabled={templateLocked || !template.customized}><RotateCcw size={14} /> 기본 문안으로 되돌리기</button>{textDirty && <button className="text-button" type="button" onClick={discardText} disabled={busy}>변경 취소</button>}<button className="primary-button" type="button" onClick={() => changeTemplate("save")} disabled={templateLocked || !textDirty}><Save size={15} /> 문안 저장하기</button></div>
+          <div className="thank-you-card-actions">{template.customized && <button className="text-button" type="button" onClick={() => changeTemplate("reset")} disabled={templateLocked}><RotateCcw size={14} /> 기본 문안 복원</button>}<span className="thank-you-actions-spacer" />{textDirty && <button className="secondary-button" type="button" onClick={discardText} disabled={busy}>취소</button>}<button className="primary-button" type="button" onClick={() => changeTemplate("save")} disabled={templateLocked || !textDirty}><Save size={15} /> 저장</button></div>
         </> : <>
-          {settingsLoad.status === "error" ? <LoadError onRetry={retrySettings} /> : !settingsDraft ? <span className="skeleton skeleton-line" /> : <MailSettingsForm template={template} draft={settingsDraft} dirty={linksDirty} locked={editLocked} busy={busy} onChange={editSettings} onSave={saveSettings} />}
-          {settingsNotice && <NoticeBanner notice={settingsNotice} />}
-          {syncBox}
+          {settingsLoad.status === "error" ? <LoadError onRetry={retrySettings} /> : !settingsDraft ? <span className="skeleton skeleton-line" /> : <MailSettingsForm template={template} draft={settingsDraft} dirty={linksDirty} locked={editLocked} busy={busy} syncSummary={syncSummary} onChange={editSettings} onCancel={discardSettings} onSave={saveSettings} />}
         </>}
-        {templateNotice && <NoticeBanner notice={templateNotice} />}
       </section>
 
-      {approvalNotice && <NoticeBanner notice={approvalNotice} />}
       <section className="thank-you-approval-bar" aria-label="발송 승인">
+        {approvalNotice && <NoticeBanner notice={approvalNotice} />}
         {event.status === "review" ? <>
           <div className="thank-you-bar-row">
             <div className="thank-you-bar-count"><strong>최종 발송 {finalCount}명</strong>{overdue && <span className="thank-you-danger-text">발송 기한({md(event.sendBy)})이 지났어요. 확인 후 바로 보내 주세요.</span>}</div>
-            <div className="thank-you-bar-schedule"><DatePicker value={schedule.date} onChange={(date) => setSchedule({ date })} /><TimePicker value={schedule.time} onChange={(time) => setSchedule({ time })} /></div>
-            <div className="thank-you-bar-actions"><button className="secondary-button" type="button" onClick={() => requestConfirmation("immediate")} disabled={!canApprove}><Send size={15} /> 지금 발송</button><button className="primary-button" type="button" onClick={() => requestConfirmation("scheduled")} disabled={!canApprove}><CalendarCheck size={15} /> 예약 발송 승인</button></div>
+            <div className="thank-you-bar-schedule"><span className="thank-you-bar-label" id="send-at-label">발송 일시</span><div className="thank-you-bar-inputs" role="group" aria-labelledby="send-at-label"><DatePicker value={schedule.date} onChange={(date) => setSchedule({ date })} clearable={false} calendarIcon ariaLabel="발송 날짜" /><TimeSelect value={schedule.time} onChange={(time) => setSchedule({ time })} /></div></div>
+            <div className="thank-you-bar-actions"><button className="secondary-button" type="button" onClick={() => requestConfirmation("immediate")} disabled={!canApprove}><Send size={15} /> 지금 발송</button><button className="primary-button" type="button" onClick={() => requestConfirmation("scheduled")} disabled={!canApprove}><CalendarCheck size={15} /> 예약 발송</button></div>
           </div>
-          <p className="thank-you-bar-note">{template?.approver ? `승인: ${template.approver} · ` : ""}발송 시각은 Asia/Seoul 기준{today === "" ? " · 기준일을 불러오지 못해 발송 예정일을 직접 골라 주세요." : ""}</p>
+          {(template?.approver || today === "") && <p className="thank-you-bar-note">{template?.approver ? `승인: ${template.approver}` : ""}{today === "" ? `${template?.approver ? " · " : ""}기준일을 불러오지 못해 발송 날짜를 직접 골라 주세요.` : ""}</p>}
         </> : isScheduled ? <div className="thank-you-bar-row">
           <div className="thank-you-bar-count"><strong>{mdTime(event.scheduledAt)} 발송 예정 · {serverFinalCount}명</strong></div>
           <div className="thank-you-bar-actions"><button className="secondary-button" type="button" onClick={cancel} disabled={busy}>승인 취소</button></div>
         </div> : <>
           <div className="thank-you-bar-row">
             <div className="thank-you-bar-count"><strong>{mdTime(event.sentAt)} 발송 완료 · {serverFinalCount}명{event.sentSource === "record" ? " · 원본 기록" : ""}</strong></div>
-            <div className="thank-you-bar-actions"><button className="secondary-button" type="button" disabled><Send size={15} /> 지금 발송</button><button className="primary-button" type="button" disabled><CalendarCheck size={15} /> 예약 발송 승인</button></div>
+            <div className="thank-you-bar-actions"><button className="secondary-button" type="button" disabled><Send size={15} /> 지금 발송</button><button className="primary-button" type="button" disabled><CalendarCheck size={15} /> 예약 발송</button></div>
           </div>
           {event.personalMailDeadline && <p className="thank-you-bar-next"><span>다음 할 일: 행사 후 {personalMailDays}일 안에 맞춤 메일 (기한 {md(event.personalMailDeadline)})</span><Link className="text-button" href="/follow-up/personal-mail">맞춤 메일로 이어가기 ›</Link></p>}
         </>}
@@ -511,7 +520,6 @@ export function ThankYouMailPage() {
     <div className="thank-you-layout">
       <EventList rows={sorted} selectedId={event.eventId} filter={filter} onFilter={changeFilter} onSelect={selectEvent} />
       <div className="thank-you-work">
-        {uploadNotice && <NoticeBanner notice={uploadNotice} />}
         {work}
       </div>
     </div>
@@ -687,7 +695,7 @@ function UploadDialog({ event, mode, onClose, onSaved }: { event: ThanksSummary;
       {!surveyOnly && <UploadSection title="참석 명단" required hint="원본 참가자 명단 엑셀(01_참가자명단 형식). 행사마다 열 이름이 달라도 읽어요." pick={attendance} disabled={saving} onFile={pickAttendance} onClear={() => setAttendance(null)} render={(preview) => <AttendanceResult preview={preview} />} />}
       <UploadSection title={surveyOnly ? "설문 응답 파일" : "현장 설문 응답"} required={surveyOnly} hint={surveyOnly ? "구글 연결이 안 될 때 응답 시트를 엑셀('응답' 시트)로 내려받아 올려요. 다른 행사 응답과 이미 들어온 응답은 넣지 않아요." : "만족도 설문 응답 엑셀('응답' 시트). 다른 행사 응답과 이미 들어온 응답은 넣지 않아요."} pick={survey} disabled={saving} onFile={pickSurvey} onClear={() => setSurvey(null)} render={(preview) => <SurveyResult preview={preview} />} />
     </div>
-    <div className="modal-footer"><span className={saveError ? "thank-you-danger-text" : "form-help"}>{saveError || blocker}</span><div><button className="secondary-button" type="button" onClick={onClose} disabled={saving}>취소</button><button className="primary-button" type="button" onClick={save} disabled={!canSave}>{saving ? "저장하는 중…" : <><Save size={15} /> {surveyOnly ? "응답 저장하기" : "저장하고 초안 만들기"}</>}</button></div></div>
+    <div className="modal-footer"><span className={saveError ? "thank-you-danger-text" : "form-help"}>{saveError || blocker}</span><div><button className="secondary-button" type="button" onClick={onClose} disabled={saving}>취소</button><button className="primary-button" type="button" onClick={save} disabled={!canSave}>{saving ? "저장하는 중…" : <><Save size={15} /> 저장</>}</button></div></div>
   </div></div>, document.body);
 }
 
@@ -700,7 +708,8 @@ function formatDateValue(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-export function DatePicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+/** 날짜 선택. 다른 화면도 쓰므로 기본 모양(× 지우기, ▣ 표시)은 그대로 두고, 감사 메일 승인 바만 clearable={false}·calendarIcon 을 씀 */
+export function DatePicker({ value, onChange, clearable = true, calendarIcon = false, ariaLabel }: { value: string; onChange: (value: string) => void; clearable?: boolean; calendarIcon?: boolean; ariaLabel?: string }) {
   const [open, setOpen] = useState(false);
   const [viewDate, setViewDate] = useState(() => parseLocalDate(value));
   const selectedDate = parseLocalDate(value);
@@ -712,18 +721,19 @@ export function DatePicker({ value, onChange }: { value: string; onChange: (valu
     setOpen(false);
   };
 
-  return <div className="date-picker"><button className="date-picker-trigger" type="button" onClick={() => { setViewDate(parseLocalDate(value)); setOpen((current) => !current); }} aria-haspopup="dialog" aria-expanded={open}><span>{value}</span><span aria-hidden="true">▣</span></button>{value && <button className="date-picker-clear" type="button" onClick={(event) => { event.stopPropagation(); onChange(""); setOpen(false); }} aria-label="날짜 초기화">×</button>}{open && <div className="date-picker-popover" role="dialog" aria-label="발송 예정일 선택"><div className="calendar-header"><button className="icon-button" type="button" onClick={() => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() - 1, 1))} aria-label="이전 달"><ChevronLeft size={15} /></button><strong>{viewDate.getFullYear()}년 {viewDate.getMonth() + 1}월</strong><button className="icon-button" type="button" onClick={() => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 1))} aria-label="다음 달"><ChevronRight size={15} /></button></div><div className="calendar-weekdays">{["일", "월", "화", "수", "목", "금", "토"].map((day) => <span key={day}>{day}</span>)}</div><div className="calendar-grid">{cells.map((day, index) => day ? <button className={selectedDate.getFullYear() === viewDate.getFullYear() && selectedDate.getMonth() === viewDate.getMonth() && selectedDate.getDate() === day ? "selected" : ""} key={day} type="button" onClick={() => selectDate(day)}>{day}</button> : <span key={`empty-${index}`} />)}</div></div>}</div>;
+  return <div className="date-picker"><button className="date-picker-trigger" type="button" onClick={() => { setViewDate(parseLocalDate(value)); setOpen((current) => !current); }} aria-haspopup="dialog" aria-expanded={open} aria-label={ariaLabel ? `${ariaLabel}: ${value || "선택 안 함"}` : undefined}><span>{value}</span><span aria-hidden="true">{calendarIcon ? <CalendarDays size={16} /> : "▣"}</span></button>{clearable && value && <button className="date-picker-clear" type="button" onClick={(event) => { event.stopPropagation(); onChange(""); setOpen(false); }} aria-label="날짜 초기화">×</button>}{open && <div className="date-picker-popover" role="dialog" aria-label="발송 예정일 선택"><div className="calendar-header"><button className="icon-button" type="button" onClick={() => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() - 1, 1))} aria-label="이전 달"><ChevronLeft size={15} /></button><strong>{viewDate.getFullYear()}년 {viewDate.getMonth() + 1}월</strong><button className="icon-button" type="button" onClick={() => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 1))} aria-label="다음 달"><ChevronRight size={15} /></button></div><div className="calendar-weekdays">{["일", "월", "화", "수", "목", "금", "토"].map((day) => <span key={day}>{day}</span>)}</div><div className="calendar-grid">{cells.map((day, index) => day ? <button className={selectedDate.getFullYear() === viewDate.getFullYear() && selectedDate.getMonth() === viewDate.getMonth() && selectedDate.getDate() === day ? "selected" : ""} key={day} type="button" onClick={() => selectDate(day)}>{day}</button> : <span key={`empty-${index}`} />)}</div></div>}</div>;
 }
 
-function TimePicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const [hourValue, minuteValue] = value.split(":").map(Number);
-  const period = hourValue >= 12 ? "오후" : "오전";
-  const hour = hourValue % 12 || 12;
-  const update = (nextPeriod: string, nextHour: number, nextMinute: number) => {
-    const hour24 = nextPeriod === "오후" ? (nextHour % 12) + 12 : nextHour % 12;
-    onChange(`${String(hour24).padStart(2, "0")}:${String(nextMinute).padStart(2, "0")}`);
-  };
-  return <div className="time-picker"><select value={period} onChange={(event) => update(event.target.value, hour, minuteValue)} aria-label="오전 오후"><option>오전</option><option>오후</option></select><select value={hour} onChange={(event) => update(period, Number(event.target.value), minuteValue)} aria-label="시"><option value="12">12시</option>{Array.from({ length: 11 }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}시</option>)}</select><select value={minuteValue} onChange={(event) => update(period, hour, Number(event.target.value))} aria-label="분">{Array.from({ length: 12 }, (_, index) => <option key={index * 5} value={index * 5}>{String(index * 5).padStart(2, "0")}분</option>)}</select></div>;
+const TIME_FIRST = 6 * 60, TIME_LAST = 22 * 60, TIME_STEP = 30;   // 발송 시간 목록: 오전 6:00 ~ 오후 10:00, 30분 단위
+function hhmm(minutes: number) { return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`; }
+function timeLabel(value: string) { const [h, m] = value.split(":").map(Number); return `${h < 12 ? "오전" : "오후"} ${h % 12 || 12}:${String(m).padStart(2, "0")}`; }
+
+/** 발송 시간 한 목록. 저장된 예약 시각이 범위 밖이거나 30분 단위가 아니면 그 값만 목록에 더함 */
+function TimeSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const options: string[] = [];
+  for (let minutes = TIME_FIRST; minutes <= TIME_LAST; minutes += TIME_STEP) options.push(hhmm(minutes));
+  if (value && !options.includes(value)) { options.push(value); options.sort(); }
+  return <div className="select-wrap time-select"><select value={value} onChange={(event) => onChange(event.target.value)} aria-label="발송 시간">{options.map((option) => <option key={option} value={option}>{timeLabel(option)}</option>)}</select><ChevronDown size={15} /></div>;
 }
 
 function SendConfirmationDialog({ type, status, count, schedule, busy, onClose, onConfirm }: { type: "immediate" | "scheduled"; status: ThanksSummary["status"]; count: number; schedule: Schedule; busy: boolean; onClose: () => void; onConfirm: () => void }) {
@@ -734,7 +744,7 @@ function SendConfirmationDialog({ type, status, count, schedule, busy, onClose, 
   }, []);
   if (typeof document === "undefined") return null;
   const immediate = type === "immediate";
-  return createPortal(<div className="modal-backdrop confirmation-backdrop" role="presentation"><div className="send-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="send-confirm-title"><div className="send-confirm-icon"><Send size={20} /></div><h2 id="send-confirm-title">{immediate ? "감사 메일 즉시 발송" : "감사 메일 예약 발송 승인"}</h2>{immediate ? <><p>최종 발송 대상 <strong>{count}명</strong>에게 감사 메일을 지금 발송하시겠습니까?</p><p className="send-confirm-warning">발송이 완료되면 취소할 수 없습니다. (실제 메일은 보내지 않고 발송 상태만 기록합니다.)</p>{status === "scheduled" && <p className="send-confirm-warning">현재 예약 발송은 즉시 발송으로 대체됩니다.</p>}</> : <><p>다음 일정에 감사 메일을 발송하도록 승인하시겠습니까?</p><dl className="send-confirm-facts"><dt>발송 대상</dt><dd>{count}명</dd><dt>발송 예정일</dt><dd>{schedule.date}</dd><dt>발송 예정 시간</dt><dd>{schedule.time} (Asia/Seoul)</dd></dl><p className="send-confirm-note">예약 발송은 발송 예정 시각 전까지 변경하거나 취소할 수 있습니다.</p></>}<div className="send-confirm-actions"><button className="secondary-button" type="button" onClick={onClose} disabled={busy}>취소</button><button className="primary-button" type="button" onClick={onConfirm} disabled={busy}>{busy ? "처리 중..." : immediate ? <><Send size={15} /> 지금 발송</> : <><CalendarCheck size={15} /> 예약 발송 승인</>}</button></div></div></div>, document.body);
+  return createPortal(<div className="modal-backdrop confirmation-backdrop" role="presentation"><div className="send-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="send-confirm-title"><div className="send-confirm-icon"><Send size={20} /></div><h2 id="send-confirm-title">{immediate ? "감사 메일 지금 발송" : "감사 메일 예약 발송"}</h2>{immediate ? <><p>최종 발송 대상 <strong>{count}명</strong>에게 감사 메일을 지금 발송하시겠습니까?</p><p className="send-confirm-warning">발송이 완료되면 취소할 수 없습니다. (실제 메일은 보내지 않고 발송 상태만 기록합니다.)</p>{status === "scheduled" && <p className="send-confirm-warning">현재 예약 발송은 즉시 발송으로 대체됩니다.</p>}</> : <><p>다음 일정으로 감사 메일을 예약 발송할까요?</p><dl className="send-confirm-facts"><dt>발송 대상</dt><dd>{count}명</dd><dt>발송 예정일</dt><dd>{schedule.date}</dd><dt>발송 예정 시간</dt><dd>{schedule.time} (Asia/Seoul)</dd></dl><p className="send-confirm-note">예약 발송은 발송 예정 시각 전까지 변경하거나 취소할 수 있습니다.</p></>}<div className="send-confirm-actions"><button className="secondary-button" type="button" onClick={onClose} disabled={busy}>취소</button><button className="primary-button" type="button" onClick={onConfirm} disabled={busy}>{busy ? "처리 중..." : immediate ? <><Send size={15} /> 지금 발송</> : <><CalendarCheck size={15} /> 예약 발송</>}</button></div></div></div>, document.body);
 }
 
 const APPROVAL_LABEL: Record<ThanksApprovalStatus, string> = { none: "미승인", scheduled: "예약", sent: "발송", excluded: "제외" };

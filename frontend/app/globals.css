@@ -1149,9 +1149,9 @@ section { margin-bottom: 34px; }
 
 /* 감사 메일 [자료·설문 링크] 탭·만족도 설문 응답 박스 (6-4). 응답 박스는 만족도 설문 관리 창에서도 씀 */
 .upload-backdrop { z-index: 1300; }
-.settings-form { display: flex; flex-direction: column; gap: 16px; }
-.settings-group { display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 8px; }
-.settings-group > strong { color: var(--heading); font-size: 15px; }
+.settings-form { display: flex; flex-direction: column; gap: 24px; }
+.settings-group { display: flex; flex-direction: column; gap: 16px; }
+.settings-group > h3 { margin: 0; padding-bottom: 8px; color: var(--heading); border-bottom: 1px solid var(--border); font-size: 15px; }
 .settings-field { display: flex; flex-direction: column; gap: 8px; color: var(--text-secondary); font-size: 13px; font-weight: 600; }
 .settings-field small { color: var(--muted); font-weight: 400; }
 .settings-field input { width: 100%; padding: 8px 12px; color: var(--text); background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; font: inherit; font-weight: 400; }
@@ -1181,3 +1181,36 @@ section { margin-bottom: 34px; }
 .survey-sync-warning { color: var(--warning); background: var(--warning-bg); }
 .survey-sync-danger { color: var(--danger); background: var(--danger-bg); }
 .survey-sync-upload, .survey-sync-disconnect { padding-left: 0; font-size: 13px; }
+
+/* 감사 메일 다듬기 (6-4b): 간격 16px 하나, 안내 띠는 카드 안 맨 위, 라벨+값 묶음, 발송 일시 입력, 설명 문장 색 */
+.thank-you-page .thank-you-work > * { margin: 0; }
+.thank-you-page .thank-you-work .mail-card > .info-banner:first-child, .thank-you-page .thank-you-work .mail-card > .info-banner + .info-banner,
+.thank-you-page .thank-you-approval-bar > .info-banner:first-child { margin: 0 0 16px; }
+.thank-you-page .thank-you-summary .info-banner + .thank-you-summary-head { margin-top: 0; }
+.thank-you-page .thank-you-lock-band { margin: 0 0 16px; }
+.thank-you-page .thank-you-facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 8px 0 16px; }
+.thank-you-page .thank-you-facts div { display: flex; align-items: baseline; gap: 8px; }
+.thank-you-page .thank-you-facts dt { color: var(--muted); font-size: 13px; }
+.thank-you-page .thank-you-facts dd { margin: 0; color: var(--heading); font-size: 14px; font-weight: 700; }
+.thank-you-page .thank-you-guide strong, .thank-you-page .thank-you-sync-summary strong { color: var(--heading); font-weight: 700; }
+.thank-you-page .thank-you-card-actions, .thank-you-page .thank-you-content-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+.thank-you-page .thank-you-actions-spacer { flex: 1; }
+.thank-you-page .thank-you-sync-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; color: var(--text-secondary); background: var(--bg-subtle); border-radius: 8px; font-size: 13px; }
+.thank-you-page .thank-you-bar-row { align-items: flex-end; }
+.thank-you-page .thank-you-bar-count { align-self: center; }
+.thank-you-page .thank-you-bar-schedule { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.thank-you-page .thank-you-bar-label { color: var(--muted); font-size: 13px; font-weight: 600; }
+.thank-you-page .thank-you-bar-inputs { display: flex; gap: 8px; }
+.thank-you-page .thank-you-approval-bar .date-picker { width: 150px; }
+.thank-you-page .thank-you-approval-bar .date-picker-trigger { height: 40px; min-height: 40px; padding: 0 12px; color: var(--text); }
+.thank-you-page .thank-you-approval-bar .date-picker-trigger svg { color: var(--muted); }
+.thank-you-page .time-select { position: relative; width: 140px; }
+.thank-you-page .time-select select { width: 100%; height: 40px; padding: 0 32px 0 12px; color: var(--text); background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; appearance: none; font: inherit; font-size: 13px; }
+.thank-you-page .time-select select:focus { border-color: var(--accent); outline: none; }
+.thank-you-page .time-select svg { position: absolute; top: 50%; right: 12px; color: var(--muted); pointer-events: none; transform: translateY(-50%); }
+.thank-you-page .thank-you-approval-bar .primary-button, .thank-you-page .thank-you-approval-bar .secondary-button { height: 40px; min-height: 40px; }
+.survey-sync-action { display: flex; align-items: center; gap: 8px; }
+.survey-sync-action small { color: var(--muted); font-size: 13px; }
+.survey-sync-box > .survey-sync-notice:first-child { margin-bottom: 4px; }
+/* 설명 문장은 --text-secondary, 라벨·날짜는 --muted (DESIGN_RULES 3·4장). 감사 메일 화면과 그 창들에만 먼저 적용 */
+.thank-you-page .template-help, .thank-you-page .form-help, .thank-you-page .thank-you-bar-note, .thanks-dialog .form-help, .thanks-dialog .template-help, .upload-modal .form-help, .survey-sync-box .form-help { color: var(--text-secondary); }

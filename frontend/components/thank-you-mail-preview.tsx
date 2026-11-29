@@ -149,9 +149,9 @@ export function MailContentPreview({ template, draft, recipients, excluded, even
     <div className="preview-toolbar">
       <div className="select-wrap"><select value={person.email} onChange={(e) => { setEmail(e.target.value); setEditing(null); }} aria-label="미리볼 받는 사람">
         {asking.length > 0 && <optgroup label={`설문 요청 포함 (${asking.length}명)`}>{asking.map((item) => <option key={item.email} value={item.email}>{item.name} · {item.email}{excluded.has(item.email) ? " (제외)" : ""}</option>)}</optgroup>}
-        {thanked.length > 0 && <optgroup label={`응답 감사 (${thanked.length}명)`}>{thanked.map((item) => <option key={item.email} value={item.email}>{item.name} · {item.email}{excluded.has(item.email) ? " (제외)" : ""}</option>)}</optgroup>}
+        {thanked.length > 0 && <optgroup label={`설문 요청 미포함 (${thanked.length}명)`}>{thanked.map((item) => <option key={item.email} value={item.email}>{item.name} · {item.email}{excluded.has(item.email) ? " (제외)" : ""}</option>)}</optgroup>}
       </select><ChevronDown size={15} /></div>
-      <StatusText tone={person.surveyIncluded ? "pending" : "complete"}>{person.surveyIncluded ? "설문 요청 포함" : "응답 감사"}</StatusText>
+      <StatusText tone={person.surveyIncluded ? "pending" : "complete"}>{person.surveyIncluded ? `설문 요청 포함 (${asking.length}명)` : `설문 요청 미포함 (${thanked.length}명)`}</StatusText>
     </div>
     <div className="preview-meta"><span>발신자</span><strong>{person.sender}</strong><span>수신자</span><strong>{person.email}</strong><span>제목</span>{editableBlock({ field: "subjectTemplate" }, draft.subjectTemplate.trim(), "제목", { singleLine: true, className: "mail-subject" })}</div>
     <div className="mail-body">
