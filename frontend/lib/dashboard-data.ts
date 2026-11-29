@@ -1,4 +1,4 @@
-import type { TaskMenuGroupId } from "@/lib/navigation";
+import { getNavigationLabel, type TaskMenuGroupId } from "@/lib/navigation";
 
 export type StatusTone = "warning" | "pending" | "complete" | "muted" | "danger";
 export type TaskItem = { label: string; count: string; tone?: StatusTone; href: string };
@@ -6,11 +6,14 @@ export type TaskGroup = { groupId: TaskMenuGroupId; items: TaskItem[] };
 export type FollowupEvent = { id: string; name: string; attendees: number; heldAt: string; thankYou: { label: string; tone: StatusTone }; survey: { responseCount: number; status: string; tone: StatusTone }; personalMail: { label: string; tone: StatusTone }; deadlinePriority: number; complete: boolean };
 export type ScheduleItem = { date: string; title: string; detail: string; status: string; tone: StatusTone; priority: number; completed?: boolean; href: string };
 
+// 항목 이름은 navigation.ts 에서 href 로 찾아 쓴다 (메뉴 이름은 한 곳에서만 관리).
+const task = (href: string, count: string, tone?: StatusTone): TaskItem => ({ label: getNavigationLabel(href), count, tone, href });
+
 export const taskGroups: TaskGroup[] = [
-  { groupId: "followUp", items: [{ label: "감사 메일", count: "2개 행사", href: "/follow-up/thank-you" }, { label: "개인 맞춤 메일", count: "17건", href: "/follow-up/personal-mail" }] },
-  { groupId: "broadcast", items: [{ label: "뉴스레터", count: "1건", href: "/broadcast/newsletter" }, { label: "개인 맞춤 콘텐츠", count: "6건", href: "/broadcast/personal-content" }] },
-  { groupId: "requests", items: [{ label: "문의 답변", count: "8건", href: "/requests/replies" }, { label: "부서 협업 관리", count: "2건", href: "/requests/collaboration" }] },
-  { groupId: "sales", items: [{ label: "행사 성과 확인", count: "조회", href: "/sales/event-performance" }, { label: "영업 관리", count: "8명", href: "/sales/pipeline" }] },
+  { groupId: "followUp", items: [task("/follow-up/thank-you", "2개 행사"), task("/follow-up/personal-mail", "17건")] },
+  { groupId: "broadcast", items: [task("/broadcast/newsletter", "1건"), task("/broadcast/personal-content", "6건")] },
+  { groupId: "requests", items: [task("/requests/replies", "8건"), task("/requests/collaboration", "2건")] },
+  { groupId: "sales", items: [task("/sales/event-performance", "조회"), task("/sales/pipeline", "8명")] },
 ];
 
 export const followupEvents: FollowupEvent[] = [

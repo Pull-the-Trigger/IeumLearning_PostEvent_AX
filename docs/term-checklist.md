@@ -1,0 +1,269 @@
+# 용어 정리 체크리스트 (frontend)
+
+`frontend/DESIGN_RULES.md` 2-2 용어표와 2-3 사이드바 구성 기준으로, 옛 용어가 남아 있는 곳을 모은 목록이다. **아직 수정하지 않았다.** 화면별 작업 단계에서 이 목록을 보고 고친다.
+
+- 만든 날: 2026-11-29 (브랜치 `nahye`, 사이드바 정리 커밋 기준)
+- 검색 범위: `frontend/app`, `frontend/components`, `frontend/lib` (`.ts`, `.tsx`)
+- 사이드바(`lib/navigation.ts`)와 홈 카드 항목 이름은 이번 단계에서 이미 바꿨으므로 목록에 없다.
+- 한 줄짜리 컴포넌트가 많아서 "횟수"는 그 줄에서 찾은 횟수다. 긴 말을 먼저 찾았기 때문에 "고객 질문 및 요청 처리" 안의 "고객"·"요청"은 따로 세지 않았다.
+- 구분
+  - **UI 문구**: 컴포넌트 안에 직접 쓴 화면 문구
+  - **프론트 예시 데이터**: `lib/*-data.ts`의 예시 값·라벨
+  - **백엔드 데이터 값**: `lib/`의 문자열이 `backend/` 또는 `data/`(py·sql·csv·json)에도 똑같이 있는 것. 백엔드나 원본 데이터와 같이 바꿔야 하므로 5장에 따로 모았다. 같은 문자열이 있는지만 본 것이라, 짧고 흔한 말("행사 정보" 등)은 우연히 일치했을 수 있다.
+
+## 요약
+
+- 줄 단위 항목 172건 (찾은 횟수 합계 253회), 영어 문구 33건
+- 종류별: 옛 메뉴 이름 22 · 용어표 "쓰지 않는 말" 111 · "요청"(확인 필요) 39
+- 구분별: UI 문구 122 · 프론트 예시 데이터 46 · 백엔드 데이터 값 4 (+ API 필드명 4건, 5장)
+
+## 1. 옛 메뉴 이름
+
+| 파일:줄 | 찾은 말 | 바꿀 말 | 횟수 | 문맥 | 구분 |
+|---|---|---|---|---|---|
+| `components/collaboration-page.tsx:23` | 고객 질문 및 요청 처리 | 문의 처리 | 1 | 고객 질문 및 요청 처리 | UI 문구 |
+| `components/collaboration-page.tsx:23` | 부서 협업 관리 | 부서별 요청함 | 2 | 부서 협업 관리 | UI 문구 |
+| `components/dashboard-home.tsx:12` | 행사별 후속 관리 | 행사 후속 연락 | 1 | 행사별 후속 관리 현황 | UI 문구 |
+| `components/data-management-page-v2.tsx:126` | 콘텐츠 및 자료 | 콘텐츠·자료 | 1 | 콘텐츠 및 자료 조회 | UI 문구 |
+| `components/data-management-page-v2.tsx:146` | 콘텐츠 및 자료 | 콘텐츠·자료 | 1 | 콘텐츠 및 자료 등록 | UI 문구 |
+| `components/event-performance-page.tsx:35` | 행사 성과 확인 & 영업 관리 | 성과 | 1 | 행사 성과 확인 &amp; 영업 관리 | UI 문구 |
+| `components/event-performance-page.tsx:35` | 행사 성과 확인 | 행사 성과 | 1 | 행사 성과 확인 | UI 문구 |
+| `components/event-performance-page.tsx:36` | 행사 성과 확인 | 행사 성과 | 1 | 행사 성과 확인 | UI 문구 |
+| `components/inquiry-replies-page.tsx:42` | 고객 질문 및 요청 처리 | 문의 처리 | 1 | 고객 질문 및 요청 처리 | UI 문구 |
+| `components/newsletter-page.tsx:98` | 정기 발송 | 콘텐츠 발송 | 1 | 정기 발송 | UI 문구 |
+| `components/personal-content-page.tsx:57` | 정기 발송 | 콘텐츠 발송 | 1 | 정기 발송 | UI 문구 |
+| `components/personal-mail-page.tsx:106` | 행사별 후속 관리 | 행사 후속 연락 | 1 | 행사별 후속 관리 | UI 문구 |
+| `components/personal-mail-page.tsx:134` | 참가자 및 고객 정보 | 참가자 | 1 | 데이터 연동 대기 · 현장 질문 및 요청 등록은 참가자 및 고객 정보에서 관리합니다. | UI 문구 |
+| `components/personal-mail-page.tsx:153` | 행사 정보 | 행사 | 1 | 참가자 프로필·행사 정보 | UI 문구 |
+| `components/request-modals.tsx:57` | 부서 협업 관리 | 부서별 요청함 | 1 | 부서 협업 관리에서 상세 진행 상황을 확인하세요. | UI 문구 |
+| `components/sales-pipeline-page.tsx:59` | 행사 성과 확인 & 영업 관리 | 성과 | 1 | 행사 성과 확인 &amp; 영업 관리 | UI 문구 |
+| `components/thank-you-mail-page.tsx:286` | 행사별 후속 관리 | 행사 후속 연락 | 1 | 행사별 후속 관리 | UI 문구 |
+| `lib/dashboard-data.ts:29` | 정기 발송 | 콘텐츠 발송 | 1 | 정기 발송 대상 고객 | 프론트 예시 데이터 |
+| `lib/data-management-data.ts:38` | 참가자 및 고객 정보 | 참가자 | 1 | 참가자 및 고객 정보 | 프론트 예시 데이터 |
+| `lib/data-management-data.ts:38` | 콘텐츠 및 자료 | 콘텐츠·자료 | 1 | 콘텐츠 및 자료 | 프론트 예시 데이터 |
+| `lib/personal-content-data.ts:25` | 행사 정보 | 행사 | 1 | 행사 정보 미연동 | 프론트 예시 데이터 |
+
+## 2. 용어표 "쓰지 않는 말"
+
+"고객"은 참가자 개인을 가리킬 때만 "참가자"로 바꾼다. "고객사"처럼 회사를 가리키는 말이면 그대로 둘지 화면별로 판단한다.
+
+| 파일:줄 | 찾은 말 | 바꿀 말 | 횟수 | 문맥 | 구분 |
+|---|---|---|---|---|---|
+| `components/collaboration-page.tsx:23` | 협업 요청 | 부서 요청 | 5 | 문의 답변과 자료 전달을 위해 등록한 부서 협업 요청을 관리합니다. | UI 문구 |
+| `components/collaboration-page.tsx:23` | 고객 | 참가자 | 2 | 고객명, 회사, 요청 제목, 내용 검색 | UI 문구 |
+| `components/data-management-page-v2.tsx:26` | 개인 맞춤 메일 | 맞춤 메일 | 2 | personalGoalDate\|개인 맞춤 메일 목표일 | UI 문구 |
+| `components/data-management-page-v2.tsx:27` | 고객 | 참가자 | 2 | existingCustomer\|기존 고객 여부 | UI 문구 |
+| `components/data-management-page-v2.tsx:29` | 고객 | 참가자 | 1 | linkedState\|고객 연결 상태 | UI 문구 |
+| `components/data-management-page-v2.tsx:124` | 고객 | 참가자 | 1 | 통합 고객 | UI 문구 |
+| `components/data-management-page-v2.tsx:144` | 고객 | 참가자 | 1 | 기존 고객 연락 기록 등록 | UI 문구 |
+| `components/data-management-page-v2.tsx:146` | 고객 | 참가자 | 1 | 고객 데이터 등록 | UI 문구 |
+| `components/data-management-page-v2.tsx:155` | 고객 | 참가자 | 1 | 아래 값은 입력 형식을 설명하기 위한 가상 예시이며 실제 고객 정보가 아닙니다. | UI 문구 |
+| `components/data-management-page-v2.tsx:160` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 · 3영업일 기준 | UI 문구 |
+| `components/data-management-page-v2.tsx:164` | 고객 | 참가자 | 1 | 고객 | UI 문구 |
+| `components/event-followup-card.tsx:8` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 | UI 문구 |
+| `components/event-followup-card.tsx:8` | 만족도 조사 | 만족도 설문 | 1 | 만족도 조사 응답 | UI 문구 |
+| `components/event-followup-card.tsx:8` | 참석자 | 참가자 | 1 | — | UI 문구 |
+| `components/event-performance-page.tsx:36` | 고객 | 참가자 | 1 | 행사별 참여 현황, 고객 반응 및 후속 관리 성과를 확인합니다. | UI 문구 |
+| `components/event-performance-page.tsx:41` | 고객 | 참가자 | 1 | 참석 고객 분석 | UI 문구 |
+| `components/event-performance-page.tsx:42` | 고객 | 참가자 | 1 | 고객 경험 및 만족도 | UI 문구 |
+| `components/event-performance-page.tsx:43` | 고객 | 참가자 | 1 | 고객 관심사 및 수요 분석 | UI 문구 |
+| `components/event-performance-page.tsx:52` | 참석자 | 참가자 | 1 | 참석자 ${event.attendedCount}명 기준 | UI 문구 |
+| `components/event-performance-page.tsx:52` | 고객 | 참가자 | 1 | 실제 영업 문의 고객 | UI 문구 |
+| `components/event-performance-page.tsx:56` | 고객 | 참가자 | 5 | 첫 참여 고객 | UI 문구 |
+| `components/event-performance-page.tsx:59` | 고객 | 참가자 | 1 | 고객 수요 상세 분석 | UI 문구 |
+| `components/event-performance-page.tsx:61` | 참석자 | 참가자 | 1 | — | UI 문구 |
+| `components/event-performance-page.tsx:61` | 고객 | 참가자 | 1 | 고객 경험 및 만족도 상세 분석 | UI 문구 |
+| `components/event-performance-page.tsx:63` | 고객 | 참가자 | 2 | 고객 관심사 및 수요 상세 분석 | UI 문구 |
+| `components/event-performance-page.tsx:67` | 개인 맞춤 메일 | 맞춤 메일 | 3 | 개인 맞춤 메일 | UI 문구 |
+| `components/inquiry-replies-page.tsx:42` | 고객 | 참가자 | 3 | 고객의 질문과 자료 요청을 확인하고 답변 및 부서 협업을 관리합니다. | UI 문구 |
+| `components/newsletter-page.tsx:99` | 고객 | 참가자 | 1 | 고객에게 발송할 뉴스레터를 작성하고 예약 및 발송 상태를 관리합니다. | UI 문구 |
+| `components/newsletter-page.tsx:113` | 고객 | 참가자 | 1 | 전체 수신 동의 고객 | UI 문구 |
+| `components/newsletter-page.tsx:122` | 고객 | 참가자 | 1 | 전체 수신 동의 고객 | UI 문구 |
+| `components/newsletter-page.tsx:135` | 고객 | 참가자 | 1 | 고객 관심 주제 | UI 문구 |
+| `components/people-registration-card.tsx:96` | 고객 | 참가자 | 1 | 기존 고객 연락 기록 등록 | UI 문구 |
+| `components/people-registration-card.tsx:110` | 고객 | 참가자 | 1 | 고객 데이터 등록 | UI 문구 |
+| `components/personal-content-page.tsx:52` | 고객 | 참가자 | 1 | — | UI 문구 |
+| `components/personal-content-page.tsx:57` | 개인 맞춤 콘텐츠 | 맞춤 콘텐츠 | 1 | 개인 맞춤 콘텐츠 | UI 문구 |
+| `components/personal-content-page.tsx:58` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 발행 콘텐츠에 적합한 고객을 추천하고 개인 맞춤 메일을 전달합니다. | UI 문구 |
+| `components/personal-content-page.tsx:58` | 개인 맞춤 콘텐츠 | 맞춤 콘텐츠 | 1 | 개인 맞춤 콘텐츠 | UI 문구 |
+| `components/personal-content-page.tsx:58` | 고객 | 참가자 | 1 | 발행 콘텐츠에 적합한 고객을 추천하고 개인 맞춤 메일을 전달합니다. | UI 문구 |
+| `components/personal-content-page.tsx:60` | 고객 | 참가자 | 1 | 모든 글의 추천을 합친 숫자입니다. 한 사람이 여러 글에 추천될 수 있어 고객 수는 따로  | UI 문구 |
+| `components/personal-content-page.tsx:61` | 고객 | 참가자 | 2 | 기존 발행 콘텐츠를 기준으로 추천 고객과 후속 문안을 관리합니다. | UI 문구 |
+| `components/personal-content-page.tsx:72` | 고객 | 참가자 | 5 | 조건에 맞는 추천 고객이 없습니다. | UI 문구 |
+| `components/personal-content-page.tsx:74` | 고객 | 참가자 | 3 | 고객 기본 정보 | UI 문구 |
+| `components/personal-mail-page.tsx:106` | 개인 맞춤 메일 | 맞춤 메일 | 2 | 개인 맞춤 메일 | UI 문구 |
+| `components/personal-mail-page.tsx:107` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 고객별 개인 맞춤 메일 상태를 기준으로 집계합니다. | UI 문구 |
+| `components/personal-mail-page.tsx:107` | 고객 | 참가자 | 1 | 고객별 개인 맞춤 메일 상태를 기준으로 집계합니다. | UI 문구 |
+| `components/personal-mail-page.tsx:108` | 참석자 | 참가자 | 1 | 전체 참석자 | UI 문구 |
+| `components/personal-mail-page.tsx:109` | 고객 | 참가자 | 1 | — | UI 문구 |
+| `components/personal-mail-page.tsx:110` | 고객 | 참가자 | 1 | — | UI 문구 |
+| `components/personal-mail-page.tsx:111` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 고객을 선택하면 개인 맞춤 메일 초안을 작성하고 검토할 수 있습니다. | UI 문구 |
+| `components/personal-mail-page.tsx:111` | 고객 | 참가자 | 4 | 고객별 메일 작성 및 검토 | UI 문구 |
+| `components/personal-mail-page.tsx:113` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 선택한 행사에 발송된 개인 맞춤 메일이 없습니다. | UI 문구 |
+| `components/personal-mail-page.tsx:122` | 고객 | 참가자 | 1 | 고객 목록 보기 | UI 문구 |
+| `components/personal-mail-page.tsx:149` | 고객 질문 | 문의 | 1 | 고객 질문 및 요청 반영 현황 | UI 문구 |
+| `components/personal-mail-page.tsx:149` | 고객 | 참가자 | 1 | 고객이 남긴 질문과 요청의 분석 결과 및 현재 메일의 반영 여부를 확인합니다. | UI 문구 |
+| `components/personal-mail-page.tsx:153` | 고객 | 참가자 | 3 | 이전 고객 | UI 문구 |
+| `components/personal-mail-page.tsx:179` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 발송 이력 | UI 문구 |
+| `components/personal-mail-page.tsx:179` | 만족도 조사 | 만족도 설문 | 1 | 만족도 조사 | UI 문구 |
+| `components/personal-mail-page.tsx:188` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 발송 대상 편집 | UI 문구 |
+| `components/personal-mail-page.tsx:188` | 참석자 | 참가자 | 2 | 참석자 추가 | UI 문구 |
+| `components/personal-mail-page.tsx:191` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 발송 이력 | UI 문구 |
+| `components/request-modals.tsx:16` | 고객 | 참가자 | 2 | 고객 ID | UI 문구 |
+| `components/request-modals.tsx:47` | 고객 | 참가자 | 1 | 고객 프로필 | UI 문구 |
+| `components/request-modals.tsx:59` | 협업 요청 | 부서 요청 | 1 | 부서 협업 요청 | UI 문구 |
+| `components/request-modals.tsx:71` | 고객 | 참가자 | 1 | 고객명 * | UI 문구 |
+| `components/request-modals.tsx:88` | 협업 요청 | 부서 요청 | 1 | 협업 요청 | UI 문구 |
+| `components/request-modals.tsx:93` | 협업 요청 | 부서 요청 | 2 | 부서 협업 요청 | UI 문구 |
+| `components/sales-pipeline-page.tsx:15` | 고객 | 참가자 | 3 | 고객 상세 정보 | UI 문구 |
+| `components/sales-pipeline-page.tsx:21` | 고객 | 참가자 | 1 | 고객 문의 | UI 문구 |
+| `components/sales-pipeline-page.tsx:28` | 고객 | 참가자 | 1 | 고객 관심사 및 요구사항이 확인되지 않았습니다. | UI 문구 |
+| `components/sales-pipeline-page.tsx:29` | 고객 | 참가자 | 3 | 1. 고객 기본 정보 | UI 문구 |
+| `components/sales-pipeline-page.tsx:37` | 고객 | 참가자 | 1 | — | UI 문구 |
+| `components/sales-pipeline-page.tsx:47` | 고객 질문 | 문의 | 1 | 고객 질문 및 요청 원문 | UI 문구 |
+| `components/sales-pipeline-page.tsx:47` | 고객 | 참가자 | 10 | 고객 기본 정보 | UI 문구 |
+| `components/sales-pipeline-page.tsx:53` | 고객 | 참가자 | 3 | 실제 근거가 있는 고객만 검토 대상으로 등록합니다. | UI 문구 |
+| `components/sales-pipeline-page.tsx:59` | 고객 | 참가자 | 3 | 영업 후보를 발굴하고 고객 정보를 검토하여 영업팀에 전달합니다. | UI 문구 |
+| `components/survey-form.tsx:54` | 만족도 조사 | 만족도 설문 | 1 | 이음러닝 \| 행사 만족도 조사 | UI 문구 |
+| `components/survey-management-modal.tsx:127` | 만족도 조사 | 만족도 설문 | 1 | 만족도 조사 관리 | UI 문구 |
+| `components/survey-management-modal.tsx:127` | 참석자 | 참가자 | 1 | 전체 참석자 | UI 문구 |
+| `components/survey-management-page.tsx:17` | 만족도 조사 | 만족도 설문 | 1 | 만족도 조사 | UI 문구 |
+| `components/thank-you-mail-page.tsx:210` | 참석자 | 참가자 | 1 | 감사 메일 초안이 만들어진 참석자가 기본 대상입니다. 제외할 사람은 대상 편집에서 체크를  | UI 문구 |
+| `components/thank-you-mail-page.tsx:212` | 만족도 조사 | 만족도 설문 | 2 | 만족도 조사 연동 현황 | UI 문구 |
+| `components/thank-you-mail-page.tsx:212` | 참석자 | 참가자 | 1 | 행사 당일 이메일을 적어 설문에 응답한 참석자는 설문 요청 문단이 빠진 초안으로 만들어집니 | UI 문구 |
+| `components/thank-you-mail-page.tsx:287` | 참석자 | 참가자 | 1 | 행사 참석자에게 감사 인사와 행사 관련 안내를 전달합니다. | UI 문구 |
+| `components/thank-you-mail-page.tsx:393` | 참석자 | 참가자 | 2 | 참석자 추가 | UI 문구 |
+| `lib/dashboard-data.ts:27` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 발송 | 프론트 예시 데이터 |
+| `lib/dashboard-data.ts:28` | 고객 | 참가자 | 1 | 고객 문의 추가 답변 기한 | 프론트 예시 데이터 |
+| `lib/dashboard-data.ts:29` | 개인 맞춤 콘텐츠 | 맞춤 콘텐츠 | 1 | 개인 맞춤 콘텐츠 발송 | 프론트 예시 데이터 |
+| `lib/dashboard-data.ts:29` | 고객 | 참가자 | 1 | 정기 발송 대상 고객 | 프론트 예시 데이터 |
+| `lib/personal-content-data.ts:25` | 고객 | 참가자 | 1 | 고객 프로필 · 기존 연락 | 프론트 예시 데이터 |
+| `lib/request-data.ts:5` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 회신 | 프론트 예시 데이터 |
+| `lib/request-data.ts:5` | 개인 맞춤 콘텐츠 | 맞춤 콘텐츠 | 1 | 개인 맞춤 콘텐츠 회신 | 프론트 예시 데이터 |
+| `lib/request-data.ts:29` | 협업 요청 | 부서 요청 | 1 | 협업 요청 | 프론트 예시 데이터 |
+| `lib/request-data.ts:45` | 고객 | 참가자 | 1 | 고객지원팀 | 프론트 예시 데이터 |
+| `lib/request-data.ts:46` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 회신 | 프론트 예시 데이터 |
+| `lib/request-data.ts:46` | 개인 맞춤 콘텐츠 | 맞춤 콘텐츠 | 1 | 개인 맞춤 콘텐츠 회신 | 프론트 예시 데이터 |
+| `lib/request-data.ts:56` | 고객 | 참가자 | 2 | 예시 고객 01 | 프론트 예시 데이터 |
+| `lib/request-data.ts:57` | 고객 | 참가자 | 2 | 예시 고객 02 | 프론트 예시 데이터 |
+| `lib/request-data.ts:58` | 고객 | 참가자 | 2 | 예시 고객 03 | 프론트 예시 데이터 |
+| `lib/request-data.ts:59` | 고객 | 참가자 | 2 | 예시 고객 04 | 프론트 예시 데이터 |
+| `lib/request-data.ts:60` | 개인 맞춤 메일 | 맞춤 메일 | 2 | 개인 맞춤 메일 회신 | 프론트 예시 데이터 |
+| `lib/request-data.ts:60` | 고객 | 참가자 | 2 | 예시 고객 05 | 프론트 예시 데이터 |
+| `lib/request-data.ts:64` | 협업 요청 | 부서 요청 | 1 | 협업 요청 | 프론트 예시 데이터 |
+| `lib/request-data.ts:64` | 고객 | 참가자 | 3 | 예시 고객 02 | 프론트 예시 데이터 |
+| `lib/request-data.ts:65` | 고객 | 참가자 | 1 | 예시 고객 03 | 프론트 예시 데이터 |
+| `lib/sales-data.ts:36` | 고객 | 참가자 | 2 | 고객이 "${sourceText}"라고 문의했으며 ${typeText} 관련 관심과 확인  | 프론트 예시 데이터 |
+| `lib/sales-data.ts:45` | 고객 | 참가자 | 1 | 고객 문의 자동 분석 | 프론트 예시 데이터 |
+| `lib/thank-you-mail-data.ts:59` | 참석자 | 참가자 | 1 | 참석자 ${String(index + 1).padStart(2, "0")} | 프론트 예시 데이터 |
+| `lib/thank-you-mail-data.ts:73` | 만족도 조사 | 만족도 설문 | 1 | 더 유익한 행사를 준비할 수 있도록 만족도 조사에 참여해 주시면 감사하겠습니다.\n\n이미 | 프론트 예시 데이터 |
+| `lib/thank-you-mail-data.ts:74` | 만족도 조사 | 만족도 설문 | 1 | 더 유익한 행사를 준비할 수 있도록 만족도 조사에 참여해 주시면 감사하겠습니다.\n\n이미 | 프론트 예시 데이터 |
+| `lib/thank-you-mail-data.ts:75` | 만족도 조사 | 만족도 설문 | 1 | 더 유익한 행사를 준비할 수 있도록 만족도 조사에 참여해 주시면 감사하겠습니다.\n\n이미 | 프론트 예시 데이터 |
+
+## 3. "요청" (확인 필요)
+
+용어표에서 참가자가 남긴 "요청"은 "문의"로 쓰기로 했다. 하지만 "자료 요청"·"요청 제목"처럼 부서 요청이나 자료 전달을 가리키는 경우도 많아서 하나씩 확인해야 한다. "부서 요청"·"요청함"은 맞는 말이라 제외했다.
+
+| 파일:줄 | 찾은 말 | 바꿀 말 | 횟수 | 문맥 | 구분 |
+|---|---|---|---|---|---|
+| `app/survey/[token]/page.tsx:7` | 요청 | 문의 (확인 필요) | 1 | 주소를 확인하거나 담당자에게 새 링크를 요청해 주세요. | UI 문구 |
+| `components/collaboration-page.tsx:23` | 요청 | 문의 (확인 필요) | 2 | 고객명, 회사, 요청 제목, 내용 검색 | UI 문구 |
+| `components/data-management-page-v2.tsx:35` | 요청 | 문의 (확인 필요) | 1 | 자료 요청 없음 | UI 문구 |
+| `components/inquiry-replies-page.tsx:42` | 요청 | 문의 (확인 필요) | 3 | 고객의 질문과 자료 요청을 확인하고 답변 및 부서 협업을 관리합니다. | UI 문구 |
+| `components/personal-mail-page.tsx:134` | 요청 | 문의 (확인 필요) | 3 | 현장 추가 질문 및 요청 | UI 문구 |
+| `components/personal-mail-page.tsx:146` | 요청 | 문의 (확인 필요) | 3 | 요청은 언급되었지만 요청 자료가 현재 첨부되지 않았습니다. | UI 문구 |
+| `components/personal-mail-page.tsx:148` | 요청 | 문의 (확인 필요) | 1 | 확인 가능한 질문 및 요청 없음 | UI 문구 |
+| `components/personal-mail-page.tsx:149` | 요청 | 문의 (확인 필요) | 2 | 고객 질문 및 요청 반영 현황 | UI 문구 |
+| `components/personal-mail-page.tsx:179` | 요청 | 문의 (확인 필요) | 1 | 미해결 질문 및 요청 | UI 문구 |
+| `components/request-modals.tsx:26` | 요청 | 문의 (확인 필요) | 2 | 요청 대기 | UI 문구 |
+| `components/request-modals.tsx:57` | 요청 | 문의 (확인 필요) | 2 | 질문 및 요청 유형 | UI 문구 |
+| `components/request-modals.tsx:93` | 요청 | 문의 (확인 필요) | 1 | 부서별 요청 내용 | UI 문구 |
+| `components/sales-pipeline-page.tsx:29` | 요청 | 문의 (확인 필요) | 2 | 6. 미처리 요청 사항 | UI 문구 |
+| `components/sales-pipeline-page.tsx:47` | 요청 | 문의 (확인 필요) | 1 | 고객 질문 및 요청 원문 | UI 문구 |
+| `components/sales-pipeline-page.tsx:53` | 요청 | 문의 (확인 필요) | 1 | 고객의 실제 문의 또는 요청 내용을 입력하세요. | UI 문구 |
+| `components/thank-you-mail-page.tsx:210` | 요청 | 문의 (확인 필요) | 1 | 설문 요청 포함 | UI 문구 |
+| `components/thank-you-mail-page.tsx:212` | 요청 | 문의 (확인 필요) | 3 | 설문 요청 포함 | UI 문구 |
+| `components/thank-you-mail-page.tsx:218` | 요청 | 문의 (확인 필요) | 1 | 설문 요청 포함 대상 | UI 문구 |
+| `components/thank-you-mail-page.tsx:277` | 요청 | 문의 (확인 필요) | 1 | 설문 요청 문단 | UI 문구 |
+| `components/thank-you-mail-page.tsx:350` | 요청 | 문의 (확인 필요) | 2 | 설문 요청 포함 | UI 문구 |
+| `components/thank-you-mail-page.tsx:393` | 요청 | 문의 (확인 필요) | 2 | 설문 요청 포함 | UI 문구 |
+| `lib/api.ts:11` | 요청 | 문의 (확인 필요) | 1 | — | 프론트 예시 데이터 |
+| `lib/api.ts:23` | 요청 | 문의 (확인 필요) | 1 | — | 프론트 예시 데이터 |
+| `lib/personal-content-data.ts:12` | 요청 | 문의 (확인 필요) | 1 | 문의·상담·자료 요청 | 프론트 예시 데이터 |
+| `lib/personal-content-data.ts:27` | 요청 | 문의 (확인 필요) | 1 | 이전에 남긴 문의·요청 내용과 ${publication.topic} 주제가 직접 연결되어  | 프론트 예시 데이터 |
+| `lib/personal-content-data.ts:30` | 요청 | 문의 (확인 필요) | 1 | 이전에 문의·요청해 주신 내용과 관련하여 참고하실 수 있는 글을 공유드립니다. | 프론트 예시 데이터 |
+| `lib/request-data.ts:5` | 요청 | 문의 (확인 필요) | 1 | 현장 자료 요청 | 프론트 예시 데이터 |
+| `lib/request-data.ts:7` | 요청 | 문의 (확인 필요) | 1 | 영업 관련 요청 | 프론트 예시 데이터 |
+| `lib/request-data.ts:29` | 요청 | 문의 (확인 필요) | 1 | 추가 확인 요청 | 프론트 예시 데이터 |
+| `lib/request-data.ts:46` | 요청 | 문의 (확인 필요) | 1 | 현장 자료 요청 | 프론트 예시 데이터 |
+| `lib/request-data.ts:48` | 요청 | 문의 (확인 필요) | 1 | 영업 관련 요청 | 프론트 예시 데이터 |
+| `lib/request-data.ts:50` | 요청 | 문의 (확인 필요) | 1 | 요청 대기 | 프론트 예시 데이터 |
+| `lib/request-data.ts:57` | 요청 | 문의 (확인 필요) | 1 | 교육운영팀과 기술개발팀에 실습 환경 확인 요청을 등록했습니다. | 프론트 예시 데이터 |
+| `lib/request-data.ts:58` | 요청 | 문의 (확인 필요) | 2 | 현장 자료 요청 | 프론트 예시 데이터 |
+| `lib/request-data.ts:60` | 요청 | 문의 (확인 필요) | 2 | 개인 맞춤 메일에 회신하여 도입 관련 상담을 요청했습니다. | 프론트 예시 데이터 |
+| `lib/request-data.ts:64` | 요청 | 문의 (확인 필요) | 2 | 요청 전달 | 프론트 예시 데이터 |
+| `lib/sales-data.ts:36` | 요청 | 문의 (확인 필요) | 1 | 고객이 "${sourceText}"라고 문의했으며 ${typeText} 관련 관심과 확인  | 프론트 예시 데이터 |
+
+## 4. 화면 영어 문구 (2-2 하단 규칙)
+
+| 파일:줄 | 문구 |
+|---|---|
+| `components/collaboration-page.tsx:23` | `TEAM COLLABORATION` |
+| `components/dashboard-home.tsx:12` | `MARKETING OPERATIONS` |
+| `components/data-management-page-v2.tsx:122` | `DATA MANAGEMENT` |
+| `components/data-management-page-v2.tsx:162` | `UNKNOWN` |
+| `components/event-performance-page.tsx:36` | `EVENT PERFORMANCE` |
+| `components/event-performance-page.tsx:65` | `EVENT PERFORMANCE ANALYSIS` |
+| `components/inquiry-replies-page.tsx:42` | `INQUIRY RESPONSES` |
+| `components/newsletter-page.tsx:99` | `NEWSLETTER` |
+| `components/newsletter-page.tsx:135` | `NEWSLETTER AUDIENCE` |
+| `components/newsletter-page.tsx:137` | `PUBLICATIONS` |
+| `components/newsletter-page.tsx:139` | `CUSTOM LINK` |
+| `components/newsletter-page.tsx:141` | `FINAL MAIL PREVIEW` |
+| `components/personal-content-page.tsx:58` | `PERSONALIZED CONTENT` |
+| `components/personal-mail-page.tsx:106` | `PERSONAL FOLLOW-UP` |
+| `components/personal-mail-page.tsx:175` | `ATTENDANCE HISTORY` |
+| `components/personal-mail-page.tsx:188` | `PERSONAL RECIPIENTS` |
+| `components/personal-mail-page.tsx:191` | `PERSONAL MAIL HISTORY` |
+| `components/request-modals.tsx:16` | `CUSTOMER PROFILE` |
+| `components/request-modals.tsx:47` | `COLLABORATION DETAIL` |
+| `components/request-modals.tsx:47` | `INQUIRY DETAIL` |
+| `components/request-modals.tsx:71` | `NEW INQUIRY` |
+| `components/request-modals.tsx:93` | `TEAM COLLABORATION` |
+| `components/sales-pipeline-page.tsx:15` | `CUSTOMER PROFILE` |
+| `components/sales-pipeline-page.tsx:37` | `REPORT PREVIEW · INTERNAL` |
+| `components/sales-pipeline-page.tsx:47` | `SALES CANDIDATE DETAIL` |
+| `components/sales-pipeline-page.tsx:47` | `CONFIRMATION` |
+| `components/sales-pipeline-page.tsx:53` | `DIRECT REGISTRATION` |
+| `components/sales-pipeline-page.tsx:59` | `SALES PIPELINE` |
+| `components/survey-management-modal.tsx:127` | `SURVEY MANAGEMENT` |
+| `components/survey-management-modal.tsx:138` | `SURVEY RESPONSE` |
+| `components/survey-management-page.tsx:17` | `DATA MANAGEMENT` |
+| `components/thank-you-mail-page.tsx:287` | `FOLLOW-UP MAIL` |
+| `components/thank-you-mail-page.tsx:393` | `RECIPIENTS` |
+
+`UNKNOWN`처럼 화면에 보이지 않는 내부 값일 수 있는 것도 들어 있다. 수정 전에 실제로 화면에 나오는지 확인한다.
+
+## 5. 백엔드 데이터 값 · API 필드명 (프론트만 고치면 안 됨)
+
+### 5-1. 백엔드·원본 데이터와 같은 문자열
+
+| 파일:줄 | 찾은 말 | 바꿀 말 | 횟수 | 문맥 | 구분 |
+|---|---|---|---|---|---|
+| `lib/data-management-data.ts:38` | 행사 정보 | 행사 | 1 | 행사 정보 | 백엔드 데이터 값 |
+| `lib/newsletter-data.ts:56` | 고객 | 참가자 | 1 | 고객 문의 분류를 자동화할 때의 검수 절차 | 백엔드 데이터 값 |
+| `lib/personal-content-data.ts:25` | 요청 | 문의 (확인 필요) | 1 | 문의 및 요청 | 백엔드 데이터 값 |
+| `lib/sales-data.ts:13` | 요청 | 문의 (확인 필요) | 3 | 서비스 자료 요청 | 백엔드 데이터 값 |
+
+### 5-2. API 필드명
+
+API 응답의 키 이름이다. 화면 문구가 아니므로 바꾸려면 백엔드와 함께 바꾼다. 지금은 그대로 둔다.
+
+| 프론트 위치 | 필드 | 백엔드 위치 | 비고 |
+|---|---|---|---|
+| `lib/personal-mail-data.ts:45-46` | `branch: "ARTICLE"`, `article`, `articleReason` | `backend/app/personal_mail.py:137` | "아티클" → 발행 글. 화면 라벨(`branchLabel`)은 백엔드가 만든다 |
+| `lib/personal-content-data.ts:8` | `customer` | `backend/app/personal_content.py:101` | 고객 → 참가자 |
+| `lib/data-management-data.ts:6` | `customers` | — | 프론트 타입 이름. API와 연결돼 있는지 확인 필요 |
+| `lib/dashboard-data.ts:6` | `attendees` | — | 참석자 수(예시 데이터). 이름은 유지해도 무방 |
+
+`branchLabel` 같은 백엔드 생성 문구는 `backend/app/*.py` 안에 있어서 이번 검색 범위에서 빠졌다. 백엔드 용어를 정리할 때 따로 찾는다.
