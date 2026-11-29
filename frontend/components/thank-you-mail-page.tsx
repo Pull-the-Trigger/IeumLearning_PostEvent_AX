@@ -424,12 +424,12 @@ export function ThankYouMailPage() {
   const surveyLine = syncLoad.status === "ready"
     ? <>만족도 설문 응답 <strong>{syncLoad.data.responseCount}</strong>건 · 이메일 확인 <strong>{respondedCount}</strong>명 → 설문 요청 미포함</>
     : syncLoad.status === "loading" ? "만족도 설문 응답 수를 불러오는 중…" : null;
-  // 회색 줄 전체가 [만족도 설문 관리] 창을 여는 버튼. 끝의 "설문 관리로 이어가기 ›" 는 맞춤 메일 "맞춤 메일로 이어가기 ›" 와 같은 text-button 모양
+  // 회색 줄 전체가 [만족도 설문 관리] 창을 여는 버튼. 끝의 "만족도 설문 관리 ›" 는 맞춤 메일 "맞춤 메일로 이어가기 ›" 와 같은 text-button 모양
   const syncSummary = <button type="button" className="thank-you-sync-summary" onClick={() => setSurveyManagementOpen(true)}>
     {syncLoad.status === "ready" ? (syncLoad.data.connected
       ? <span>응답 {syncLoad.data.responseCount}건 · {syncLoad.data.lastSyncedAt ? `${mdTime(syncLoad.data.lastSyncedAt)} 동기화됨` : "아직 동기화 안 함"}</span>
       : <span>응답 시트 연결 안 됨</span>) : syncLoad.status === "loading" ? <span>응답 시트 상태를 불러오는 중…</span> : <span>응답 시트 상태를 불러오지 못했어요</span>}
-    <span className="text-button thank-you-sync-open">설문 관리로 이어가기 ›</span>
+    <span className="text-button thank-you-sync-open">만족도 설문 관리 ›</span>
   </button>;
   const lockBand = isScheduled && event.scheduledAt
     ? `${koDateTime(event.scheduledAt)}에 ${serverFinalCount}명에게 발송돼요. 문안이나 대상을 고치려면 승인을 취소하세요.`
@@ -634,12 +634,12 @@ function AttendanceResult({ preview }: { preview: AttendancePreview }) {
   </>;
 }
 
-/** 열 변환 결과 표: 원래 열 → 바뀐 이름 · ✓. 변환 못 한 열만 빨간 줄, 쓰지 않는 열은 회색 */
-function ColumnTable({ preview, open }: { preview: AttendancePreview; open?: boolean }) {
+/** 열 변환 결과 표 (항상 접힌 채 시작): 원래 열 → 바뀐 이름 · ✓. 변환 못 한 열만 빨간 줄, 쓰지 않는 열은 회색 */
+function ColumnTable({ preview }: { preview: AttendancePreview }) {
   const entries = Object.entries(preview.columns);
   const failed = entries.filter(([, field]) => !field).length;
-  return <details className="upload-columns" open={open}>
-    <summary>열 변환 결과 ({entries.length}개 열{failed ? ` · 변환 못 함 ${failed}개` : ""})</summary>
+  return <details className="upload-columns">
+    <summary>열 변환 결과 ({entries.length}개 열 · 변환 못 함 {failed}개)</summary>
     <table className="upload-column-table"><thead><tr><th>원래 열</th><th aria-label="바뀜" /><th>바뀐 이름</th><th aria-label="결과" /></tr></thead><tbody>
       {entries.map(([column, field]) => <tr key={column} className={!field ? "is-failed" : field === "(무시)" ? "is-ignored" : ""}>
         <td>{column}</td><td aria-hidden="true">→</td>
@@ -660,12 +660,12 @@ function SurveyResult({ preview }: { preview: SurveyFilePreview }) {
 }
 
 /** 저장을 막는 오류(읽기 실패, canSave=false: 필수 열 없음·다른 행사 파일·저장할 행 없음 등)는 전부 파일 칸 자리의 붉은 점선 오류 칸 하나로.
- *  저장되는 주의(warnings)는 주황 "확인" 목록 그대로. invalid 로 그 종류 파일만의 제목·이유·덧붙일 내용을 바꿀 수 있음 */
+ *  저장되는 주의(warnings)는 주황 "확인" 목록 그대로 (오류 칸이 있으면 숨김). invalid 로 그 종류 파일만의 제목·이유·덧붙일 내용을 바꿀 수 있음 */
 type Checked = { canSave: boolean; errors: string[]; warnings: string[] };
 type InvalidSpec<P> = { titleOf?: (preview: P) => string | null; reasonOf?: (preview: P) => React.ReactNode | null; extra?: (preview: P) => React.ReactNode };
 
-/** 필수 열 없음 줄과 겹치는 "… 열을 찾지 못했습니다." 오류는 뺀 나머지 */
-function otherErrors(errors: string[]) { return errors.filter((line) => !line.endsWith("열을 찾지 못했습니다.")); }
+/** 필수 열 없음 줄과 겹치는 "… 열을 찾지 못했어요." 오류(backend/app/uploads.py 문구)는 뺀 나머지 */
+function otherErrors(errors: string[]) { return errors.filter((line) => !line.endsWith("열을 찾지 못했어요.")); }
 
 function ErrorLines({ lines }: { lines: string[] }) {
   return lines.length === 1 ? <p>{lines[0]}</p> : <ul>{lines.map((line) => <li key={line}>{line}</li>)}</ul>;
@@ -680,7 +680,6 @@ function UploadSection<P extends Checked>({ title, required, hint, pick, disable
     return <section className="upload-section">
       {head}
       <FileDrop label={title} disabled={disabled} onFile={onFile} invalid={{ title: blocked.title, fileName: pick.file.name, reason: blocked.reason }} />
-      {pick.status === "ready" && pick.preview.warnings.length > 0 && <UploadMessages errors={[]} warnings={pick.preview.warnings} />}
       {pick.status === "ready" && invalid?.extra?.(pick.preview)}
     </section>;
   }
@@ -763,7 +762,7 @@ function UploadDialog({ event, mode, onClose, onSaved }: { event: ThanksSummary;
     <div className="upload-modal-body">
       {mode === "replace" && <div className="info-banner muted-banner"><Info size={15} aria-hidden="true" /><span>새 명단 파일로 바꿔요. 이 행사의 참석 기록과 메일 초안이 새 파일 기준으로 바뀌어요.</span></div>}
       {!surveyOnly && <UploadSection title="참석 명단" required hint="참가자 명단 엑셀(01_참가자명단 형식) · 행사마다 열 이름이 달라도 읽어요" pick={attendance} disabled={saving} onFile={pickAttendance} onClear={() => setAttendance(null)} render={(preview) => <AttendanceResult preview={preview} />}
-        invalid={{ titleOf: (preview) => preview.missingColumns?.length ? "이 파일은 참석 명단이 아니에요" : null, reasonOf: (preview) => preview.missingColumns?.length ? <><p>참석 명단에 꼭 있어야 하는 열을 찾지 못했어요: {preview.missingColumns.map((name, index) => <span key={name}>{index > 0 && ", "}<strong>{name}</strong></span>)}</p>{otherErrors(preview.errors).length > 0 && <ErrorLines lines={otherErrors(preview.errors)} />}</> : null, extra: (preview) => <ColumnTable preview={preview} open={!!preview.missingColumns?.length} /> }} />}
+        invalid={{ titleOf: (preview) => preview.missingColumns?.length ? "이 파일은 참석 명단이 아니에요" : null, reasonOf: (preview) => preview.missingColumns?.length ? <><p>참석 명단에 꼭 있어야 하는 열을 찾지 못했어요: {preview.missingColumns.map((name, index) => <span key={name}>{index > 0 && ", "}<strong>{name}</strong></span>)}</p>{otherErrors(preview.errors).length > 0 && <ErrorLines lines={otherErrors(preview.errors)} />}</> : null, extra: (preview) => <ColumnTable preview={preview} /> }} />}
       <UploadSection title={surveyOnly ? "설문 응답 파일" : "현장 설문 응답"} required={surveyOnly} hint={surveyOnly ? "응답 시트를 엑셀('응답' 시트)로 내려받아 올려요 · 다른 행사·이미 들어온 응답은 빼요" : "만족도 설문 응답 엑셀('응답' 시트) · 다른 행사·이미 들어온 응답은 빼요"} pick={survey} disabled={saving} onFile={pickSurvey} onClear={() => setSurvey(null)} render={(preview) => <SurveyResult preview={preview} />} />
     </div>
     <div className="modal-footer"><span className="thank-you-danger-text" role={saveError ? "alert" : undefined}>{saveError}</span><div><button className="secondary-button" type="button" onClick={onClose} disabled={saving}>취소</button><button className="primary-button" type="button" onClick={save} disabled={!canSave}>{saving ? "저장하는 중…" : <><Save size={15} /> 저장</>}</button></div></div>

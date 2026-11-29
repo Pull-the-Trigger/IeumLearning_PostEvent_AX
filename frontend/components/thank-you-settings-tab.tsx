@@ -50,7 +50,7 @@ export function MailSettingsForm({ template, draft, dirty, locked, busy, syncSum
       </div>}
     </section>
     <section className="settings-group">
-      <div className="settings-group-head settings-group-head-note"><h3>설문 링크</h3><small className="settings-note">설문 요청 문단에 들어가요</small></div>
+      <div className="settings-group-head settings-group-head-note"><h3>설문 링크</h3><small className="settings-note">(설문 요청 문단에 들어가요)</small></div>
       <UrlRow label="만족도 설문 링크" value={draft.surveyUrl} disabled={disabled} onChange={(surveyUrl) => onChange({ surveyUrl })} />
       {syncSummary}
     </section>

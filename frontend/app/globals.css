@@ -1372,7 +1372,9 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .thank-you-page .thank-you-history summary span { margin-left: 4px; }
 
 /* [만족도 설문 관리] 창: 응답 시트 줄 위아래 여백, 표 줄 높이 고정, 숫자 열 머리 가운데, 페이지 크기 선택 */
-.survey-admin-compact .survey-management-body { padding-top: 16px; padding-bottom: 24px; }
+/* 본문은 스크롤되는 flex 세로 상자라, 자식이 줄어들면(flex-shrink) 응답 목록이 상자 밖으로 넘쳐 하단 padding 이 안 보였음 → 자식은 줄이지 않고 본문이 스크롤 */
+.survey-admin-compact .survey-management-body { padding-top: 16px; padding-bottom: 20px; }
+.survey-admin-compact .survey-management-body > * { flex-shrink: 0; }
 .survey-admin-compact .survey-response-table td { height: 56px; vertical-align: middle; }
 .survey-admin-compact .survey-response-table th.is-center { text-align: center; }
 .survey-admin-compact .survey-response-pagination { margin-top: 12px; }
@@ -1406,3 +1408,9 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 /* [자료·설문 링크] "설문 링크" 제목 옆 작은 회색 설명 */
 .thank-you-page .settings-group-head-note { justify-content: flex-start; align-items: baseline; }
 .upload-modal .modal-footer > span:empty { visibility: hidden; }
+
+/* 감사 메일 다듬기 (6-4f) */
+/* 대상 편집 창: 표 아래 페이지 줄과 하단 바(구분선) 사이 20px */
+.recipient-modal.thanks-dialog > .pagination { padding-bottom: 20px; }
+/* 설문 응답 상세: 마지막 문항 아래 구분선 없음 */
+.survey-detail-answer:last-child { border-bottom: 0; }
