@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/empty-state";
 import { normalizeEmail } from "@/lib/thank-you-mail-data";
 import { surveyTemplate } from "@/lib/survey-data";
 import { getParticipationRows, getSurveyRows, type ParticipationRow, type SurveyRow } from "@/lib/data-management-data";
+import { useModalClose } from "@/lib/use-modal-close";
 
 /* 만족도 설문 관리 창 (감사 메일 화면에서만 씀).
  * 맨 위 "응답 시트 연결"은 감사 메일 화면이 만든 응답 시트 박스(survey-sync-box.tsx)를 syncSlot 으로 받아 그대로 보여 줌.
@@ -45,7 +46,7 @@ function calculateAverage(rows: ResponseRow[], id: string, max: number) {
   return values.length ? { value: (values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(1), count: values.length, max } : null;
 }
 
-function SurveyManagementModalContent({ eventId, eventName, eventDate, syncSlot, refreshKey, onClose }: ModalProps) {
+function SurveyManagementModalContent({ eventId, eventName, eventDate, syncSlot, refreshKey, onClose }: ModalProps) { const backdrop = useModalClose({ onClose });
   const event = { id: eventId, name: eventName };
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const responses = useMemo(() => loaded.status === "ready" ? loaded.responses : [], [loaded]);
@@ -116,7 +117,7 @@ function SurveyManagementModalContent({ eventId, eventName, eventDate, syncSlot,
   const ratePercent = attendedCount > 0 ? Math.min(100, (responseCount / attendedCount) * 100) : 0;
   const chips = [{ id: "all", label: "전체", count: responseCount }, { id: "identified", label: "이메일 확인", count: identifiedCount }, { id: "anonymous", label: "익명", count: anonymousCount }, ...(unmatchedCount ? [{ id: "unmatched", label: "미매칭", count: unmatchedCount }] : [])] as { id: IdentificationFilter; label: string; count: number }[];
 
-  return <div className="modal-backdrop survey-management-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><div className="survey-management-modal thanks-dialog survey-admin-compact" role="dialog" aria-modal="true" aria-labelledby="survey-management-title">
+  return <div className="modal-backdrop survey-management-backdrop" role="presentation" {...backdrop}><div className="survey-management-modal thanks-dialog survey-admin-compact" role="dialog" aria-modal="true" aria-labelledby="survey-management-title">
     <div className="modal-header"><div><h2 id="survey-management-title">만족도 설문 관리</h2><p>{event.name} · {md(eventDate)} 개최</p></div><button className="icon-button" type="button" onClick={onClose} aria-label="닫기"><X size={20} /></button></div>
     <div className="survey-management-body">
       {syncSlot}
@@ -157,6 +158,6 @@ export function SurveyManagementModal(props: ModalProps) {
 }
 
 
-function SurveyResponseDetail({ response, event, onClose }: { response: ResponseRow; event: { id: string; name: string }; onClose: () => void }) {
-  return <div className="modal-backdrop survey-detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><div className="survey-detail-modal" role="dialog" aria-modal="true" aria-label="설문 응답 상세"><div className="modal-header"><div><h2>설문 응답 상세</h2><p>{event.name}</p></div><button className="icon-button" type="button" onClick={onClose} aria-label="상세 닫기"><X size={20} /></button></div><div className="survey-detail-content"><div className="survey-detail-person"><span>응답자</span><strong>{response.person?.name ?? "익명 응답"}</strong>{response.person && <><span>회사명</span><strong>{response.person.company || "—"}</strong><span>직함</span><strong>{response.person.title || "—"}</strong></>}{response.email && <><span>이메일</span><strong>{response.email}</strong></>}<span>응답일</span><strong>{formatResponseDate(response.responseDate)}</strong><span>식별 여부</span><strong>{response.identification === "identified" ? "식별 완료" : response.identification === "unmatched" ? "미매칭" : "익명"}</strong></div><div className="survey-detail-answers">{surveyTemplate.questions.map((question) => <div className="survey-detail-answer" key={question.id}><div><span>{question.id}</span><strong>{question.text}</strong></div>{question.id === "Q1" || question.id === "Q2" || question.id === "Q3" ? <><b>{response.answers[question.id] || "미응답"} / {question.id === "Q3" ? 10 : 5}점</b><div className="score-bar"><span style={{ width: response.answers[question.id] ? `${(Number(response.answers[question.id]) / (question.id === "Q3" ? 10 : 5)) * 100}%` : "0%" }} /></div></> : <p>{response.answers[question.id] || "미입력"}</p>}</div>)}</div></div><div className="modal-footer"><button className="secondary-button" type="button" onClick={onClose}>닫기</button></div></div></div>;
+function SurveyResponseDetail({ response, event, onClose }: { response: ResponseRow; event: { id: string; name: string }; onClose: () => void }) { const backdrop = useModalClose({ onClose, closeOnOutside: true });
+  return <div className="modal-backdrop survey-detail-backdrop" role="presentation" {...backdrop}><div className="survey-detail-modal" role="dialog" aria-modal="true" aria-label="설문 응답 상세"><div className="modal-header"><div><h2>설문 응답 상세</h2><p>{event.name}</p></div><button className="icon-button" type="button" onClick={onClose} aria-label="상세 닫기"><X size={20} /></button></div><div className="survey-detail-content"><div className="survey-detail-person"><span>응답자</span><strong>{response.person?.name ?? "익명 응답"}</strong>{response.person && <><span>회사명</span><strong>{response.person.company || "—"}</strong><span>직함</span><strong>{response.person.title || "—"}</strong></>}{response.email && <><span>이메일</span><strong>{response.email}</strong></>}<span>응답일</span><strong>{formatResponseDate(response.responseDate)}</strong><span>식별 여부</span><strong>{response.identification === "identified" ? "식별 완료" : response.identification === "unmatched" ? "미매칭" : "익명"}</strong></div><div className="survey-detail-answers">{surveyTemplate.questions.map((question) => <div className="survey-detail-answer" key={question.id}><div><span>{question.id}</span><strong>{question.text}</strong></div>{question.id === "Q1" || question.id === "Q2" || question.id === "Q3" ? <><b>{response.answers[question.id] || "미응답"} / {question.id === "Q3" ? 10 : 5}점</b><div className="score-bar"><span style={{ width: response.answers[question.id] ? `${(Number(response.answers[question.id]) / (question.id === "Q3" ? 10 : 5)) * 100}%` : "0%" }} /></div></> : <p>{response.answers[question.id] || "미입력"}</p>}</div>)}</div></div><div className="modal-footer"><button className="secondary-button" type="button" onClick={onClose}>닫기</button></div></div></div>;
 }
