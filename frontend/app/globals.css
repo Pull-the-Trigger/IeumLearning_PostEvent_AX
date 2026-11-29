@@ -1265,11 +1265,13 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .thank-you-page .history-row .history-line { min-width: 0; flex: 1; color: var(--text); font-size: 14px; }
 
 /* 행사 전 / 작성 대기 안내 상자 + 단계 칩 */
-.thank-you-page .thank-you-stage-box { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 16px; padding: 32px 24px; text-align: center; background: var(--bg-subtle); border: 1px solid var(--border-subtle); border-radius: 12px; }
+.thank-you-page .thank-you-stage-box { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 16px; padding: 32px 24px; text-align: center; background: var(--bg-subtle); border: 1px solid var(--border-subtle); border-radius: 12px; }
 .thank-you-page .thank-you-stage-box > strong { color: var(--heading); font-size: 17px; font-weight: 700; }
-.thank-you-page .thank-you-stage-box > p { max-width: 520px; margin: 0 0 8px; }
+.thank-you-page .thank-you-stage-box > p { max-width: 520px; margin: 0; }
 .thank-you-page .thank-you-stage-box .thank-you-danger-text { margin: 0; }
-.thank-you-page .thank-you-stage-icon { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 4px; border-radius: 999px; }
+.thank-you-page .thank-you-stage-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 999px; }
+/* 행사 전·작성 대기 상자: 요소 사이 간격은 상자의 gap 12px 하나 (개별 margin 없음) */
+.thank-you-page .thank-you-stage-box > .thank-you-steps { margin: 0; }
 .thank-you-page .thank-you-stage-icon.is-muted { color: var(--status-muted); background: var(--status-muted-bg); }
 .thank-you-page .thank-you-stage-icon.is-accent { color: var(--accent); background: var(--pending-bg); }
 .thank-you-page .thank-you-steps { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; margin: 16px 0 0; padding: 0; list-style: none; }

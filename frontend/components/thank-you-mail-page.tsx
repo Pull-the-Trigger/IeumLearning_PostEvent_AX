@@ -445,7 +445,7 @@ export function ThankYouMailPage() {
       <div className="thank-you-stage-box">
         <span className="thank-you-stage-icon is-muted" aria-hidden="true"><CalendarDays size={22} /></span>
         <strong>{md(event.eventDate)} 개최 예정</strong>
-        <p>행사가 끝나면<br />참석 명단과 현장 설문 응답을 올려 주세요.</p>
+        <p>행사가 끝나면<br />참석 명단과 설문 응답을 올려 주세요.</p>
         <StageSteps current={0} />
       </div>
     </section>;
