@@ -49,13 +49,15 @@ export type ThanksApproveResult = ThanksSummary & { warnings: string[] };
 
 export type HealthInfo = { status: string; db: string; today: string; demo: boolean };
 
-/** 행사별 감사 메일 문안·링크 (POST /thanks/{id}/template 본문과 같은 필드). */
-export type ThanksTemplateInput = { subjectTemplate: string; bodyTemplate: string; surveyAskBlock: string; slidesUrl: string; surveyUrl: string };
+/** 행사별 감사 메일 문안 (POST /thanks/{id}/template 본문). 링크·자료 공유 여부는 settings API 로 저장. */
+export type ThanksTemplateInput = { subjectTemplate: string; bodyTemplate: string; surveyAskBlock: string };
 export type ThanksTemplateField = keyof ThanksTemplateInput;
 
 /** GET /thanks/{id}/template. customized=false 면 template.txt + config.json 기본값. */
 export type ThanksTemplate = ThanksTemplateInput & {
   eventId: string;
+  slidesUrl: string;
+  surveyUrl: string;
   customized: boolean;
   updatedAt?: string;
   placeholders: { subjectTemplate: string[]; bodyTemplate: string[]; surveyAskBlock: string[] };
@@ -89,6 +91,15 @@ export type SurveyFileSaveResult = SurveyFilePreview & { newResponses: number; s
 /** GET /thanks/{id}/survey-sync. responseCount = 기준일까지 DB 에 들어온 그 행사 설문 응답 수. */
 export type SurveySync = { eventId: string; connected: boolean; sheetUrl: string | null; connectedAt: string | null; lastSyncedAt: string | null; lastNewCount: number | null; responseCount: number; source: string };
 
+/** 행사별 발표 자료·설문 링크 설정 (GET/POST /thanks/{id}/settings). unsharedReason: 강사 요청(instructor) / 기타(other). */
+export type UnsharedReason = "instructor" | "other";
+export type ThanksMailSettings = { eventId: string; surveyUrl: string; slidesUrl: string; slidesShared: boolean; unsharedReason: UnsharedReason | null; updatedAt?: string };
+export type ThanksMailSettingsInput = { surveyUrl: string; slidesUrl?: string; slidesShared: boolean; unsharedReason?: UnsharedReason | null };
+export type ThanksMailSettingsSaveResult = ThanksMailSettings & { status: ThanksStatus; invalidatedCount: number; warnings: string[] };
+
+/** POST /thanks/{id}/survey-sync/pull (응답 새로 가져오기, 시뮬레이션). draftsFrozen=true 면 발송 완료라 초안 안 바뀜. */
+export type SurveyPullResult = { eventId: string; newResponses: number; linkedAttendees: number; surveyAskRemoved: number; invalidatedCount: number; draftsFrozen: boolean; lastSyncedAt: string; responseCount: number; status: ThanksStatus; draftCount: number; phase: ThanksPhase };
+
 const eventPath = (eventId: string) => `/thanks/${encodeURIComponent(eventId)}`;
 const fileForm = (file: File) => { const form = new FormData(); form.append("file", file); return form; };
 
@@ -105,7 +116,11 @@ export function saveAttendance(eventId: string, file: File) { return apiPostForm
 export function previewSurveyFile(eventId: string, file: File) { return apiPostForm<SurveyFilePreview>(`${eventPath(eventId)}/surveys/preview`, fileForm(file)); }
 export function saveSurveyFile(eventId: string, file: File) { return apiPostForm<SurveyFileSaveResult>(`${eventPath(eventId)}/surveys`, fileForm(file)); }
 export function getSurveySync(eventId: string) { return apiGet<SurveySync>(`${eventPath(eventId)}/survey-sync`); }
-export function templateInput(t: ThanksTemplateInput): ThanksTemplateInput { return { subjectTemplate: t.subjectTemplate, bodyTemplate: t.bodyTemplate, surveyAskBlock: t.surveyAskBlock, slidesUrl: t.slidesUrl, surveyUrl: t.surveyUrl }; }
+export function templateInput(t: ThanksTemplateInput): ThanksTemplateInput { return { subjectTemplate: t.subjectTemplate, bodyTemplate: t.bodyTemplate, surveyAskBlock: t.surveyAskBlock }; }
+export function getThanksSettings(eventId: string) { return apiGet<ThanksMailSettings>(`${eventPath(eventId)}/settings`); }
+export function saveThanksSettings(eventId: string, body: ThanksMailSettingsInput) { return apiPost<ThanksMailSettingsSaveResult>(`${eventPath(eventId)}/settings`, body); }
+export function saveSurveySync(eventId: string, body: { connected: boolean; sheetUrl?: string | null }) { return apiPost<SurveySync>(`${eventPath(eventId)}/survey-sync`, body); }
+export function pullSurveySync(eventId: string) { return apiPost<SurveyPullResult>(`${eventPath(eventId)}/survey-sync/pull`); }
 
 /** 'YYYY-MM-DD' 다음 날 (브라우저 날짜·시간대와 무관하게 문자열 기준으로 계산). */
 export function nextDay(value: string) {

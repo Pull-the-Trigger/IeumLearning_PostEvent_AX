@@ -1141,3 +1141,38 @@ section { margin-bottom: 34px; }
 .thank-you-page .token-editor-apply { color: var(--accent); border-color: var(--accent); }
 .thank-you-page .mail-mismatch summary { cursor: pointer; }
 .thank-you-page .mail-mismatch pre { margin: 8px 0 0; font-size: 12px; }
+
+/* 감사 메일 [자료·설문 링크] 탭·만족도 설문 응답 박스 (6-4). 응답 박스는 만족도 설문 관리 창에서도 씀 */
+.upload-backdrop { z-index: 1300; }
+.settings-form { display: flex; flex-direction: column; gap: 16px; }
+.settings-group { display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 8px; }
+.settings-group > strong { color: var(--heading); font-size: 15px; }
+.settings-field { display: flex; flex-direction: column; gap: 8px; color: var(--text-secondary); font-size: 13px; font-weight: 600; }
+.settings-field small { color: var(--muted); font-weight: 400; }
+.settings-field input { width: 100%; padding: 8px 12px; color: var(--text); background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; font: inherit; font-weight: 400; }
+.settings-field input:focus { border-color: var(--accent); outline: none; }
+.segmented { display: inline-flex; align-self: flex-start; padding: 2px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; }
+.segmented button { padding: 6px 16px; color: var(--text-secondary); background: transparent; border: 0; border-radius: 6px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 500; }
+.segmented button.active { color: var(--accent); background: var(--active); font-weight: 700; }
+.segmented button:disabled { cursor: not-allowed; color: var(--icon-muted); }
+.segmented button.active:disabled { color: var(--icon-muted); background: var(--bg-subtle); }
+.settings-preview { display: flex; flex-direction: column; gap: 4px; padding: 12px; background: var(--bg-card); border: 1px dashed var(--border); border-radius: 8px; }
+.settings-preview span { color: var(--muted); font-size: 12px; }
+.settings-preview p { margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
+.survey-sync-box { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 16px; padding: 16px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; }
+.survey-management-modal .survey-sync-box { margin-top: 0; }
+.survey-sync-head { display: flex; align-items: center; gap: 8px; }
+.survey-sync-head strong { color: var(--heading); font-size: 15px; }
+.survey-sync-row { display: flex; width: 100%; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.survey-sync-row input { min-width: 0; flex: 1 1 280px; padding: 8px 12px; color: var(--text); background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; font: inherit; font-size: 13px; }
+.survey-sync-row input:focus { border-color: var(--accent); outline: none; }
+.survey-sync-copy { display: flex; min-width: 0; flex-direction: column; gap: 4px; font-size: 13px; }
+.survey-sync-copy > span { color: var(--complete); font-weight: 700; }
+.survey-sync-copy a { color: var(--accent); overflow-wrap: anywhere; }
+.survey-sync-copy small { color: var(--muted); font-size: 13px; }
+.survey-sync-box .form-help { margin: 0; font-size: 13px; }
+.survey-sync-notice { width: 100%; margin: 0; padding: 8px 12px; border-radius: 8px; font-size: 13px; line-height: 1.6; }
+.survey-sync-complete { color: var(--complete); background: var(--complete-bg); }
+.survey-sync-warning { color: var(--warning); background: var(--warning-bg); }
+.survey-sync-danger { color: var(--danger); background: var(--danger-bg); }
+.survey-sync-upload, .survey-sync-disconnect { padding-left: 0; font-size: 13px; }
