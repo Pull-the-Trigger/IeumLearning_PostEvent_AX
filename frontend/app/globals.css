@@ -1114,3 +1114,30 @@ section { margin-bottom: 34px; }
   .thank-you-page .thank-you-layout { grid-template-columns: 1fr; }
   .thank-you-page .thank-you-events { position: static; }
 }
+
+/* 감사 메일 [메일 내용] 탭 (6-4): 미리보기에서 바로 고치기 */
+.thank-you-page .thank-you-card-title { display: flex; align-items: center; gap: 8px; }
+.thank-you-page .thank-you-content-help { margin: 0 0 12px; font-size: 13px; }
+.thank-you-page .thank-you-content-actions { justify-content: flex-end; }
+.thank-you-page .mail-preview-inline .preview-toolbar { align-items: center; justify-content: flex-start; flex-wrap: wrap; }
+.thank-you-page .mail-preview-inline .preview-meta { align-items: center; }
+.thank-you-page .mail-body { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; color: var(--text-secondary); font-size: 13px; line-height: 1.8; }
+.thank-you-page .mail-block { position: relative; margin: 0 -8px; padding: 4px 8px; white-space: pre-wrap; border: 1px dashed transparent; border-radius: 6px; }
+.thank-you-page .mail-block-editable:not(.is-locked) { cursor: pointer; }
+.thank-you-page .mail-block-editable:not(.is-locked):hover, .thank-you-page .mail-block-editable:not(.is-locked):focus-visible { border-color: var(--accent); background: var(--bg-card); outline: none; }
+.thank-you-page .mail-block-hint { position: absolute; top: -10px; right: 8px; display: none; align-items: center; gap: 4px; padding: 0 8px; color: var(--accent); background: var(--bg-card); border: 1px solid var(--accent); border-radius: 999px; font-size: 12px; line-height: 18px; }
+.thank-you-page .mail-block-editable:not(.is-locked):hover .mail-block-hint, .thank-you-page .mail-block-editable:not(.is-locked):focus-visible .mail-block-hint { display: inline-flex; }
+.thank-you-page .mail-block-fixed { color: var(--icon-muted); cursor: default; }
+.thank-you-page .mail-block-fixed .mail-token { color: var(--icon-muted); }
+.thank-you-page .mail-block-fixed-tag { position: absolute; top: 4px; right: 8px; padding: 0 8px; color: var(--status-muted); background: var(--status-muted-bg); border-radius: 999px; font-size: 12px; line-height: 18px; }
+.thank-you-page .mail-subject { margin: 0; color: var(--heading); font-weight: 600; white-space: normal; }
+.thank-you-page .mail-token { display: inline-block; margin: 0 1px; padding: 0 6px; color: var(--status-muted); background: var(--status-muted-bg); border-radius: 4px; line-height: 1.6; white-space: nowrap; overflow-wrap: anywhere; user-select: none; }
+.thank-you-page .mail-edit-open { margin: 0 -8px; padding: 8px; background: var(--bg-card); border: 1px solid var(--accent); border-radius: 8px; }
+.thank-you-page .token-editor { display: flex; flex-direction: column; gap: 8px; }
+.thank-you-page .token-editor-input { min-height: 72px; padding: 8px 12px; color: var(--text); background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; font-size: 13px; line-height: 1.8; white-space: pre-wrap; outline: none; }
+.thank-you-page .token-editor-input.single-line { min-height: 0; white-space: normal; }
+.thank-you-page .token-editor-input:focus { border-color: var(--accent); }
+.thank-you-page .token-editor-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.thank-you-page .token-editor-apply { color: var(--accent); border-color: var(--accent); }
+.thank-you-page .mail-mismatch summary { cursor: pointer; }
+.thank-you-page .mail-mismatch pre { margin: 8px 0 0; font-size: 12px; }

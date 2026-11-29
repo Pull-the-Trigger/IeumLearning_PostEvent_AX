@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, CalendarCheck, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, ExternalLink, History, Lock, RotateCcw, Save, Search, Send, Settings2, Upload, UserPlus, Users, X } from "lucide-react";
+import { AlertTriangle, CalendarCheck, ChevronLeft, ChevronRight, ClipboardList, ExternalLink, History, Lock, RotateCcw, Save, Search, Send, Settings2, Upload, UserPlus, Users, X } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { StatusText } from "@/components/status-text";
 import { PageHeader } from "@/components/page-header";
@@ -13,6 +13,7 @@ import type { RecipientFilter } from "@/lib/thank-you-mail-data";
 import { surveyDefinitions } from "@/lib/survey-data";
 import { approveThanks, cancelThanks, getHealth, getSurveySync, getThanksDetail, getThanksList, getThanksTemplate, nextDay, previewAttendance, previewSurveyFile, resetThanksTemplate, saveAttendance, saveSurveyFile, saveThanksTemplate, templateInput, type AttendancePreview, type AttendanceSaveResult, type SurveyFilePreview, type SurveyFileSaveResult, type SurveySync, type ThanksApprovalStatus, type ThanksDetail, type ThanksRecipient, type ThanksStatus, type ThanksSummary, type ThanksTemplate, type ThanksTemplateField, type ThanksTemplateInput, type ThanksTemplateSaveResult } from "@/lib/thanks-api";
 import { SurveyManagementModal } from "@/components/survey-management-modal";
+import { MailContentPreview } from "@/components/thank-you-mail-preview";
 
 const DEFAULT_SCHEDULE_TIME = "09:00";
 const APPROVER_LABEL = "승인: 한서윤 본부장";
@@ -86,7 +87,6 @@ export function ThankYouMailPage() {
   const [surveyManagementOpen, setSurveyManagementOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [mailTab, setMailTab] = useState<"content" | "links">("content");
-  const [previewTab, setPreviewTab] = useState<"edit" | "preview">("preview");
   const [confirmation, setConfirmation] = useState<"immediate" | "scheduled" | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -194,7 +194,6 @@ export function ThankYouMailPage() {
   const savedInput = template ? templateInput(template) : null;
   const textDirty = !!savedInput && !!templateDraft && !sameFields(templateDraft, savedInput, TEXT_FIELDS);
   const linksDirty = !!savedInput && !!templateDraft && !sameFields(templateDraft, savedInput, LINK_FIELDS.map((item) => item.field));
-  const templateDirty = textDirty || linksDirty;
   const templateLocked = editLocked || busy;
   const approvalNotice = notice?.eventId === event.eventId && notice.area === "approval" ? notice : null;
   const templateNotice = notice?.eventId === event.eventId && notice.area === "template" ? notice : null;
@@ -211,6 +210,11 @@ export function ThankYouMailPage() {
     setFilter(next);
     const visible = filterRows(sorted, next);
     if (visible.length && !visible.some((row) => row.eventId === event.eventId)) selectEvent(visible[0].eventId);
+  }
+  /** [메일 내용] 탭에서 적용만 하고 저장 안 한 문안을 저장된 값으로 되돌림 (링크 칸은 그대로) */
+  function discardText() {
+    if (!templateDraft || !savedInput) return;
+    setTemplateDrafts((current) => ({ ...current, [event.eventId]: { ...templateDraft, subjectTemplate: savedInput.subjectTemplate, bodyTemplate: savedInput.bodyTemplate, surveyAskBlock: savedInput.surveyAskBlock } }));
   }
   function editTemplate(field: ThanksTemplateField, value: string) {
     if (!templateDraft) return;
@@ -343,14 +347,14 @@ export function ThankYouMailPage() {
       </div>
 
       <section className="mail-card thank-you-mail-card">
-        <div className="card-heading"><div><h2>메일 내용</h2></div><span className="template-badge">{template?.customized ? `이 행사용 문안${template.updatedAt ? ` · ${shortTime(template.updatedAt)} 저장` : ""}` : "기본 문안"}</span></div>
+        <div className="card-heading"><div className="thank-you-card-title"><h2>메일 내용</h2>{textDirty && <StatusText tone="warning">저장 안 됨</StatusText>}</div><StatusText tone="muted">{template?.customized ? `이 행사용 문안${template.updatedAt ? ` · ${shortTime(template.updatedAt)} 저장` : ""}` : "기본 문안"}</StatusText></div>
         {lockBand && <div className="info-banner muted-banner thank-you-lock-band"><Lock size={15} /><span>{lockBand}</span></div>}
         <div className="mail-tabs" role="tablist"><button className={mailTab === "content" ? "active" : ""} role="tab" aria-selected={mailTab === "content"} onClick={() => setMailTab("content")} type="button">메일 내용{textDirty ? " •" : ""}</button><button className={mailTab === "links" ? "active" : ""} role="tab" aria-selected={mailTab === "links"} onClick={() => setMailTab("links")} type="button">자료·설문 링크{linksDirty ? " •" : ""}</button></div>
         {!template || !templateDraft ? (templateLoad.status === "error" ? <LoadError onRetry={retryTemplate} /> : <span className="skeleton skeleton-line" />) : mailTab === "content" ? <>
-          <div className="preview-switch thank-you-content-switch"><button className={previewTab === "preview" ? "active" : ""} type="button" onClick={() => setPreviewTab("preview")}>메일 미리보기</button><button className={previewTab === "edit" ? "active" : ""} type="button" onClick={() => setPreviewTab("edit")}>문안 수정{textDirty ? " •" : ""}</button></div>
-          {previewTab === "edit" ? <TemplateEditor template={template} draft={templateDraft} locked={templateLocked} exampleName={recipients[0]?.name || "임지우"} onChange={editTemplate} /> : <><p className="template-help">미리보기는 저장된 초안 기준입니다.{templateDirty ? " 저장하지 않은 변경은 아직 반영되지 않았습니다." : ""}</p><MailPreview key={event.eventId} recipients={recipients} excluded={excluded} /></>}
-        </> : <LinkFields template={template} draft={templateDraft} locked={templateLocked} onChange={editTemplate} />}
-        {template && templateDraft && (mailTab === "links" || previewTab === "edit") && <div className="approval-actions"><button className="primary-button" type="button" onClick={() => changeTemplate("save")} disabled={templateLocked || !templateDirty}><Save size={15} /> 저장하기</button><button className="text-button" type="button" onClick={() => changeTemplate("reset")} disabled={templateLocked || !template.customized}><RotateCcw size={14} /> 기본 문안으로 되돌리기</button>{templateDirty && <StatusText tone="warning">저장하지 않은 변경</StatusText>}</div>}
+          <p className="template-help thank-you-content-help">{templateLocked ? "잠긴 상태라 미리보기만 볼 수 있어요." : "테두리가 생기는 부분을 누르면 그 자리에서 고칠 수 있어요. 흐린 글씨는 고정 문단이에요."}</p>
+          <MailContentPreview key={event.eventId} template={template} draft={templateDraft} recipients={recipients} excluded={excluded} event={event} locked={templateLocked} textDirty={textDirty} onChange={editTemplate} />
+          <div className="approval-actions thank-you-content-actions"><button className="text-button" type="button" onClick={() => changeTemplate("reset")} disabled={templateLocked || !template.customized}><RotateCcw size={14} /> 기본 문안으로 되돌리기</button>{textDirty && <button className="text-button" type="button" onClick={discardText} disabled={busy}>변경 취소</button>}<button className="primary-button" type="button" onClick={() => changeTemplate("save")} disabled={templateLocked || !textDirty}><Save size={15} /> 문안 저장하기</button></div>
+        </> : <><LinkFields template={template} draft={templateDraft} locked={templateLocked} onChange={editTemplate} /><div className="approval-actions"><button className="primary-button" type="button" onClick={() => changeTemplate("save")} disabled={templateLocked || !linksDirty}><Save size={15} /> 저장하기</button>{linksDirty && <StatusText tone="warning">저장하지 않은 변경</StatusText>}</div></>}
         {templateNotice && <NoticeBanner notice={templateNotice} />}
       </section>
 
@@ -431,8 +435,6 @@ function NoticeBanner({ notice }: { notice: Notice }) {
   return <div className={`info-banner ${notice.tone === "warning" ? "" : "muted-banner"}`}><StatusText tone={notice.tone}>{notice.tone === "danger" ? "오류" : notice.tone === "warning" ? "확인 필요" : "완료"}</StatusText><span>{notice.lines.map((line, index) => <span key={`${index}-${line}`}>{index > 0 && <br />}{line}</span>)}</span></div>;
 }
 
-type TextField = "subjectTemplate" | "bodyTemplate" | "surveyAskBlock";
-
 function TemplateBlock({ title, editable, note, children }: { title: string; editable: boolean; note?: string; children: React.ReactNode }) {
   return <div className="template-block"><div className="template-block-heading"><strong>{title}</strong><span className={editable ? "template-tag-editable" : "template-tag-locked"}>{editable ? "수정 가능" : "수정 불가"}</span>{note && <small>{note}</small>}</div>{children}</div>;
 }
@@ -441,43 +443,6 @@ function LinkFields({ template, draft, locked, onChange }: { template: ThanksTem
   return <div className="template-editor template-structure">
     <p className="template-help">발표 자료 링크는 본문의 {"{자료 문단}"} 자리에, 설문 링크는 설문 요청 문단에 들어가요. 이 행사 발표 자료: {template.slidesShared ? "공유" : `공유 안 함${template.unsharedReason === "instructor" ? " (강사 요청)" : ""}`}</p>
     <TemplateBlock title="링크" editable>{LINK_FIELDS.map(({ field, label }) => <label key={field}>{label}<div className="mail-link-field"><input value={draft[field]} onChange={(e) => onChange(field, e.target.value)} disabled={locked} placeholder="https://" /><button className="secondary-button compact-button" type="button" disabled={!isHttpUrl(draft[field])} onClick={() => window.open(draft[field].trim(), "_blank", "noopener,noreferrer")}><ExternalLink size={13} /> 링크 확인</button></div>{draft[field] && !isHttpUrl(draft[field]) && <small>http:// 또는 https:// 로 시작하고 공백·&apos;@&apos;가 없는 주소를 입력해 주세요.</small>}{draft[field] !== template[field] && <small>저장된 값: {template[field] || "등록된 링크가 없습니다."}</small>}</label>)}</TemplateBlock>
-  </div>;
-}
-
-function TemplateEditor({ template, draft, locked, exampleName, onChange }: { template: ThanksTemplate; draft: ThanksTemplateInput; locked: boolean; exampleName: string; onChange: (field: ThanksTemplateField, value: string) => void }) {
-  const inputs = useRef<Partial<Record<TextField, HTMLInputElement | HTMLTextAreaElement | null>>>({});
-
-  function insertToken(field: TextField, token: string) {
-    const element = inputs.current[field];
-    const value = draft[field];
-    const start = element?.selectionStart ?? value.length;
-    const end = element?.selectionEnd ?? start;
-    onChange(field, value.slice(0, start) + token + value.slice(end));
-    window.requestAnimationFrame(() => {
-      if (!element) return;
-      element.focus();
-      element.setSelectionRange(start + token.length, start + token.length);
-    });
-  }
-
-  function textField(field: TextField, rows?: number) {
-    const common = { value: draft[field], disabled: locked, ref: (element: HTMLInputElement | HTMLTextAreaElement | null) => { inputs.current[field] = element; } };
-    return <>
-      {rows ? <textarea {...common} rows={rows} onChange={(e) => onChange(field, e.target.value)} /> : <input {...common} onChange={(e) => onChange(field, e.target.value)} />}
-      <div className="template-tokens"><span>자동 입력 항목</span>{template.placeholders[field].map((token) => <button className="template-token" type="button" key={token} disabled={locked} onMouseDown={(e) => e.preventDefault()} onClick={() => insertToken(field, token)}>{token}</button>)}</div>
-    </>;
-  }
-
-  return <div className="template-editor template-structure">
-    <p className="template-help">{"{이름}"} 같은 자동 입력 항목은 받는 사람마다 바뀌어요. 예: {"{이름}"} → {exampleName}</p>
-    <TemplateBlock title="제목" editable>{textField("subjectTemplate")}</TemplateBlock>
-    <TemplateBlock title="본문" editable note={"{이름} {직함}님은 직함이 없으면 '담당자님'이 돼요. {자료 문단}에는 발표 자료 안내가 들어가요."}>{textField("bodyTemplate", 14)}</TemplateBlock>
-    <div className="template-survey-group">
-      <p className="template-help">본문의 {"{설문 문단}"} 자리에 아래 둘 중 하나가 들어가요.</p>
-      <TemplateBlock title="설문 요청 문단" editable note="만족도 설문에 아직 응답하지 않은 사람에게 들어가요.">{textField("surveyAskBlock", 4)}</TemplateBlock>
-      <TemplateBlock title="응답 감사 문단" editable={false} note="이메일을 적고 이미 응답한 사람에게 들어가요."><pre className="template-readonly">{template.fixed.surveyThanksBlock}</pre></TemplateBlock>
-    </div>
-    <TemplateBlock title="서명" editable={false} note="모든 메일 끝에 붙어요."><pre className="template-readonly">{template.fixed.signature}</pre></TemplateBlock>
   </div>;
 }
 
@@ -636,30 +601,6 @@ function TimePicker({ value, onChange }: { value: string; onChange: (value: stri
     onChange(`${String(hour24).padStart(2, "0")}:${String(nextMinute).padStart(2, "0")}`);
   };
   return <div className="time-picker"><select value={period} onChange={(event) => update(event.target.value, hour, minuteValue)} aria-label="오전 오후"><option>오전</option><option>오후</option></select><select value={hour} onChange={(event) => update(period, Number(event.target.value), minuteValue)} aria-label="시"><option value="12">12시</option>{Array.from({ length: 11 }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}시</option>)}</select><select value={minuteValue} onChange={(event) => update(period, hour, Number(event.target.value))} aria-label="분">{Array.from({ length: 12 }, (_, index) => <option key={index * 5} value={index * 5}>{String(index * 5).padStart(2, "0")}분</option>)}</select></div>;
-}
-
-function renderPreviewBody(body: string) {
-  return body.split(/(https?:\/\/[^\s<]+)/gi).map((part, index) => {
-    if (!/^https?:\/\//i.test(part)) return <span key={index}>{part}</span>;
-    try {
-      const url = new URL(part);
-      if (url.protocol !== "http:" && url.protocol !== "https:") return <span key={index}>{part}</span>;
-      return <a key={index} href={part} target="_blank" rel="noopener noreferrer">{part}</a>;
-    } catch {
-      return <span key={index}>{part}</span>;
-    }
-  });
-}
-
-function MailPreview({ recipients, excluded }: { recipients: ThanksRecipient[]; excluded: Set<string> }) {
-  const [mode, setMode] = useState<"included" | "omitted">("included");
-  const [email, setEmail] = useState("");
-  const candidates = recipients.filter((item) => item.surveyIncluded === (mode === "included"));
-  const person = candidates.find((item) => item.email === email) ?? candidates[0];
-  const switchMode = (next: "included" | "omitted") => { setMode(next); setEmail(""); };
-  const toolbar = <div className="preview-toolbar"><div className="preview-switch"><button className={mode === "included" ? "active" : ""} type="button" onClick={() => switchMode("included")}>설문 요청 포함</button><button className={mode === "omitted" ? "active" : ""} type="button" onClick={() => switchMode("omitted")}>설문 요청 미포함</button></div>{candidates.length > 0 && <div className="select-wrap"><select value={person?.email ?? ""} onChange={(e) => setEmail(e.target.value)} aria-label="미리볼 받는 사람">{candidates.map((item) => <option key={item.email} value={item.email}>{item.name} · {item.email}{excluded.has(item.email) ? " (제외)" : ""}</option>)}</select><ChevronDown size={15} /></div>}</div>;
-  if (!person) return <div className="mail-preview">{toolbar}<EmptyState message={recipients.length ? "해당 유형의 받는 사람이 없습니다." : "메일 초안이 없어 미리보기를 표시할 수 없습니다."} /></div>;
-  return <div className="mail-preview">{toolbar}<div className="preview-meta"><span>발신자</span><strong>{person.sender}</strong><span>수신자</span><strong>{person.email}</strong><span>제목</span><strong>{person.subject}</strong></div><pre>{renderPreviewBody(person.body)}</pre>{excluded.has(person.email) && <p className="preview-note">이 받는 사람은 발송 대상에서 제외되어 있습니다.</p>}{person.approvalInvalid && <p className="preview-note">승인 후 내용이 바뀌어 다시 승인이 필요해요.</p>}</div>;
 }
 
 function SendConfirmationDialog({ type, status, count, schedule, busy, onClose, onConfirm }: { type: "immediate" | "scheduled"; status: ThanksSummary["status"]; count: number; schedule: Schedule; busy: boolean; onClose: () => void; onConfirm: () => void }) {
