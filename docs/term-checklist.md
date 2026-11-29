@@ -18,7 +18,8 @@
 - 구분별: UI 문구 122 · 프론트 예시 데이터 46 · 백엔드 데이터 값 4 (+ API 필드명 4건, 5장)
 - **해결(4단계, 공통 페이지 머리)**: 줄 단위 23건 중 완전 해결 19건 · 일부 해결 4건 (옛 메뉴 11 · 용어 11 · 요청 1), 영어 문구 9건. 남은 항목 153건(일부 해결 4건 포함) · 영어 문구 24건. 줄 번호는 4단계 이전 기준
 - **해결(5단계, 홈 화면 API 연결)**: 줄 단위 9건, 영어 문구 1건 (`dashboard-home.tsx`·`dashboard-data.ts`를 다시 쓰고 `event-followup-card.tsx`·`schedule-item.tsx`·`task-summary-card.tsx`를 삭제)
-- **해결(6-3단계, 감사 메일 화면 재배치)**: `thank-you-mail-page.tsx` 줄 단위 5건(영어 `RECIPIENTS` 포함), "설문 요청" 6건은 유지로 정리. 줄 번호는 6-3 이전 기준. `survey-management-modal.tsx`의 "만족도 조사 관리"는 다른 파일이라 남음
+- **해결(6-3단계, 감사 메일 화면 재배치)**: `thank-you-mail-page.tsx` 줄 단위 5건(영어 `RECIPIENTS` 포함), "설문 요청" 6건은 유지로 정리. 줄 번호는 6-3 이전 기준. `survey-management-modal.tsx` 항목은 6-4에서 해결
+- **해결(6-4단계, 만족도 설문 관리 창)**: `survey-management-modal.tsx` 줄 단위 2건("만족도 조사 관리" → "만족도 설문 관리", "전체 참석자" → "참석한 참가자"), 영어 문구 2건(`SURVEY MANAGEMENT`·`SURVEY RESPONSE` 삭제). 응답 엑셀 파일 이름도 `만족도설문_응답`으로. 감사 메일 관련 남은 항목 없음 (`lib/thank-you-mail-data.ts` 4건은 맞춤 메일·행사 성과 화면이 쓰는 예시 데이터라 남음)
 
 ## 1. 옛 메뉴 이름
 
@@ -128,8 +129,8 @@
 | `components/sales-pipeline-page.tsx:53` | 고객 | 참가자 | 3 | 실제 근거가 있는 고객만 검토 대상으로 등록합니다. | UI 문구 |
 | `components/sales-pipeline-page.tsx:59` | 고객 | 참가자 | 3 | 영업 후보를 발굴하고 고객 정보를 검토하여 영업팀에 전달합니다. | UI 문구 · **일부 해결(4단계: 머리 설명만, 같은 줄 본문은 남음)** |
 | `components/survey-form.tsx:54` | 만족도 조사 | 만족도 설문 | 1 | 이음러닝 \| 행사 만족도 조사 | UI 문구 |
-| `components/survey-management-modal.tsx:127` | 만족도 조사 | 만족도 설문 | 1 | 만족도 조사 관리 | UI 문구 |
-| `components/survey-management-modal.tsx:127` | 참석자 | 참가자 | 1 | 전체 참석자 | UI 문구 |
+| `components/survey-management-modal.tsx:127` | 만족도 조사 | 만족도 설문 | 1 | 만족도 조사 관리 | UI 문구 · **해결(6-4)** |
+| `components/survey-management-modal.tsx:127` | 참석자 | 참가자 | 1 | 전체 참석자 | UI 문구 · **해결(6-4)** |
 | `components/survey-management-page.tsx:17` | 만족도 조사 | 만족도 설문 | 1 | 만족도 조사 | UI 문구 |
 | `components/thank-you-mail-page.tsx:210` | 참석자 | 참가자 | 1 | 감사 메일 초안이 만들어진 참석자가 기본 대상입니다. 제외할 사람은 대상 편집에서 체크를  | UI 문구 · **해결(6-3)** |
 | `components/thank-you-mail-page.tsx:212` | 만족도 조사 | 만족도 설문 | 2 | 만족도 조사 연동 현황 | UI 문구 · **해결(6-3)** |
@@ -239,8 +240,8 @@
 | `components/sales-pipeline-page.tsx:47` | `CONFIRMATION` |
 | `components/sales-pipeline-page.tsx:53` | `DIRECT REGISTRATION` |
 | `components/sales-pipeline-page.tsx:59` | `SALES PIPELINE` · **해결(4단계)** |
-| `components/survey-management-modal.tsx:127` | `SURVEY MANAGEMENT` |
-| `components/survey-management-modal.tsx:138` | `SURVEY RESPONSE` |
+| `components/survey-management-modal.tsx:127` | `SURVEY MANAGEMENT` · **해결(6-4)** |
+| `components/survey-management-modal.tsx:138` | `SURVEY RESPONSE` · **해결(6-4)** |
 | `components/survey-management-page.tsx:17` | `DATA MANAGEMENT` |
 | `components/thank-you-mail-page.tsx:287` | `FOLLOW-UP MAIL` · **해결(4단계)** |
 | `components/thank-you-mail-page.tsx:393` | `RECIPIENTS` · **해결(6-3)** |

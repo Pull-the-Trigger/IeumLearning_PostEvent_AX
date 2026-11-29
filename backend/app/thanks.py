@@ -18,6 +18,7 @@
 제목·본문이 바뀐 사람만 body_hash 가 달라져 승인이 무효가 됩니다. 발송 완료 행사(원본 기록 포함)는 고칠 수 없습니다(409).
 """
 import json
+import re
 import sqlite3
 from datetime import date, timedelta
 from typing import Literal, Optional
@@ -271,12 +272,17 @@ def _settings_out(con, event_id):
     return out
 
 
+def approver_name():
+    """승인자 표시 이름: config.json sender 에서 '<이메일>' 을 뺀 값 (예: '이음러닝 마케팅본부장 한서윤')."""
+    return re.sub(r"\s*<[^>]*>\s*$", "", (bt.read_config().get("sender") or "").strip())
+
+
 def _template_out(con, event_id):
     saved = bt.saved_text(con, event_id)
     text = saved or bt.default_text()
     m, _ = _mail_settings(con, event_id)
     fixed = bt.fixed_parts()
-    out = {"eventId": event_id, "customized": saved is not None}
+    out = {"eventId": event_id, "customized": saved is not None, "approver": approver_name()}
     out.update({camel: text[col] for col, camel in TEXT_KEYS.items()})
     out.update({"slidesUrl": m["slides_url"] or "", "surveyUrl": m["survey_url"],
                 "slidesShared": m["slides_shared"] == "Y", "unsharedReason": m["unshared_reason"]})

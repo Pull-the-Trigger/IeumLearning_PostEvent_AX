@@ -56,6 +56,8 @@ export type ThanksTemplateField = keyof ThanksTemplateInput;
 /** GET /thanks/{id}/template. customized=false 면 template.txt + config.json 기본값. */
 export type ThanksTemplate = ThanksTemplateInput & {
   eventId: string;
+  /** 승인자 표시 이름 (config.json sender 에서 이메일을 뺀 값) */
+  approver: string;
   slidesUrl: string;
   surveyUrl: string;
   customized: boolean;

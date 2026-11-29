@@ -17,7 +17,6 @@ import { SurveySyncBox, type SyncNotice } from "@/components/survey-sync-box";
 import { MailSettingsForm, type SettingsDraft } from "@/components/thank-you-settings-tab";
 
 const DEFAULT_SCHEDULE_TIME = "09:00";
-const APPROVER_LABEL = "승인: 한서윤 본부장";
 
 type Load<T> = { status: "loading" } | { status: "error" } | { status: "ready"; data: T };
 type Schedule = { date: string; time: string };
@@ -487,7 +486,7 @@ export function ThankYouMailPage() {
             <div className="thank-you-bar-schedule"><DatePicker value={schedule.date} onChange={(date) => setSchedule({ date })} /><TimePicker value={schedule.time} onChange={(time) => setSchedule({ time })} /></div>
             <div className="thank-you-bar-actions"><button className="secondary-button" type="button" onClick={() => requestConfirmation("immediate")} disabled={!canApprove}><Send size={15} /> 지금 발송</button><button className="primary-button" type="button" onClick={() => requestConfirmation("scheduled")} disabled={!canApprove}><CalendarCheck size={15} /> 예약 발송 승인</button></div>
           </div>
-          <p className="thank-you-bar-note">{APPROVER_LABEL} · 발송 시각은 Asia/Seoul 기준{today === "" ? " · 기준일을 불러오지 못해 발송 예정일을 직접 골라 주세요." : ""}</p>
+          <p className="thank-you-bar-note">{template?.approver ? `승인: ${template.approver} · ` : ""}발송 시각은 Asia/Seoul 기준{today === "" ? " · 기준일을 불러오지 못해 발송 예정일을 직접 골라 주세요." : ""}</p>
         </> : isScheduled ? <div className="thank-you-bar-row">
           <div className="thank-you-bar-count"><strong>{mdTime(event.scheduledAt)} 발송 예정 · {serverFinalCount}명</strong></div>
           <div className="thank-you-bar-actions"><button className="secondary-button" type="button" onClick={cancel} disabled={busy}>승인 취소</button></div>

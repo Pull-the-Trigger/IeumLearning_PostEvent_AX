@@ -75,7 +75,9 @@
 
 * { box-sizing: border-box; }
 html, body { min-height: 100%; }
-body { margin: 0; background: var(--bg-main); color: var(--text); font-family: Pretendard, "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif; }
+body { margin: 0; background: var(--bg-main); color: var(--text); font-family: Pretendard, "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif; word-break: keep-all; overflow-wrap: break-word; }
+/* 한글은 낱말 단위로 줄바꿈(keep-all). 띄어쓰기 없는 긴 링크·이메일·코드는 칸을 넘치지 않게 어디서든 줄바꿈 (DESIGN_RULES 4장) */
+a, code, pre, .email-cell { overflow-wrap: anywhere; }
 * { scrollbar-color: var(--icon-muted) var(--bg-subtle); scrollbar-width: thin; }
 *::-webkit-scrollbar { width: 10px; height: 10px; }
 *::-webkit-scrollbar-track { background: var(--bg-subtle); }
@@ -237,7 +239,10 @@ section { margin-bottom: 34px; }
 .card-description { margin: -5px 0 18px; color: var(--muted); font-size: 12px; line-height: 1.65; }
 .secondary-button, .primary-button, .simulate-button, .text-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 7px 11px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600; }
 .secondary-button { color: var(--text); background: transparent; border: 1px solid var(--border); }.secondary-button:hover { border-color: var(--accent); color: var(--accent); }
-.primary-button { color: var(--on-accent); background: var(--accent); border: 1px solid var(--accent); }.primary-button:hover { background: var(--accent-hover); border-color: var(--accent-hover); }.primary-button:disabled { cursor: not-allowed; opacity: .45; }
+.primary-button { color: var(--on-accent); background: var(--accent); border: 1px solid var(--accent); }.primary-button:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+/* 막힌 버튼: 주요·보조 모두 회색 (DESIGN_RULES 5장) */
+.primary-button:disabled, .primary-button:disabled:hover, .secondary-button:disabled, .secondary-button:disabled:hover { color: var(--icon-muted); background: var(--bg-subtle); border-color: var(--border); cursor: not-allowed; opacity: 1; }
+.text-button:disabled, .text-button:disabled:hover { color: var(--icon-muted); cursor: not-allowed; }
 .simulate-button { color: var(--on-accent); background: var(--complete); border: 1px solid var(--complete); }.text-button { padding: 7px 4px; color: var(--muted); background: transparent; border: 0; }.text-button:hover { color: var(--accent); }
 .recipient-summary-grid, .survey-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .metric { display: flex; min-height: 68px; flex-direction: column; justify-content: space-between; gap: 8px; padding: 13px 14px; background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 6px; }
@@ -1019,7 +1024,7 @@ section { margin-bottom: 34px; }
 
 /* 감사 메일 화면 전용 (.thank-you-page 아래만): 시간 선택 글자 잘림, 비활성 버튼 표시, 문안 수정 */
 .thank-you-page .time-picker select { min-width: 0; padding: 9px 4px; }
-.thank-you-page .text-button:disabled, .thank-you-page .secondary-button:disabled, .thank-you-page .template-token:disabled { cursor: not-allowed; opacity: .45; }
+.thank-you-page .template-token:disabled { cursor: not-allowed; opacity: .45; }
 .thank-you-page .template-editor input:disabled, .thank-you-page .template-editor textarea:disabled { cursor: not-allowed; opacity: .6; }
 .thank-you-page .template-structure { gap: 16px; }
 .thank-you-page .template-block { display: grid; gap: 8px; min-width: 0; }
