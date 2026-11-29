@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
 import { getVisibleItems, navigationGroups, type NavigationItem } from "@/lib/navigation";
 
 function isActive(pathname: string, href: string) {
@@ -20,8 +21,14 @@ function MenuLink({ item, pathname, variant }: { item: NavigationItem; pathname:
 
 export function Sidebar() {
   const pathname = usePathname();
+  const asideRef = useRef<HTMLElement>(null);
+  // 데이터 관리(/data/...)로 이동하면 그 메뉴가 보이게 사이드바를 스크롤. 경로가 바뀔 때만 실행 → 같은 페이지에서 직접 스크롤한 건 그대로
+  useEffect(() => {
+    if (!pathname.startsWith("/data/")) return;
+    asideRef.current?.querySelector<HTMLElement>("nav .active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [pathname]);
   return (
-    <aside className="sidebar">
+    <aside className="sidebar" ref={asideRef}>
       <nav aria-label="주 메뉴">
         {navigationGroups.map((group) => {
           const items = getVisibleItems(group);
