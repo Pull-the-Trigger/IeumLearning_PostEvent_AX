@@ -1214,3 +1214,28 @@ section { margin-bottom: 34px; }
 .survey-sync-box > .survey-sync-notice:first-child { margin-bottom: 4px; }
 /* 설명 문장은 --text-secondary, 라벨·날짜는 --muted (DESIGN_RULES 3·4장). 감사 메일 화면과 그 창들에만 먼저 적용 */
 .thank-you-page .template-help, .thank-you-page .form-help, .thank-you-page .thank-you-bar-note, .thanks-dialog .form-help, .thanks-dialog .template-help, .upload-modal .form-help, .survey-sync-box .form-help { color: var(--text-secondary); }
+
+/* 감사 메일 두 창(발송 대상 편집 · 만족도 설문 관리) 정리 (6-4b). 다른 창은 그대로 두도록 .thanks-dialog 아래만 */
+.thanks-dialog .modal-header { padding: 20px 24px 16px; }
+.thanks-dialog .modal-header h2 { font-size: 17px; }
+.thanks-dialog .modal-header p:last-child { color: var(--text-secondary); font-size: 13px; }
+.thanks-dialog .modal-summary { gap: 12px; padding: 16px 24px; }
+.thanks-dialog .modal-toolbar { flex-wrap: wrap; gap: 12px; min-height: 0; margin: 0; padding: 16px 24px; }
+.thanks-dialog .modal-toolbar .search-input { flex: 0 1 320px; }
+.thanks-dialog .dialog-toolbar-end { margin-left: auto; }
+.thanks-dialog .recipient-table-wrap { margin: 0 24px; }
+.thanks-dialog .recipient-table th, .thanks-dialog .recipient-table td { padding: 8px 12px; font-size: 13px; }
+.thanks-dialog .pagination { margin: 0 24px; padding: 12px 0; }
+.thanks-dialog .modal-footer { padding: 16px 24px; }
+.thanks-dialog .modal-footer strong { color: var(--heading); font-size: 14px; }
+.thanks-dialog .survey-management-body { padding: 0 24px 24px; }
+.thanks-dialog .survey-admin-section { padding: 24px 0; }
+.thanks-dialog .survey-admin-heading h3 { font-size: 15px; }
+.thanks-dialog .survey-response-toolbar { flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.dialog-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.dialog-chips button { display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; color: var(--text-secondary); background: var(--bg-card); border: 1px solid var(--border); border-radius: 999px; cursor: pointer; font: inherit; font-size: 13px; }
+.dialog-chips button span { color: var(--muted); font-weight: 700; }
+.dialog-chips button.active { color: var(--accent); background: var(--active); border-color: var(--accent); }
+.dialog-chips button.active span { color: var(--accent); }
+.page-badge-simulation { display: inline-flex; cursor: help; }
+.page-badge-simulation .status-text { display: inline-flex; align-items: center; gap: 4px; }

@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { Fragment } from "react";
+import { Info } from "lucide-react";
 import { StatusText } from "@/components/status-text";
 import { getNavigationGroupByHref, getNavigationLabel } from "@/lib/navigation";
 
-/** DESIGN_RULES 7장: 머리 배지는 이 두 가지만 쓴다 */
+/** DESIGN_RULES 7장: 머리 배지는 이 두 가지만 쓴다. 예시 데이터 = muted, 발송 시뮬레이션 = warning + 아이콘 + 설명 */
 export type PageBadge = "예시 데이터" | "발송 시뮬레이션";
 /** 한 화면 안의 하위 화면 경로. 마지막 항목이 현재 위치, onClick 이 있으면 그 위치로 돌아가는 버튼 */
 export type PageTrailItem = { label: string; onClick?: () => void };
@@ -42,7 +43,12 @@ export function PageHeader({ href, description, actions, badge, trail = [], onMe
     </nav>
     <div className="page-title-row">
       <div className="page-title-text"><h1>{title ?? menuLabel}</h1>{description && <p>{description}</p>}</div>
-      {hasSide && <div className="page-header-side">{badge && <StatusText tone="muted">{badge}</StatusText>}{actions}</div>}
+      {hasSide && <div className="page-header-side">{badge && <PageBadgeText badge={badge} />}{actions}</div>}
     </div>
   </header>;
+}
+
+function PageBadgeText({ badge }: { badge: PageBadge }) {
+  if (badge === "예시 데이터") return <StatusText tone="muted">{badge}</StatusText>;
+  return <span className="page-badge-simulation" title="실제 메일은 발송되지 않아요" aria-label="발송 시뮬레이션: 실제 메일은 발송되지 않아요"><StatusText tone="warning"><Info size={13} aria-hidden="true" /> {badge}</StatusText></span>;
 }
