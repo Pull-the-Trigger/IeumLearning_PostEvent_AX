@@ -1134,7 +1134,6 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 
 /* 감사 메일 [메일 내용] 탭 (6-4): 미리보기에서 바로 고치기 */
 .thank-you-page .thank-you-card-title { display: flex; align-items: center; gap: 8px; }
-.thank-you-page .thank-you-content-help { margin: 0 0 12px; font-size: 13px; }
 .thank-you-page .thank-you-content-actions { justify-content: flex-end; }
 .thank-you-page .mail-preview-inline .preview-toolbar { align-items: center; justify-content: flex-start; flex-wrap: wrap; }
 .thank-you-page .mail-preview-inline .preview-meta { align-items: center; }
@@ -1415,6 +1414,10 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 /* 설문 응답 상세: 마지막 문항 아래 구분선 없음 */
 .survey-detail-answer:last-child { border-bottom: 0; }
 
-/* 승인 바 기한 지남 안내: 아이콘은 첫 줄 가운데, 둘째 줄은 글자 시작에 맞춤 (아이콘 아래로 안 들어감) */
-.thank-you-page .thank-you-bar-alert { display: flex; align-items: flex-start; gap: 6px; line-height: 20px; }
-.thank-you-page .thank-you-bar-alert svg { flex: 0 0 auto; margin-top: 2px; color: var(--danger); }
+/* 승인 바 기한 지남 안내: 아이콘 | 두 줄 글 묶음, 아이콘은 두 줄 전체의 세로 가운데 */
+.thank-you-page .thank-you-bar-alert { display: flex; align-items: center; gap: 6px; line-height: 20px; }
+.thank-you-page .thank-you-bar-alert svg { flex: 0 0 auto; color: var(--danger); }
+/* 발송 확인창(지금 발송·예약 발송): 아이콘 + 제목 한 줄, 세로 가운데 */
+.send-confirm-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.send-confirm-head .send-confirm-icon { flex: 0 0 auto; margin: 0; }
+.send-confirm-head h2 { margin: 0; }
