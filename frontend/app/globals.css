@@ -115,7 +115,7 @@ h1, h2, h3, p { margin-top: 0; }
 h1 { margin-bottom: 7px; color: var(--heading); font-size: 24px; font-weight: 700; letter-spacing: -.04em; }
 section { margin-bottom: 34px; }
 .section-header { justify-content: space-between; gap: 16px; margin-bottom: 14px; }
-.section-header h2 { margin-bottom: 5px; color: var(--heading); font-size: 17px; font-weight: 700; letter-spacing: -.02em; }
+.section-header h2 { margin: 0; color: var(--heading); font-size: 17px; font-weight: 700; letter-spacing: -.02em; }
 .section-header p { margin-bottom: 0; color: var(--muted); font-size: 12px; }
 .text-link { gap: 4px; color: var(--accent); font-size: 12px; white-space: nowrap; }
 .text-link:hover { text-decoration: underline; }
@@ -133,7 +133,11 @@ section { margin-bottom: 34px; }
 .home-head h1 { margin-bottom: 8px; font-size: 24px; font-weight: 700; }
 .home-head p { margin: 0; color: var(--muted); font-size: 14px; }
 .home-load-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 24px; padding: 16px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; }
-.section-header-meta { margin-left: 8px; color: var(--muted); font-size: 13px; font-weight: 500; }
+.section-header-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 5px; }
+.section-header-aside { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.section-header-meta { color: var(--muted); font-weight: 500; }
+.section-header-dot { color: var(--icon-muted); }
+.section-header-aside .text-link { gap: 2px; font-size: 13px; font-weight: 500; }
 .home-task-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .home-task-card { display: flex; min-width: 0; flex-direction: column; gap: 8px; padding: 16px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; }
 .home-task-card h3 { margin: 0 0 4px; color: var(--heading); font-size: 15px; font-weight: 700; }
@@ -163,7 +167,7 @@ section { margin-bottom: 34px; }
 .home-event-survey { color: var(--text-secondary); }
 .home-schedule-card { overflow: hidden; padding: 0 16px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; }
 .home-schedule-overdue { display: flex; width: calc(100% + 32px); align-items: center; gap: 8px; margin: 0 -16px; padding: 12px 16px; color: var(--muted); background: var(--danger-bg); border: 0; border-bottom: 1px solid var(--border-subtle); cursor: pointer; font: inherit; font-size: 13px; text-align: left; }
-.home-schedule-overdue > span:not(.status-text) { flex: 1; }
+.home-schedule-overdue .home-schedule-toggle-label { margin-left: auto; }
 .home-schedule-overdue svg { transition: transform .15s ease; }
 .home-schedule-overdue svg.is-open { transform: rotate(180deg); }
 .home-schedule-group { margin: 0 -16px; padding: 0 16px; background: var(--bg-subtle); border-bottom: 1px solid var(--border); }

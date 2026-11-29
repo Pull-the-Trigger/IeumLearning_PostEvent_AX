@@ -35,7 +35,7 @@ export function DashboardHome() {
     {data && <>
       <section aria-label="처리 대기"><div className="home-task-grid">{TASK_CARDS.map((card) => <TaskCard key={card.title()} card={card} tasks={data.tasks} />)}</div></section>
       <div className="home-columns">
-        <section><SectionHeader title="행사별 후속 진행" meta={`${data.events.total}개 중 ${data.events.items.length}개`} href="/data/events" linkLabel="전체 행사 보기" /><EventTable events={data.events.items} /></section>
+        <section><SectionHeader title="행사별 후속 진행" meta={`${data.events.total}개 중 ${data.events.items.length}개`} href="/data/events" /><EventTable events={data.events.items} /></section>
         <section><SectionHeader title="다가오는 일정" /><ScheduleList items={data.schedules} /></section>
       </div>
     </>}
@@ -85,7 +85,7 @@ function ScheduleList({ items }: { items: DashboardSchedule[] }) {
   return <div className="home-schedule-card">
     {overdue.length > 0 && <>
       <button type="button" className="home-schedule-overdue" aria-expanded={open} aria-controls="home-overdue-list" onClick={() => setOpen(!open)}>
-        <StatusText tone="danger">{`기한 지남 ${overdue.length}건`}</StatusText><span>{open ? "접기" : "펼쳐 보기"}</span><ChevronDown size={16} className={open ? "is-open" : undefined} aria-hidden />
+        <StatusText tone="danger">{`기한 지남 ${overdue.length}건`}</StatusText><span className="home-schedule-toggle-label">{open ? "접기" : "펼쳐 보기"}</span><ChevronDown size={16} className={open ? "is-open" : undefined} aria-hidden />
       </button>
       {open && <div id="home-overdue-list" className="home-schedule-group">{overdue.map((item) => <ScheduleRow item={item} key={scheduleKey(item)} />)}</div>}
     </>}
