@@ -50,9 +50,8 @@ export function MailSettingsForm({ template, draft, dirty, locked, busy, syncSum
       </div>}
     </section>
     <section className="settings-group">
-      <h3>설문 링크</h3>
+      <div className="settings-group-head settings-group-head-note"><h3>설문 링크</h3><small className="settings-note">설문 요청 문단에 들어가요</small></div>
       <UrlRow label="만족도 설문 링크" value={draft.surveyUrl} disabled={disabled} onChange={(surveyUrl) => onChange({ surveyUrl })} />
-      <small className="settings-note">설문 요청 문단에 들어가요</small>
       {syncSummary}
     </section>
     <div className="thank-you-card-actions">{dirty && <StatusText tone="warning">저장 안 됨</StatusText>}<span className="thank-you-actions-spacer" />{dirty && <button className="secondary-button" type="button" onClick={onCancel} disabled={busy}>취소</button>}<button className="primary-button" type="button" onClick={onSave} disabled={disabled || !dirty || invalid}><Save size={15} /> 저장</button></div>

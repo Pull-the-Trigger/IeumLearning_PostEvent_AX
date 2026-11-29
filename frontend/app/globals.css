@@ -1357,9 +1357,8 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 /* [자료·설문 링크]: 응답 줄 전체가 [만족도 설문 관리] 창 버튼, 공유하지 않음 묶음은 그때만, 마지막 줄과 [저장] 사이 24px */
 .thank-you-page button.thank-you-sync-summary { width: 100%; min-height: 48px; border: 1px solid transparent; cursor: pointer; font: inherit; font-size: 13px; text-align: left; }
 .thank-you-page button.thank-you-sync-summary:hover { background: var(--border-subtle); }
-.thank-you-page button.thank-you-sync-summary:hover .thank-you-sync-open { color: var(--accent); border-color: var(--accent); }
+.thank-you-page button.thank-you-sync-summary:hover .thank-you-sync-open { color: var(--accent-hover); }
 .thank-you-page button.thank-you-sync-summary:focus-visible { border-color: var(--accent); outline: none; }
-.thank-you-page .thank-you-sync-open { display: inline-flex; align-items: center; gap: 4px; height: 32px; min-height: 32px; padding: 0 8px 0 12px; background: var(--bg-card); border-radius: 8px; font-size: 13px; font-weight: 600; }
 .thank-you-page .settings-group .thank-you-sync-summary { margin-top: 0; }
 .thank-you-page .settings-unshared { display: flex; flex-direction: column; gap: 8px; }
 .thank-you-page .settings-unshared .settings-reason { margin-top: 0; }
@@ -1373,7 +1372,7 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .thank-you-page .thank-you-history summary span { margin-left: 4px; }
 
 /* [만족도 설문 관리] 창: 응답 시트 줄 위아래 여백, 표 줄 높이 고정, 숫자 열 머리 가운데, 페이지 크기 선택 */
-.survey-admin-compact .survey-management-body { padding-top: 16px; }
+.survey-admin-compact .survey-management-body { padding-top: 16px; padding-bottom: 24px; }
 .survey-admin-compact .survey-response-table td { height: 56px; vertical-align: middle; }
 .survey-admin-compact .survey-response-table th.is-center { text-align: center; }
 .survey-admin-compact .survey-response-pagination { margin-top: 12px; }
@@ -1395,9 +1394,15 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .upload-drop.is-invalid:hover { color: var(--text); background: var(--danger-bg); border-color: var(--danger); }
 .upload-drop.is-invalid.dragging { background: var(--active); border-color: var(--accent); }
 .upload-drop.is-invalid svg { color: currentColor; }
-.upload-drop.is-invalid .upload-invalid-reason { max-width: 560px; font-size: 14px; }
-.upload-drop.is-invalid .secondary-button { height: 36px; min-height: 36px; color: var(--text); background: var(--bg-card); border-color: var(--border); font-weight: 600; }
-.upload-drop.is-invalid .secondary-button svg { color: var(--accent); }
+.upload-drop.is-invalid .upload-invalid-reason { max-width: 560px; color: var(--text); font-size: 14px; }
+.upload-drop.is-invalid .upload-invalid-reason p, .upload-drop.is-invalid .upload-invalid-reason ul { margin: 0; }
+.upload-drop.is-invalid .upload-invalid-reason ul { padding: 0; list-style: none; }
+/* [다른 파일 선택]: 오류 칸에서 가장 눈에 띄는 진짜 보조 버튼 (40px, 흰 배경, --heading 굵게) */
+.upload-drop.is-invalid .secondary-button { height: 40px; min-height: 40px; margin-top: 4px; padding: 0 16px; color: var(--heading); background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); font-size: 14px; font-weight: 700; }
+.upload-drop.is-invalid .secondary-button svg { color: var(--heading); }
 .upload-drop.is-invalid .secondary-button:hover { color: var(--accent); border-color: var(--accent); }
-.upload-drop.is-invalid > em { overflow-wrap: anywhere; }
+.upload-drop.is-invalid .secondary-button:hover svg { color: var(--accent); }
+.upload-drop.is-invalid > em { color: var(--text-secondary); font-size: 13px; overflow-wrap: anywhere; }
+/* [자료·설문 링크] "설문 링크" 제목 옆 작은 회색 설명 */
+.thank-you-page .settings-group-head-note { justify-content: flex-start; align-items: baseline; }
 .upload-modal .modal-footer > span:empty { visibility: hidden; }
