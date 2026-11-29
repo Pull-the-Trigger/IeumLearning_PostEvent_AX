@@ -11,9 +11,13 @@
 - 한 사람이 여러 행사에 참석했으면 행사마다 한 통.
 - 같은 행사 설문에 이메일을 적고 행사 당일 응답한 사람(현장 QR)은 설문 요청 대신 응답 감사 문단을 넣는다.
 
-화면에서 고친 행사별 문안·링크(DB thanks_settings)도 같은 함수로 만든다 (backend/app/thanks.py, backend/db/load.py):
-  default_settings() 기본값 / validate_settings() 검사 / render_with_settings() 한 통 만들기
-  현장 응답자 감사 문단과 서명은 고정 (fixed_parts()).
+- 본문의 {자료 문단} 자리에는 발표 자료 공유 여부에 따라 세 문단 중 하나가 들어간다
+  (자료 공유 / 자료 미공유 강사 요청 / 자료 미공유 기타). 이 CLI 는 모든 행사를 '공유'로 만든다.
+
+DB 초안은 행사별 문안(thanks_settings) + 자료·설문 설정(event_mail_settings)으로 같은 함수가 만든다
+(backend/app/thanks.py, backend/db/load.py):
+  default_text() / default_mail_settings() 기본값, validate_text() / validate_mail_settings() 검사,
+  render_with_settings() 한 통 만들기. 자료 문단 세 가지·현장 응답자 감사 문단·서명은 고정 (fixed_parts()).
 """
 import argparse
 import csv
@@ -35,10 +39,15 @@ COLUMNS = ["event_id", "event_name", "email", "name", "company", "title", "conse
            "mail_type", "survey_included", "sender", "send_by", "status", "subject", "body"]
 
 SURVEY_SLOT = "{설문 문단}"
+SLIDES_SLOT = "{자료 문단}"
 SIGNATURE_SLOT = "{서명}"
 GREETING = "{이름} {직함}님"
 BLOCK_ASK, BLOCK_THANKS = "설문 요청", "설문 응답 감사"   # template.txt 아래쪽의 두 설문 문단
-BLOCK = re.compile(r"\{(" + BLOCK_ASK + "|" + BLOCK_THANKS + r")\}\n(.*?)\n\{\1 끝\}", re.S)
+BLOCK_SHARED = "자료 공유"                                  # 자료 문단 세 가지
+BLOCK_UNSHARED = {"instructor": "자료 미공유 강사 요청", "other": "자료 미공유 기타"}
+UNSHARED_REASONS = list(BLOCK_UNSHARED)                     # event_mail_settings.unshared_reason 값
+BLOCK_NAMES = [BLOCK_ASK, BLOCK_THANKS, BLOCK_SHARED, *BLOCK_UNSHARED.values()]
+BLOCK = re.compile(r"\{(" + "|".join(BLOCK_NAMES) + r")\}\n(.*?)\n\{\1 끝\}", re.S)
 
 # 06 글쓰기 기준 검사
 BANNED = ["혁신적", "획기적", "압도적", "지금 바로", "놓치지 마세요", "마지막 기회"]
@@ -47,15 +56,17 @@ MULTI_BANG = re.compile(r"[!！][^!！]*[!！]")   # 한 통에 느낌표 2개 �
 LEFTOVER = re.compile(r"\{[^{}]*\}")
 
 # 화면에서 문안을 고칠 때 칸별로 쓸 수 있는 자리 표시 (template.txt 와 같은 모양)
+# {발표 자료 링크}는 고정 '자료 공유' 문단에만 (자료 미공유 행사 메일에 링크가 들어가지 않게)
+# {설문 링크}는 설문 요청 문단에서만 (현장 응답자 메일에는 설문 링크가 들어가지 않게)
 PLACEHOLDERS = {
     "subject_template": ["{이름}", "{직함}", "{행사명}", "{M월 D일}"],
-    "body_template": ["{이름}", "{직함}", "{행사명}", "{M월 D일}", "{발표 자료 링크}", SURVEY_SLOT],
-    # {설문 링크}는 설문 요청 문단에서만 (현장 응답자 메일에는 설문 링크가 들어가지 않게)
-    "survey_ask_block": ["{이름}", "{직함}", "{행사명}", "{M월 D일}", "{발표 자료 링크}", "{설문 링크}"],
+    "body_template": ["{이름}", "{직함}", "{행사명}", "{M월 D일}", SLIDES_SLOT, SURVEY_SLOT],
+    "survey_ask_block": ["{이름}", "{직함}", "{행사명}", "{M월 D일}", "{설문 링크}"],
 }
 FIELD_LABELS = {"subject_template": "제목", "body_template": "본문", "survey_ask_block": "설문 요청 문단",
                 "slides_url": "발표 자료 링크", "survey_url": "설문 링크"}
-SETTING_FIELDS = list(FIELD_LABELS)
+TEXT_FIELDS = ["subject_template", "body_template", "survey_ask_block"]   # thanks_settings (문안)
+URL_RE = re.compile(r"https?://[^\s@]+")
 
 
 def norm_email(s):
@@ -68,7 +79,7 @@ def read_csv(path):
 
 
 def load_template(path=TEMPLATE_PATH, signature_path=SIGNATURE_PATH):
-    """template.txt → {subject, body, ask, thanks, signature}.
+    """template.txt → {subject, body, ask, thanks, shared, unshared: {instructor, other}, signature}.
 
     body 는 {서명} 자리 앞까지 (서명은 render 가 끝에 붙임). 형식이 틀리면 ValueError.
     """
@@ -77,25 +88,37 @@ def load_template(path=TEMPLATE_PATH, signature_path=SIGNATURE_PATH):
     if not first.startswith("제목:"):
         raise ValueError(f"[오류] {path} 첫 줄은 '제목: ...' 이어야 합니다.")
     blocks = {m.group(1): m.group(2).strip("\n") for m in BLOCK.finditer(rest)}
-    for name in (BLOCK_ASK, BLOCK_THANKS):
+    for name in BLOCK_NAMES:
         if name not in blocks:
             raise ValueError(f"[오류] {path}에 {{{name}}} ... {{{name} 끝}} 문단이 없습니다.")
     body, slot, after = BLOCK.sub("", rest).partition(SIGNATURE_SLOT)
     if not slot or after.strip():
-        raise ValueError(f"[오류] {path} 본문은 {SIGNATURE_SLOT} 로 끝나야 합니다 (서명 뒤에는 설문 문단 두 개만).")
+        raise ValueError(f"[오류] {path} 본문은 {SIGNATURE_SLOT} 로 끝나야 합니다 (서명 뒤에는 자료·설문 문단만).")
     signature = Path(signature_path).read_text(encoding="utf-8").strip("\n")
     return {"subject": first[len("제목:"):].strip(), "body": body.strip("\n"),
-            "ask": blocks[BLOCK_ASK], "thanks": blocks[BLOCK_THANKS], "signature": signature}
+            "ask": blocks[BLOCK_ASK], "thanks": blocks[BLOCK_THANKS], "shared": blocks[BLOCK_SHARED],
+            "unshared": {k: blocks[v] for k, v in BLOCK_UNSHARED.items()}, "signature": signature}
+
+
+def slides_block(t, slides_shared, unshared_reason):
+    """{자료 문단} 자리에 들어갈 문단 (t = load_template() 결과)."""
+    if slides_shared:
+        return t["shared"]
+    if unshared_reason not in t["unshared"]:
+        raise ValueError(f"자료 미공유 사유는 {UNSHARED_REASONS} 중 하나여야 합니다: {unshared_reason!r}")
+    return t["unshared"][unshared_reason]
 
 
 def render(subject_t, body_t, blocks, *, name, title, event_name, event_date, slides, survey, include_survey,
-           signature):
-    """한 통 만들기. body_t 는 서명 앞까지, blocks 는 {설문 요청, 설문 응답 감사} 문단."""
+           signature, slides_text):
+    """한 통 만들기. body_t 는 서명 앞까지, blocks 는 {설문 요청, 설문 응답 감사} 문단,
+    slides_text 는 {자료 문단} 자리에 넣을 문단 (slides_block())."""
     d = date.fromisoformat(event_date)
     has_title = bool((title or "").strip())
     greeting = f"{name} {title}님" if has_title else "담당자님"
     body = body_t.strip("\n") + "\n\n" + signature
     body = body.replace(GREETING, greeting)
+    body = body.replace(SLIDES_SLOT, slides_text)
     body = body.replace(SURVEY_SLOT, blocks[BLOCK_ASK if include_survey else BLOCK_THANKS])
 
     values = {"{행사명}": event_name, "{M월 D일}": f"{d.month}월 {d.day}일",
@@ -114,23 +137,28 @@ def read_config(path=CONFIG_PATH):
 
 
 def fixed_parts():
-    """화면에서 고칠 수 없는 부분: (현장 응답자 감사 문단, 서명)."""
+    """화면에서 고칠 수 없는 부분: 자료 문단 세 가지, 현장 응답자 감사 문단, 서명."""
     t = load_template()
-    return t["thanks"], t["signature"]
+    return {"shared": t["shared"], "unshared": t["unshared"], "thanks": t["thanks"], "signature": t["signature"]}
 
 
-def default_settings(event_id):
-    """template.txt + config.json 기본 문안·링크 (thanks_settings 한 줄과 같은 모양)."""
+def default_text():
+    """template.txt 기본 문안 (thanks_settings 한 줄의 문안 칸과 같은 모양)."""
     t = load_template()
+    return {"subject_template": t["subject"], "body_template": t["body"], "survey_ask_block": t["ask"]}
+
+
+def default_mail_settings(event_id):
+    """config.json 기본 자료·설문 설정 (event_mail_settings 한 줄과 같은 모양). 기본은 자료 공유."""
     links = read_config().get("links", {}).get(event_id, {})
-    return {"subject_template": t["subject"], "body_template": t["body"], "survey_ask_block": t["ask"],
-            "slides_url": links.get("slides", ""), "survey_url": links.get("survey", "")}
+    return {"survey_url": links.get("survey", ""), "slides_url": links.get("slides", ""),
+            "slides_shared": "Y", "unshared_reason": None}
 
 
-def validate_settings(s):
-    """화면에서 보낸 문안·링크 검사. 문제 문구 목록 (비면 통과)."""
+def validate_text(s):
+    """화면에서 보낸 문안(제목·본문·설문 요청 문단) 검사. 문제 문구 목록 (비면 통과)."""
     errors = []
-    for field in SETTING_FIELDS:
+    for field in TEXT_FIELDS:
         if not (s.get(field) or "").strip():
             errors.append(f"{FIELD_LABELS[field]} 칸이 비어 있습니다.")
     for field, allowed in PLACEHOLDERS.items():
@@ -138,23 +166,79 @@ def validate_settings(s):
         if unknown:
             errors.append(f"{FIELD_LABELS[field]}에 쓸 수 없는 자리 표시: {', '.join(unknown)} "
                           f"(쓸 수 있는 것: {' '.join(allowed)})")
-    n = (s.get("body_template") or "").count(SURVEY_SLOT)
-    if n != 1:
-        errors.append(f"본문에 {SURVEY_SLOT} 자리가 한 번 있어야 합니다 (지금 {n}번).")
+    for slot in (SLIDES_SLOT, SURVEY_SLOT):
+        n = (s.get("body_template") or "").count(slot)
+        if n != 1:
+            errors.append(f"본문에 {slot} 자리가 한 번 있어야 합니다 (지금 {n}번).")
+    return errors
+
+
+def _url_error(field, url):
+    if url and not URL_RE.fullmatch(url):
+        return f"{FIELD_LABELS[field]}는 http:// 또는 https:// 로 시작하고 공백·'@'가 없어야 합니다: {url}"
+    return None
+
+
+def validate_mail_settings(m):
+    """자료·설문 설정 검사 (event_mail_settings 모양). 문제 문구 목록 (비면 통과)."""
+    errors = []
+    if not (m.get("survey_url") or "").strip():
+        errors.append("설문 링크 칸이 비어 있습니다.")
+    if m.get("slides_shared") not in ("Y", "N"):
+        errors.append("발표 자료 공유 여부는 Y 또는 N 입니다.")
+    elif m["slides_shared"] == "Y":
+        if not (m.get("slides_url") or "").strip():
+            errors.append("발표 자료를 공유하면 발표 자료 링크가 있어야 합니다.")
+        if m.get("unshared_reason"):
+            errors.append("발표 자료를 공유하면 미공유 사유를 비워 주세요.")
+    elif m.get("unshared_reason") not in UNSHARED_REASONS:
+        errors.append(f"발표 자료를 공유하지 않으면 미공유 사유({' / '.join(UNSHARED_REASONS)})가 있어야 합니다.")
     for field in ("slides_url", "survey_url"):
-        url = (s.get(field) or "").strip()
-        if url and not re.fullmatch(r"https?://[^\s@]+", url):
-            errors.append(f"{FIELD_LABELS[field]}는 http:// 또는 https:// 로 시작하고 공백·'@'가 없어야 합니다: {url}")
+        e = _url_error(field, (m.get(field) or "").strip())
+        if e:
+            errors.append(e)
     return errors
 
 
 def render_with_settings(s, *, name, title, event_name, event_date, include_survey):
-    """thanks_settings 한 줄(또는 default_settings)로 한 통 만들기. 현장 응답 감사 문단·서명은 고정."""
-    thanks, signature = fixed_parts()
-    blocks = {BLOCK_ASK: s["survey_ask_block"].strip("\n"), BLOCK_THANKS: thanks}
+    """문안(thanks_settings 또는 default_text) + 자료·설문 설정(event_mail_settings 또는 default_mail_settings)을
+    합친 dict 로 한 통 만들기. 자료 문단·현장 응답 감사 문단·서명은 고정."""
+    t = load_template()
+    shared = s["slides_shared"] == "Y"
+    blocks = {BLOCK_ASK: s["survey_ask_block"].strip("\n"), BLOCK_THANKS: t["thanks"]}
     return render(s["subject_template"].strip(), s["body_template"], blocks, name=name, title=title,
-                  event_name=event_name, event_date=event_date, slides=s["slides_url"].strip(),
-                  survey=s["survey_url"].strip(), include_survey=include_survey, signature=signature)
+                  event_name=event_name, event_date=event_date, slides=(s["slides_url"] or "").strip() if shared else "",
+                  survey=s["survey_url"].strip(), include_survey=include_survey, signature=t["signature"],
+                  slides_text=slides_block(t, shared, s.get("unshared_reason")))
+
+
+def _db_row(con, sql, args):
+    """표가 아직 없으면(load.py 전) 없는 것으로 봄."""
+    import sqlite3
+    try:
+        row = con.execute(sql, args).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    return dict(row) if row else None
+
+
+def saved_text(con, event_id):
+    """thanks_settings 의 그 행사 줄 (없으면 None)."""
+    return _db_row(con, "SELECT * FROM thanks_settings WHERE event_id = ?", [event_id])
+
+
+def saved_mail_settings(con, event_id):
+    """event_mail_settings 의 그 행사 줄 (없으면 None)."""
+    return _db_row(con, "SELECT * FROM event_mail_settings WHERE event_id = ?", [event_id])
+
+
+def merged_settings(con, event_id):
+    """render_with_settings 에 넘길 dict: 문안(thanks_settings 또는 template.txt) + 자료·설문(event_mail_settings 또는 config.json)."""
+    text = saved_text(con, event_id) or default_text()
+    mail = saved_mail_settings(con, event_id) or default_mail_settings(event_id)
+    out = {f: text[f] for f in TEXT_FIELDS}
+    out.update({k: mail[k] for k in ("survey_url", "slides_url", "slides_shared", "unshared_reason")})
+    return out
 
 
 def lint(text):
@@ -226,7 +310,8 @@ def main():
         subject, body = render(subject_t, body_t, blocks, name=p["name"], title=p.get("title"),
                                event_name=ev["event_name"], event_date=ev["event_date"],
                                slides=links[eid]["slides"], survey=links[eid]["survey"],
-                               include_survey=include, signature=t["signature"])
+                               include_survey=include, signature=t["signature"],
+                               slides_text=t["shared"])
         send_by = f"{(date.fromisoformat(ev['event_date']) + timedelta(days=days_after)).isoformat()} {by_time}"
         rows.append({"event_id": eid, "event_name": ev["event_name"], "email": email,
                      "name": p["name"], "company": p.get("company") or "", "title": p.get("title") or "",

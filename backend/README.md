@@ -53,28 +53,33 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 | `/surveys` | 설문 응답 (행사명, 고객 연결 상태 포함) |
 | `/interactions` | 후속 연락 기록 (행사명 포함) |
 | `/contents` | 발행 글 |
-| `GET /thanks` | 감사 메일 행사별 요약: `eventId`, `eventName`, `eventDate`, `draftCount`, `excludedCount`, `status`, `sendBy`, `sendByPassed`, `scheduledAt`(있으면), `sentAt`(있으면) |
+| `GET /thanks` | 감사 메일 행사별 요약: `eventId`, `eventName`, `eventDate`, `draftCount`, `excludedCount`, `status`, `sendBy`, `sendByPassed`, `scheduledAt`(있으면), `sentAt`(있으면), `phase`(`before` 행사 전 / `after`), `sentSource`(발송 완료일 때 `approval` 시스템 승인 / `record` 원본 기록), `attendance`(`uploaded`, 올라왔으면 `fileName`·`rowCount`·`uploadedAt`·`source`), `slidesShared` |
 | `GET /thanks/{event_id}` | 위 요약 + `recipients`: `draftId`, `email`, `name`, `company`, `title`, `subject`, `body`, `sender`, `surveyIncluded`, `approvalStatus`(`none`/`scheduled`/`sent`/`excluded`), `approvalInvalid` |
-| `POST /thanks/{event_id}/approve` | 본문 `{mode: "now" \| "scheduled", scheduledAt?: "YYYY-MM-DD HH:MM", excludedEmails?: []}`. 과거 예약 400, 발송 기한 이후 예약은 저장 + `warnings`, 이미 발송 409, 발송 예정이면 덮어씀 |
+| `POST /thanks/{event_id}/approve` | 본문 `{mode: "now" \| "scheduled", scheduledAt?: "YYYY-MM-DD HH:MM", excludedEmails?: []}`. 과거 예약 400, 발송 기한 이후 예약은 저장 + `warnings`, 이미 발송(원본 기록 포함) 409, 참석 명단이 안 올라온 행사 409, 발송 예정이면 덮어씀 |
 | `POST /thanks/{event_id}/cancel` | 발송 예정(예약 시각 전)일 때만 그 행사 승인 기록 삭제. 발송 완료 409 |
-| `GET /thanks/{event_id}/template` | 그 행사 감사 메일 문안·링크: `customized`(저장된 값이면 true, 아니면 template.txt + config.json 기본값), `subjectTemplate`, `bodyTemplate`(서명 앞까지), `surveyAskBlock`, `slidesUrl`, `surveyUrl`, `updatedAt`(있으면), `placeholders`(칸별 쓸 수 있는 자리 표시), `fixed`(`surveyThanksBlock`, `signature`, 수정 불가) |
-| `POST /thanks/{event_id}/template` | 본문 `{subjectTemplate, bodyTemplate, surveyAskBlock, slidesUrl, surveyUrl}`. `thanks_settings`에 저장 → 그 행사 초안 전체 다시 만들기(`body_hash` 재계산 → 기존 승인 자동 무효). 응답 = 위 내용 + `status`, `invalidatedCount`, `warnings`(글쓰기 기준). 모르는 자리 표시·빈 칸·http/https 아닌 링크 400, 발송 완료 409 |
-| `POST /thanks/{event_id}/template/reset` | 저장된 문안 삭제 → 기본 문안으로 다시 만들기. 응답 형식 같음. 발송 완료 409 |
+| `GET /thanks/{event_id}/template` | 그 행사 감사 메일 문안: `customized`(저장된 문안이면 true, 아니면 template.txt 기본값), `subjectTemplate`, `bodyTemplate`(서명 앞까지), `surveyAskBlock`, `updatedAt`(있으면), `placeholders`(칸별 쓸 수 있는 자리 표시), `fixed`(`surveyThanksBlock`, `signature`, `slidesSharedBlock`, `slidesUnsharedBlocks: {instructor, other}`, 수정 불가). 자료·설문 설정도 같이: `slidesUrl`, `surveyUrl`, `slidesShared`, `unsharedReason` (`event_mail_settings`) |
+| `POST /thanks/{event_id}/template` | 본문 `{subjectTemplate, bodyTemplate, surveyAskBlock, slidesUrl?, surveyUrl?}`. 문안은 `thanks_settings`, 링크를 보내면 `event_mail_settings`에 저장 → 그 행사 초안 전체 다시 만들기(제목·본문이 바뀐 사람만 승인 무효). 응답 = 위 내용 + `status`, `invalidatedCount`, `warnings`(글쓰기 기준). 모르는 자리 표시·빈 칸·`{자료 문단}`/`{설문 문단}`이 한 번이 아님·http/https 아닌 링크 400, 발송 완료(원본 기록 포함) 409 |
+| `POST /thanks/{event_id}/template/reset` | 저장된 문안만 삭제 → 기본 문안으로 다시 만들기 (자료·설문 설정은 그대로). 응답 형식 같음. 발송 완료 409 |
+| `GET /thanks/{event_id}/settings` | 그 행사 자료·설문 설정: `eventId`, `surveyUrl`, `slidesUrl`, `slidesShared`(bool), `unsharedReason`(`instructor` 강사 요청 / `other` 기타 / null), `updatedAt`(DB에 행이 있으면) |
+| `POST /thanks/{event_id}/settings` | 본문 `{surveyUrl, slidesUrl?, slidesShared, unsharedReason?}`. `event_mail_settings`에 저장 → 그 행사 초안 전체 다시 만들기(제목·본문이 바뀐 사람만 승인 무효). 응답 = 위 내용 + `status`, `invalidatedCount`, `warnings`. 설문 링크 없음·공유인데 자료 링크 없음·미공유인데 사유 없음·http/https 아닌 링크 400, 발송 완료(원본 기록 포함) 409 |
 | `/personal-mail` | 개인 맞춤 메일 화면: 행사별 받는 사람(맞춤 메일 대상만), AI 초안, 갈래·약속·승인 방식. DB가 아니라 `out/custom_mails.csv`를 읽음 (`backend/app/personal_mail.py`) |
 | `/personal-content` | 개인 맞춤 콘텐츠 화면: 발행 글마다 추천 고객. R01 질문·R04 교류·R02 관심 주제·R06 불참 신청자 후기는 마케팅 발송, R03 도입 검토는 영업 담당 전달, R05 직무는 글 고를 때만. 수신 동의자만, 맞춤 메일에서 보낸 글 제외, 2주에 1편은 화면에서 보낼 때 막음 (`backend/app/personal_content.py`) |
 | `/dashboard` | 홈 화면 집계 (읽기만 함, `backend/app/dashboard.py`). `today`, `tasks`(처리 대기 카드: `key`, `href`, `team`?, `count`, `unit`, `tone`, `ready`, `reason`?, 맞춤 메일만 `done`·`total` = 끝난 행사 받는 사람 중 완료·전체), `events`(`total` + 행사별 후속 진행 최대 3개: 감사 메일·설문 `응답 수 / 참석 인원`·맞춤 메일 상태), `schedules`(감사 메일 기한·맞춤 메일 기한·맞춤 콘텐츠 회차·행사 개최). 아래 "홈 집계 규칙" 참고 |
 
-감사 메일 상태 규칙 (`backend/app/mail_approvals.py`, 행사 단위, 화면 값과 같음):
-- `draft` 초안 없음 / `review` 초안은 있고 유효한 승인 없음 / `scheduled` 예약 시각 전 / `sent` 지금 발송했거나 예약 시각이 지남
+감사 메일 상태 규칙 (`backend/app/thanks.py` `event_status`, 행사 단위, `/thanks`와 `/dashboard`가 같은 함수를 씀):
+- `draft` 초안 없음 / `review` 초안은 있고 유효한 승인 없음 / `scheduled` 예약 시각 전 / `sent` 지금 발송했거나 예약 시각이 지남 (`mail_approvals.py` `event_state`)
+- 원본 기록(`events.thanks_mail_sent='Y'`이고 `thanks_mail_date <= 기준일`)도 `sent` (`sentSource: "record"`, `sentAt` = 원본 발송일). 시스템 승인이 있으면 그쪽이 우선(`"approval"`)
+- 참석 명단 업로드 기록(`event_uploads`, kind=`attendance`)이 없는 행사는 DB에 초안이 있어도 무시 → `draft`, 초안 0건, 받는 사람 없음
+- `phase`: 행사일 > 기준일이면 `before`, 아니면 `after`
 - 승인 당시 `body_hash`(제목+본문)가 지금 초안과 다르면 승인 무효(`approvalInvalid`) → 발송 전이면 행사는 `review`. 이미 발송된 행사는 `sent` 유지
 - 시간은 Asia/Seoul, 저장 형식 `YYYY-MM-DD HH:MM:SS`. **실제 메일은 보내지 않고 상태만 기록합니다.**
 - 먼저 `build_thanks.py` → `load.py`로 초안을 DB에 넣어야 합니다 (메일 표가 없으면 503).
-- 문안 수정: 행사별 문안·링크는 `thanks_settings`(행사당 1행)에 저장합니다. 자리 표시·검사 규칙은 [docs/thank-you-mail.md](../docs/thank-you-mail.md)의 "화면에서 문안·링크 고치기"
+- 문안 수정: 행사별 문안은 `thanks_settings`, 설문·발표 자료 링크와 자료 공유 여부는 `event_mail_settings`(둘 다 행사당 1행)에 저장합니다. 메일 구성 4가지·자리 표시·검사 규칙은 [docs/thank-you-mail.md](../docs/thank-you-mail.md)의 "메일 구성"과 "화면에서 문안·설정 고치기"
 
 홈 집계 규칙 (`/dashboard`, 기준일 T = `today()`):
 - T 이후 날짜의 기록(감사 메일 발송일, 설문 응답, 후속 연락, 발행 글, 행사)은 계산에서 뺍니다. 끝난 행사 = `event_date <= T`
 - "끝났다" 기준은 원본 기록과 이 시스템의 승인 기록을 둘 다 인정합니다
-  - 감사 메일(행사): `thanks_mail_sent='Y'`이고 `thanks_mail_date <= T`, 또는 `mail_approvals` 상태가 `sent`(위 상태 규칙)
+  - 감사 메일(행사): `thanks_mail_sent='Y'`이고 `thanks_mail_date <= T`, 또는 `mail_approvals` 상태가 `sent` (위 감사 메일 상태 규칙, `/thanks`와 같은 `event_status`)
   - 맞춤 메일(사람): 그 행사의 후속 연락 기록(`interactions`)이 행사일~T 사이에 있음, 또는 `mail_approvals`의 `custom:행사:이메일`이 `sent`. 대상은 `/personal-mail`과 같은 받는 사람
   - 맞춤 콘텐츠: `/personal-content`의 이번 회차 추천(`primary`, 제외 사유 없음)을 T 기준 기록으로 다시 계산(`build_personal_content(as_of=T)`)하고, 이번 회차에 `content:` 승인이 `sent`인 사람은 뺍니다
 - 기한: 감사 메일 = 행사일 + 1일, 맞춤 메일 = 행사일 + 7일 (인터뷰 7). ※ REQ-A16의 "다음 날부터 영업일 3일"(`custom_mails.csv`의 `send_by`)과 다릅니다. 시작점 확인이 끝나면 `dashboard.py`의 `PERSONAL_MAIL_DAYS`를 맞춥니다
@@ -98,7 +103,10 @@ python backend/db/load.py                    # 감사 메일 초안을 DB(mail_d
 ```
 옵션: `--config`, `--template`, `--signature`, `--out` (다른 설정·문안으로 시험할 때)
 
-`load.py`는 `mail_drafts`의 thanks 행만 지우고 다시 넣고, 승인 기록(`mail_approvals`)과 화면에서 고친 문안(`thanks_settings`)은 지우지 않습니다. `thanks_settings`에 행이 있는 행사는 CSV 대신 그 문안·링크로 초안을 다시 만들어 넣습니다. 다른 위치의 CSV는 `--thanks-csv`로 지정합니다.
+`load.py`는 `mail_drafts`의 thanks 행만 지우고 다시 넣습니다. 승인 기록(`mail_approvals`), 화면에서 고친 문안(`thanks_settings`), 행사별 자료·설문 설정(`event_mail_settings`), 참석 명단·설문 업로드 기록(`event_uploads`)은 지우지 않습니다.
+- 처음 한 번만 넣는 값: `event_uploads`에 `config.json` `initial_uploads` 행사(E01~E05)의 참석 명단 기록(`source='initial_load'`, 파일 이름·행 수는 `participation`에서), `event_mail_settings`에 행이 없는 행사의 `config.json` `links`(자료 공유 `Y`). 이미 있으면 그대로 둡니다.
+- 초안 제목·본문은 CSV 원문이 아니라 DB 설정(문안 + 자료·설문 설정, 없으면 기본값)으로 모두 다시 만들어 넣습니다(화면 저장과 같은 함수).
+- 다른 위치의 CSV는 `--thanks-csv`로 지정합니다.
 
 ### 3. 출석자별 후속 연락 계획: `backend/pre_question/` → `out/followup_plan.csv`
 ```bash

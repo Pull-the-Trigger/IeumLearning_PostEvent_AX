@@ -2,12 +2,13 @@
 
 기준일 T = backend.db.conn.today() (DEMO_TODAY). T 이후 날짜의 기록(감사 메일 발송일·설문 응답·후속 연락·발행 글)은 없는 것으로 봅니다.
 기존 계산을 그대로 가져다 씁니다:
-  감사 메일   backend/app/mail_approvals.py (load_rows · event_state, /thanks 와 같음)
+  감사 메일   backend/app/thanks.py event_status (/thanks 와 같은 함수)
   맞춤 메일   backend/app/personal_mail.py build_personal_mail (/personal-mail 과 같음)
   맞춤 콘텐츠 backend/app/personal_content.py build_personal_content(as_of=T)
 
 "끝났다" 기준 (원본 기록과 이 시스템의 승인 기록을 둘 다 인정)
   감사 메일 (행사)   events.thanks_mail_sent='Y' 이고 thanks_mail_date <= T, 또는 승인 상태 sent
+                     (참석 명단이 안 올라온 행사는 초안이 있어도 작성 대기)
   맞춤 메일 (사람)   그 행사의 후속 연락 기록(interactions)이 행사일~T 사이에 있음, 또는 mail_approvals 'custom:행사:이메일' 이 sent
   맞춤 콘텐츠        이번 회차 1편(primary, 제외 사유 없음) 중 이번 회차 시작일 이후 'content:' 승인이 sent 인 사람은 뺌
 
@@ -24,6 +25,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, HTTPException
 
 from backend.app import mail_approvals as ma
+from backend.app.thanks import event_status, load_context
 from backend.app.personal_content import build_personal_content
 from backend.app.personal_mail import build_personal_mail
 from backend.db.conn import body_hash, today
@@ -55,20 +57,20 @@ def _not_ready(key, href, reason, **extra):
     return {"key": key, "href": href, **extra, "count": None, "unit": None, "tone": "muted", "ready": False, "reason": reason}
 
 
-def _thanks_status(ev, rows, t, now):
-    """감사 메일 행사 상태. 원본 기록 또는 시스템 승인이 sent 면 완료."""
+SOURCE_LABEL = {"record": "원본 기록", "approval": "시스템 승인"}
+
+
+def _thanks_status(ev, rows, upload, t, now):
+    """감사 메일 행사 상태 (thanks.event_status) + 홈 표시용 문구·기한."""
     deadline = _d(ev["event_date"]) + timedelta(days=THANKS_DAYS)
-    sent_date = _d(ev["thanks_mail_date"])
-    state = ma.event_state(rows, now)["status"]
-    if (ev["thanks_mail_sent"] == "Y" and sent_date and sent_date <= t) or state == "sent":
-        status, (label, tone) = "sent", STAGE["sent"]
-    else:
-        status, (label, tone) = state, STAGE[state]
+    s = event_status(ev, rows, upload, t, now)
+    status = s["status"]
+    label, tone = STAGE[status]
     overdue = status != "sent" and deadline < t
     if overdue:
         label, tone = "기한 지남", "danger"
     return {"status": status, "label": label, "tone": tone, "deadline": _iso(deadline), "overdue": overdue,
-            "source": "원본 기록" if status == "sent" and state != "sent" else "시스템 승인" if status == "sent" else None}
+            "source": SOURCE_LABEL.get(s.get("sentSource"))}
 
 
 def _personal_mail_by_event(con, t, now, events):
@@ -165,13 +167,12 @@ def dashboard():
             " WHERE event_date IS NOT NULL ORDER BY event_date, event_id")}
         ended = [e for e in events.values() if _d(e["event_date"]) <= t]
         upcoming = [e for e in events.values() if _d(e["event_date"]) > t]
-        thanks_rows = {}
-        for r in ma.load_rows(con, "thanks"):
-            thanks_rows.setdefault(r["event_id"], []).append(r)
+        _, thanks_rows, uploads = load_context(con)
         survey_counts = {r["event_id"]: r["n"] for r in con.execute(
             "SELECT event_id, COUNT(*) AS n FROM surveys WHERE response_date <= ? GROUP BY event_id", [t.isoformat()])}
 
-        thanks = {e["event_id"]: _thanks_status(e, thanks_rows.get(e["event_id"], []), t, now) for e in ended}
+        thanks = {e["event_id"]: _thanks_status(e, thanks_rows.get(e["event_id"], []), uploads.get(e["event_id"]), t, now)
+                  for e in ended}
         try:
             pm_counts = _personal_mail_by_event(con, t, now, events)
             pm_error = None

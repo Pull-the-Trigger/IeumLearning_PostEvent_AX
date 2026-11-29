@@ -10,8 +10,13 @@
 - mail_drafts 는 mail_type='thanks' 행만 지우고 다시 넣습니다 (custom·content 행은 그대로).
   out/thanks_mails.csv 가 없으면 안내만 하고 mail_drafts 는 건드리지 않습니다.
 - mail_approvals(승인 기록)는 어떤 경우에도 비우거나 다시 만들지 않습니다.
-- thanks_settings(화면에서 고친 감사 메일 문안·링크)도 어떤 경우에도 비우지 않습니다.
-  이 표에 줄이 있는 행사는 CSV 초안 대신 그 문안으로 다시 만들어 넣습니다 (줄 없는 행사는 CSV 그대로).
+- thanks_settings(화면에서 고친 감사 메일 문안), event_mail_settings(행사별 설문·발표 자료 설정),
+  event_uploads(참석 명단·설문 업로드 기록)도 어떤 경우에도 비우지 않습니다.
+- 처음 한 번만 넣는 값 (이미 있으면 그대로 둠):
+  event_uploads      config.json initial_uploads 행사의 참석 명단 기록 (source='initial_load', 파일 이름·행 수는 participation 에서)
+  event_mail_settings 행이 없는 행사에 config.json links 로 (자료 공유 'Y'; thanks_settings 에 링크가 있으면 그 값)
+- 감사 메일 초안의 제목·본문은 CSV 원문이 아니라 DB 설정(위 세 표 + template.txt 기본값)으로 모두 다시 만들어 넣습니다
+  (backend/thanks_mail/build_thanks.py merged_settings · render_with_settings, 화면 저장과 같은 함수).
 """
 import argparse
 import csv
@@ -22,6 +27,7 @@ from datetime import datetime
 from pathlib import Path
 
 from conn import ROOT, body_hash, connect, db_path
+from conn import now as demo_now
 
 sys.path.insert(0, str(ROOT))
 from backend.thanks_mail import build_thanks  # noqa: E402  (저장소 루트를 경로에 넣은 뒤 가져옴)
@@ -30,7 +36,7 @@ SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
 # schema.sql 주석의 넣는 순서 (외래 키 때문에 참조되는 표가 먼저)
 TABLES = ["events", "companies", "customers", "participation", "surveys", "interactions", "contents"]
 # 메일 표(mail_drafts, mail_approvals)는 TABLES 에 넣지 않음 → 아래 "표 비우기"에서 지워지지 않음.
-# mail_approvals, thanks_settings 는 이 파일 어디에서도 DELETE/DROP 하지 않음.
+# mail_approvals, thanks_settings, event_uploads, event_mail_settings 는 이 파일 어디에서도 DELETE/DROP 하지 않음.
 THANKS_CSV = ROOT / "out" / "thanks_mails.csv"
 THANKS_COLS = ["event_id", "email", "name", "company", "title", "consent", "survey_included",
                "sender", "send_by", "subject", "body"]
@@ -102,7 +108,7 @@ def read_thanks(path):
             raise ValueError(f"{path}: 같은 초안이 두 번 있습니다: {draft_id}")
         seen.add(draft_id)
         extra = {"survey_included": v["survey_included"], "consent": v["consent"]}
-        # 제목·본문은 CSV 원문 그대로 (thanks_settings 가 있는 행사는 load() 에서 다시 만듦)
+        # 제목·본문은 CSV 원문 (load() 에서 DB 설정으로 다시 만듦)
         rows.append({"draft_id": draft_id, "mail_type": "thanks", "event_id": v["event_id"], "email": v["email"],
                      "name": v["name"], "company": v["company"], "title": v["title"], "sender": v["sender"],
                      "subject": r["subject"], "body": r["body"], "send_by": v["send_by"],
@@ -111,31 +117,69 @@ def read_thanks(path):
     return rows
 
 
-def rerender_customized(con, thanks, events_csv):
-    """thanks_settings 에 줄이 있는 행사의 초안을 그 문안·링크로 다시 만듦 (thanks 행을 바로 고침). 고친 행사 목록."""
-    settings = {r["event_id"]: dict(r) for r in con.execute("SELECT * FROM thanks_settings")}
-    if not settings:
-        return []
+def seed_uploads(con, now):
+    """config.json initial_uploads 행사에 initial_load 기록이 없으면 넣음. 넣은 (행사, 종류) 목록."""
+    added = []
+    for kind, event_ids in build_thanks.read_config().get("initial_uploads", {}).items():
+        if kind == "attendance":
+            sql = "SELECT GROUP_CONCAT(DISTINCT source_file) AS f, COUNT(*) AS n FROM participation WHERE event_id = ?"
+        elif kind == "survey":
+            sql = "SELECT NULL AS f, COUNT(*) AS n FROM surveys WHERE event_id = ?"
+        else:
+            raise ValueError(f"config.json initial_uploads 의 종류는 attendance / survey 입니다: {kind}")
+        for eid in event_ids:
+            if con.execute("SELECT 1 FROM event_uploads WHERE event_id = ? AND kind = ? AND source = 'initial_load'",
+                           [eid, kind]).fetchone():
+                continue
+            r = con.execute(sql, [eid]).fetchone()
+            if not r["n"]:
+                print(f"안내: initial_uploads {kind} {eid} 의 데이터가 DB에 없어 기록하지 않았습니다.")
+                continue
+            con.execute("INSERT INTO event_uploads (event_id, kind, file_name, row_count, uploaded_at, source)"
+                        " VALUES (?, ?, ?, ?, ?, 'initial_load')", [eid, kind, r["f"], r["n"], now])
+            added.append(f"{eid}:{kind}")
+    return added
+
+
+def seed_mail_settings(con, event_ids, now):
+    """event_mail_settings 에 행이 없는 행사만 기본값으로 넣음 (thanks_settings 에 링크가 있으면 그 값). 넣은 행사 목록."""
+    exclude = set(build_thanks.read_config().get("exclude_events", []))
+    added = []
+    for eid in event_ids:
+        if eid in exclude or build_thanks.saved_mail_settings(con, eid):
+            continue
+        m = build_thanks.default_mail_settings(eid)
+        old = build_thanks.saved_text(con, eid)
+        if old:
+            m["survey_url"], m["slides_url"] = old["survey_url"] or m["survey_url"], old["slides_url"] or m["slides_url"]
+        if not m["survey_url"]:
+            continue  # config.json links 에도 없는 행사 (감사 메일 대상 아님)
+        con.execute("INSERT INTO event_mail_settings (event_id, survey_url, slides_url, slides_shared, unshared_reason,"
+                    " updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    [eid, m["survey_url"], m["slides_url"], m["slides_shared"], m["unshared_reason"], now])
+        added.append(eid)
+    return added
+
+
+def rerender_from_db(con, thanks, events_csv):
+    """thanks 초안 전부를 DB 설정(문안 + 자료·설문 설정, 없으면 기본값)으로 다시 만듦 (thanks 행을 바로 고침)."""
     cols, rows = events_csv
     events = {r["event_id"]: r for r in rows}
-    done = set()
+    cache = {}
     for r in thanks:
-        s = settings.get(r["event_id"])
         ev = events.get(r["event_id"])
-        if s is None or ev is None:
-            continue
+        if ev is None:
+            continue  # 외래 키 검사에서 걸림
+        s = cache.get(r["event_id"]) or cache.setdefault(r["event_id"], build_thanks.merged_settings(con, r["event_id"]))
         include = json.loads(r["extra"]).get("survey_included") == "Y"
         r["subject"], r["body"] = build_thanks.render_with_settings(
             s, name=r["name"], title=r["title"], event_name=ev["event_name"], event_date=ev["event_date"],
             include_survey=include)
         r["body_hash"] = body_hash(r["subject"], r["body"])
-        done.add(r["event_id"])
-    return sorted(done)
 
 
 def load(con, data, thanks):
-    """돌려주는 값: thanks_settings 문안으로 다시 만든 행사 목록."""
-    rerendered = []
+    """돌려주는 값: {"uploads": 처음 넣은 업로드 기록, "mailSettings": 처음 넣은 자료·설문 설정 행사}."""
     con.executescript("BEGIN;\n" + SCHEMA_PATH.read_text(encoding="utf-8"))
     # events 를 비웠다 다시 넣는 동안 mail_drafts(custom 등)의 event_id 외래 키가 막지 않도록 COMMIT 때 검사
     con.execute("PRAGMA defer_foreign_keys = ON")
@@ -152,8 +196,11 @@ def load(con, data, thanks):
             con.executemany(sql, ([r[c] for c in cols] for r in rows))
         except sqlite3.Error as e:
             raise sqlite3.Error(f"{t} 넣기 실패: {e}") from e
+    now = demo_now().strftime("%Y-%m-%d %H:%M:%S")  # 기준 시각 (API 승인 시각과 같은 기준)
+    seeded = {"uploads": seed_uploads(con, now),
+              "mailSettings": seed_mail_settings(con, [r["event_id"] for r in data["events"][1]], now)}
     if thanks is not None:
-        rerendered = rerender_customized(con, thanks, data["events"])
+        rerender_from_db(con, thanks, data["events"])
         con.execute("DELETE FROM mail_drafts WHERE mail_type = 'thanks'")
         sql = f"INSERT INTO mail_drafts ({', '.join(DRAFT_COLS)}) VALUES ({', '.join('?' * len(DRAFT_COLS))})"
         try:
@@ -164,7 +211,7 @@ def load(con, data, thanks):
         con.execute("COMMIT")
     except sqlite3.IntegrityError as e:
         raise sqlite3.Error(f"외래 키 검사 실패 (mail_drafts 의 event_id 가 events 에 없을 수 있음): {e}") from e
-    return rerendered
+    return seeded
 
 
 def main():
@@ -193,7 +240,7 @@ def main():
     con = connect(path)
     con.isolation_level = None  # 트랜잭션을 직접 관리
     try:
-        rerendered = load(con, data, thanks)
+        seeded = load(con, data, thanks)
     except Exception as e:
         if con.in_transaction:
             con.execute("ROLLBACK")
@@ -208,10 +255,14 @@ def main():
     for mt, n in con.execute("SELECT mail_type, COUNT(*) FROM mail_drafts GROUP BY mail_type ORDER BY mail_type"):
         print(f"  mail_drafts {mt:<8}{n:>5}")
     print(f"  mail_approvals{con.execute('SELECT COUNT(*) FROM mail_approvals').fetchone()[0]:>5}  (비우지 않음)")
-    custom = [r[0] for r in con.execute("SELECT event_id FROM thanks_settings ORDER BY event_id")]
-    print(f"  thanks_settings{len(custom):>4}  (비우지 않음)")
-    if rerendered:
-        print(f"  고친 문안으로 다시 만든 감사 메일 행사: {', '.join(rerendered)}")
+    for t in ("thanks_settings", "event_mail_settings", "event_uploads"):
+        print(f"  {t:<20}{con.execute(f'SELECT COUNT(*) FROM {t}').fetchone()[0]:>4}  (비우지 않음)")
+    if seeded["uploads"]:
+        print(f"  처음 넣은 업로드 기록: {', '.join(seeded['uploads'])}")
+    if seeded["mailSettings"]:
+        print(f"  처음 넣은 자료·설문 설정: {', '.join(seeded['mailSettings'])}")
+    if thanks is not None:
+        print("  감사 메일 초안은 DB 설정(문안·자료·설문)으로 다시 만들어 넣었습니다.")
     con.close()
     try:
         shown = path.relative_to(ROOT)
