@@ -4,7 +4,7 @@
     python backend/thanks_mail/build_thanks.py
     python backend/db/load.py
 
-행사 상태는 event_status() 하나로 계산하고 홈(/dashboard)도 같은 함수를 씁니다.
+행사 상태는 event_status(), 발송 기한·기한 지남은 send_by_info() 로 계산하고 홈(/dashboard)도 같은 함수를 씁니다.
   phase      before(행사일 > 기준일) / after
   명단 없음  event_uploads 에 참석 명단 기록이 없으면 DB 초안이 있어도 무시 → draft (초안 0건, 받는 사람 없음)
   sent       원본 기록(events.thanks_mail_sent='Y' 이고 thanks_mail_date <= 기준일) 또는 시스템 승인 sent
@@ -157,14 +157,21 @@ def _default_send_by(event_date):
     return f"{day.isoformat()} {cfg.get('send_by_time', '12:00')}"
 
 
-def _summary(event, s, upload, shared, now):
+def send_by_info(event, s, now):
+    """발송 기한과 지났는지 (send_by 'YYYY-MM-DD HH:MM' 또는 None, 지남 여부 또는 None). /thanks 와 홈(/dashboard) 공통.
+    s: event_status 결과. 초안의 send_by 가 없으면 config.json 기본 규칙(행사일 + 1일 12:00)."""
     send_by = s.get("sendBy") or _default_send_by(event["event_date"])
+    return send_by, ((now[:16] > send_by) if send_by else None)
+
+
+def _summary(event, s, upload, shared, now):
+    send_by, send_by_passed = send_by_info(event, s, now)
     pm_day = _d(event["event_date"])
     return _drop_none({
         "eventId": event["event_id"], "eventName": event["event_name"], "eventDate": event["event_date"],
         "draftCount": s["draftCount"], "excludedCount": s["excludedCount"], "status": s["status"],
         "sendBy": send_by,
-        "sendByPassed": (now[:16] > send_by) if send_by else None,
+        "sendByPassed": send_by_passed,
         "scheduledAt": s.get("scheduledAt"), "sentAt": s.get("sentAt"), "approvedBy": s.get("approvedBy"),
         "phase": s["phase"], "sentSource": s.get("sentSource"),
         "attendance": _attendance(upload), "slidesShared": shared,

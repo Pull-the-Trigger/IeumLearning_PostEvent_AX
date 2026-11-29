@@ -4,9 +4,9 @@ import { apiGet } from "@/lib/api";
 export type StatusTone = "warning" | "pending" | "complete" | "muted" | "danger";
 
 // ---- GET /dashboard 응답 (backend/app/dashboard.py) ----
-export type DashboardTaskKey = "thanks" | "personalMail" | "personalContent" | "newsletter" | "inquiryReplies" | "departmentReplies" | "departmentRequests";
+export type DashboardTaskKey = "thanks" | "thanksDraft" | "personalMail" | "personalContent" | "newsletter" | "inquiryReplies" | "departmentReplies" | "departmentRequests";
 export type DashboardTask = { key: DashboardTaskKey; href: string; team?: string; count: number | null; unit: string | null; tone: StatusTone; ready: boolean; reason?: string; done?: number; total?: number };
-export type DashboardStatus = { status: string; label: string; tone: StatusTone; deadline: string | null; overdue: boolean };
+export type DashboardStatus = { status: string; label: string; tone: StatusTone; deadline: string | null; overdue: boolean; sendBy?: string };
 export type DashboardEvent = {
   eventId: string; eventName: string; eventDate: string; attendedCount: number;
   thanks: DashboardStatus; survey: { responses: number; attended: number; label: string };

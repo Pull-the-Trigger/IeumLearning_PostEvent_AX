@@ -11,11 +11,11 @@ import { getNavigationGroup, getNavigationLabel } from "@/lib/navigation";
 
 type LoadState = { status: "loading" } | { status: "error" } | { status: "ready"; data: DashboardResponse };
 
-/** 메뉴 이름이 아닌 할 일 이름 (부서 회신 모아보기 화면에서 처리할 '회신 대기' 건수) */
-const TASK_LABEL_OVERRIDE: Partial<Record<DashboardTaskKey, string>> = { departmentReplies: "부서 회신 대기" };
+/** 메뉴 이름이 아닌 할 일 이름 (부서 회신 모아보기 화면에서 처리할 '회신 대기' 건수, 감사 메일 중 참석 명단을 기다리는 행사 수) */
+const TASK_LABEL_OVERRIDE: Partial<Record<DashboardTaskKey, string>> = { thanksDraft: "감사 메일 작성 대기", departmentReplies: "부서 회신 대기" };
 
 const TASK_CARDS: { title: () => string; titleHref?: string; keys?: DashboardTaskKey[]; note?: string }[] = [
-  { title: () => getNavigationGroup("followUp").label, keys: ["thanks", "personalMail"] },
+  { title: () => getNavigationGroup("followUp").label, keys: ["thanks", "thanksDraft", "personalMail"] },
   { title: () => getNavigationGroup("broadcast").label, keys: ["newsletter", "personalContent"] },
   { title: () => getNavigationGroup("requests").label, keys: ["inquiryReplies", "departmentReplies"] },
   { title: () => getNavigationLabel("/requests/collaboration"), titleHref: "/requests/collaboration", note: "문의 처리 기능이 연결되면 팀별 요청 수가 표시됩니다" },
@@ -52,7 +52,7 @@ function TaskCard({ card, tasks }: { card: (typeof TASK_CARDS)[number]; tasks: D
 }
 
 function TaskRow({ task }: { task: DashboardTask }) {
-  const label = TASK_LABEL_OVERRIDE[task.key] ?? getNavigationLabel(task.href);
+  const label = TASK_LABEL_OVERRIDE[task.key] ?? getNavigationLabel(task.href.split("?")[0]); // href 에 ?event= 가 붙을 수 있음
   const showProgress = task.ready && task.total !== undefined && task.done !== undefined;
   return <Link className="home-task-row" href={task.href}>
     <span className="home-task-label">{label}</span>
@@ -70,7 +70,7 @@ function EventTable({ events }: { events: DashboardEvent[] }) {
     <div className="home-event-row home-event-head" role="row"><span role="columnheader">행사</span><span role="columnheader">감사 메일</span><span role="columnheader">만족도 설문</span><span role="columnheader">맞춤 메일</span></div>
     {events.map((event) => <div className="home-event-row" role="row" key={event.eventId}>
       <Link className="home-event-cell home-event-cell-link home-event-name" href="/data/events" role="cell"><strong>{event.eventName}</strong><small>{formatShortDate(event.eventDate)} 개최 · 참석 {event.attendedCount}명</small></Link>
-      <Link className="home-event-cell home-event-cell-link" href="/follow-up/thank-you" role="cell" aria-label={`${event.eventName} 감사 메일: ${event.thanks.label}`}><StatusText tone={event.thanks.tone}>{event.thanks.label}</StatusText></Link>
+      <Link className="home-event-cell home-event-cell-link" href={`/follow-up/thank-you?event=${encodeURIComponent(event.eventId)}`} role="cell" aria-label={`${event.eventName} 감사 메일: ${event.thanks.label}`}><StatusText tone={event.thanks.tone}>{event.thanks.label}</StatusText></Link>
       <span className="home-event-cell home-event-survey" role="cell">{event.survey.label}</span>
       <Link className="home-event-cell home-event-cell-link" href="/follow-up/personal-mail" role="cell" aria-label={`${event.eventName} 맞춤 메일: ${event.personalMail.label}`}><StatusText tone={event.personalMail.tone}>{event.personalMail.label}</StatusText></Link>
     </div>)}
