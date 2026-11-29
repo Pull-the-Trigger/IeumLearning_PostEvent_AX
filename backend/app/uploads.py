@@ -42,7 +42,7 @@ class SyncSettingsBody(BaseModel):
 def _read_upload(file):
     fname = unicodedata.normalize("NFC", os.path.basename(file.filename or ""))
     if not fname.lower().endswith(".xlsx"):
-        raise HTTPException(400, f"엑셀(.xlsx) 파일만 올릴 수 있어요: {fname or '(이름 없음)'}")
+        raise HTTPException(400, f"엑셀(.xlsx) 파일만 업로드할 수 있어요: {fname or '(이름 없음)'}")
     data = file.file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(400, "파일이 5MB 보다 커요.")
@@ -102,7 +102,7 @@ def _analyze_attendance(con, ev, fname, data):
     if fid is None:
         warnings.append(f"파일 이름에 행사 ID가 없어서 {eid} 명단으로 봐요.")
     elif fid != eid:
-        errors.append(f"다른 행사({fid})의 명단 파일이에요. {eid} 명단 파일을 올려 주세요.")
+        errors.append(f"다른 행사({fid})의 명단 파일이에요. {eid} 명단 파일을 업로드해 주세요.")
 
     start = len(bp.errors)
     try:
@@ -158,7 +158,7 @@ def attendance_preview(event_id: str, file: UploadFile = File(...)):
         ev = _event(con, event_id)
         preview, _ = _analyze_attendance(con, ev, fname, data)
         if ev["event_date"] and ev["event_date"] > today().isoformat():
-            preview["errors"].append(f"아직 행사 전이에요 (행사일 {ev['event_date']}). 행사가 끝난 뒤 올려 주세요.")
+            preview["errors"].append(f"아직 행사 전이에요 (행사일 {ev['event_date']}). 행사가 끝난 뒤 업로드해 주세요.")
             preview["canSave"] = False
         return preview
     finally:
@@ -269,7 +269,7 @@ def survey_file_preview(event_id: str, file: UploadFile = File(...)):
         ev = _event(con, event_id)
         preview, _ = _analyze_survey_file(con, ev, fname, data, today())
         if ev["event_date"] and ev["event_date"] > today().isoformat():
-            preview["errors"].append(f"아직 행사 전이에요 (행사일 {ev['event_date']}). 행사가 끝난 뒤 올려 주세요.")
+            preview["errors"].append(f"아직 행사 전이에요 (행사일 {ev['event_date']}). 행사가 끝난 뒤 업로드해 주세요.")
             preview["canSave"] = False
         return preview
     finally:

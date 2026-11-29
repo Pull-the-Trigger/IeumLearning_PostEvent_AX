@@ -35,12 +35,12 @@ export function SurveySyncBox({ sync, status, busy, notice, compact = false, onC
           <span className="survey-sync-state"><span className="survey-sync-dot" aria-hidden="true">●</span> 응답 시트 연결됨 · {data.lastSyncedAt ? `${mdTime(data.lastSyncedAt)} 동기화됨` : "아직 동기화 안 함"}</span>
           {connectBadge}
           <span className="survey-sync-spacer" />
-          <button className="text-button" type="button" onClick={onUploadFile} disabled={busy}>파일로 올리기</button>
+          <button className="text-button" type="button" onClick={onUploadFile} disabled={busy}>파일 업로드</button>
           <button className="secondary-button" type="button" onClick={onPull} disabled={busy}><RefreshCw size={15} /> 동기화</button>
         </> : <>
           <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="응답 시트 주소 (https://docs.google.com/spreadsheets/…)" aria-label="응답 시트 주소" disabled={busy} />
           {connectBadge}
-          <button className="text-button" type="button" onClick={onUploadFile} disabled={busy}>파일로 올리기</button>
+          <button className="text-button" type="button" onClick={onUploadFile} disabled={busy}>파일 업로드</button>
           <button className="secondary-button" type="button" onClick={() => onConnect(url.trim())} disabled={busy || !isHttpUrl(url)}><ExternalLink size={15} /> 연결</button>
         </>}
       </div>
@@ -72,6 +72,6 @@ export function SurveySyncBox({ sync, status, busy, notice, compact = false, onC
       </div>
       {url && !isHttpUrl(url) && <small className="form-help">http:// 또는 https:// 로 시작하고 공백·&apos;@&apos;가 없는 주소를 넣어 주세요.</small>}
     </>}
-    <button className="text-button survey-sync-upload" type="button" onClick={onUploadFile} disabled={busy}><Upload size={13} /> 응답 파일 직접 올리기</button>
+    <button className="text-button survey-sync-upload" type="button" onClick={onUploadFile} disabled={busy}><Upload size={13} /> 응답 파일 업로드</button>
   </div>;
 }

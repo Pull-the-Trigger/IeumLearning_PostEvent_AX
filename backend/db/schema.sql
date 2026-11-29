@@ -5,7 +5,7 @@
 -- - 외래 키는 SQLite 연결마다 켜야 합니다:  PRAGMA foreign_keys = ON;
 -- - 데이터 넣는 순서: events → companies → customers → participation → surveys → interactions, contents → mail_drafts
 -- - load.py 가 비우지 않는 표: mail_approvals, thanks_exclusions, thanks_settings, event_uploads, event_mail_settings, survey_connections,
---   surveys(처음 한 번만 초기 적재), 화면에서 올린 행사의 participation(그대로 다시 넣음)
+--   surveys(처음 한 번만 초기 적재), 화면에서 업로드한 행사의 participation(그대로 다시 넣음)
 -- - 날짜는 TEXT 'YYYY-MM-DD', Y/N 값은 TEXT 'Y' / 'N' (빈 값은 NULL)
 
 -- 행사 (00_행사목록)
@@ -158,7 +158,7 @@ CREATE TABLE IF NOT EXISTS thanks_settings (
     updated_at       TEXT NOT NULL                                          -- 'YYYY-MM-DD HH:MM:SS'
 );
 
--- 행사별 참석 명단·설문 응답 업로드 기록 (올릴 때마다 1행, 이력 보존). 그 (행사, 종류) 행이 있으면 '올라옴'
+-- 행사별 참석 명단·설문 응답 업로드 기록 (업로드할 때마다 1행, 이력 보존). 그 (행사, 종류) 행이 있으면 '업로드됨'
 -- source='initial_load': load.py 가 config.json initial_uploads 행사에 처음 한 번 넣은 행 (원본 엑셀을 처음 적재한 것으로 봄)
 -- 외래 키를 걸지 않음: load.py 가 events 를 비웠다 다시 넣어도 남아야 함. load.py 는 이 표를 절대 비우지 않음
 CREATE TABLE IF NOT EXISTS event_uploads (
@@ -166,7 +166,7 @@ CREATE TABLE IF NOT EXISTS event_uploads (
     event_id    TEXT NOT NULL,
     kind        TEXT NOT NULL CHECK (kind IN ('attendance', 'survey')),    -- 참석 명단 / 설문 응답
     file_name   TEXT,
-    row_count   INTEGER,                                                    -- 올린 파일의 데이터 행 수
+    row_count   INTEGER,                                                    -- 업로드한 파일의 데이터 행 수
     uploaded_at TEXT NOT NULL,                                              -- 'YYYY-MM-DD HH:MM:SS'
     source      TEXT NOT NULL CHECK (source IN ('initial_load', 'upload'))
 );

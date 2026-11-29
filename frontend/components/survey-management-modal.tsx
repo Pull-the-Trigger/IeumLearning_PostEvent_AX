@@ -11,7 +11,7 @@ import { getParticipationRows, getSurveyRows, type ParticipationRow, type Survey
 
 /* 만족도 설문 관리 창 (감사 메일 화면에서만 씀).
  * 맨 위 "응답 시트 연결"은 감사 메일 화면이 만든 응답 시트 박스(survey-sync-box.tsx)를 syncSlot 으로 받아 그대로 보여 줌.
- * refreshKey 가 바뀌면(응답을 가져오거나 파일을 올린 뒤) 응답 목록을 다시 불러옴. */
+ * refreshKey 가 바뀌면(응답을 가져오거나 파일을 업로드한 뒤) 응답 목록을 다시 불러옴. */
 
 type IdentificationFilter = "all" | "identified" | "anonymous" | "unmatched";
 type ResponseRow = SurveyRow & { person?: ParticipationRow; identification: "identified" | "anonymous" | "unmatched" };

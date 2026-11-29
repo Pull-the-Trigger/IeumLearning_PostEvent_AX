@@ -8,7 +8,7 @@
 
 "끝났다" 기준 (원본 기록과 이 시스템의 승인 기록을 둘 다 인정)
   감사 메일 (행사)   events.thanks_mail_sent='Y' 이고 thanks_mail_date <= T, 또는 승인 상태 sent
-                     (참석 명단이 안 올라온 행사는 초안이 있어도 작성 대기)
+                     (참석 명단이 업로드되지 않은 행사는 초안이 있어도 작성 대기)
   맞춤 메일 (사람)   그 행사의 후속 연락 기록(interactions)이 행사일~T 사이에 있음, 또는 mail_approvals 'custom:행사:이메일' 이 sent
   맞춤 콘텐츠        이번 회차 1편(primary, 제외 사유 없음) 중 이번 회차 시작일 이후 'content:' 승인이 sent 인 사람은 뺌
 

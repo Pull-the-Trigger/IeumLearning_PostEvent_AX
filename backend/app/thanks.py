@@ -238,7 +238,7 @@ def _guard_approvable(s):
     if s["status"] == "sent" and s.get("sentSource") == "record":
         raise HTTPException(409, "원본 기록상 이미 감사 메일을 보낸 행사입니다.")
     if not s["attendanceUploaded"]:
-        raise HTTPException(409, "참석 명단이 아직 올라오지 않아 보낼 초안이 없습니다.")
+        raise HTTPException(409, "참석 명단이 아직 업로드되지 않아 보낼 초안이 없어요.")
 
 
 @router.post("/thanks/{event_id}/approve")
@@ -273,7 +273,7 @@ def thanks_exclusions_save(event_id: str, body: ExclusionsBody):
             if s["status"] in ("scheduled", "sent"):
                 raise HTTPException(409, "발송 예정·발송 완료 행사는 발송 대상을 고칠 수 없습니다. 예약이면 승인을 먼저 취소해 주세요.")
             if not s["attendanceUploaded"] or not s["rows"]:
-                raise HTTPException(409, "참석 명단이 아직 올라오지 않아 발송 대상이 없습니다.")
+                raise HTTPException(409, "참석 명단이 아직 업로드되지 않아 발송 대상이 없어요.")
             emails = {ma.norm_email(e) for e in body.excludedEmails}
             current = {r["email"] for r in s["rows"]}
             unknown = sorted(emails - current)
@@ -400,7 +400,7 @@ def _save_and_rebuild(event_id, write, output):
                 write(con, now)
             except sqlite3.OperationalError as e:
                 raise HTTPException(503, f"설정 표를 쓰지 못했습니다 ({e}). python backend/db/load.py 를 먼저 실행해 주세요.")
-            # 명단이 안 올라와 화면에서 무시하는 초안도 같이 다시 만들어 둠
+            # 명단이 업로드되지 않아 화면에서 무시하는 초안도 같이 다시 만들어 둠
             warnings = _rebuild(con, event, ma.load_rows(con, MAIL_TYPE, event_id))
             after = _status_of(con, event, now)
             con.execute("COMMIT")

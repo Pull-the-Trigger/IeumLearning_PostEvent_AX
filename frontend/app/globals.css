@@ -1053,7 +1053,7 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .thank-you-page .template-token { padding: 3px 7px; color: var(--accent); background: var(--active); border: 1px solid transparent; border-radius: 4px; cursor: pointer; font: inherit; font-size: 11px; }
 .thank-you-page .template-token:not(:disabled):hover { border-color: var(--accent); }
 
-/* 감사 메일 화면 배치 (6-3): 왼쪽 행사 목록 + 오른쪽 단계별 작업 영역, 메일 내용 아래 승인 바(일반 배치), 행사 자료 올리기 창 */
+/* 감사 메일 화면 배치 (6-3): 왼쪽 행사 목록 + 오른쪽 단계별 작업 영역, 메일 내용 아래 승인 바(일반 배치), 행사 자료 업로드 창 */
 .thank-you-page .thank-you-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); align-items: start; gap: 16px; }
 .thank-you-page .thank-you-work { display: flex; min-width: 0; flex-direction: column; gap: 16px; }
 .thank-you-page .thank-you-work > .mail-card, .thank-you-page .thank-you-work > .info-banner { margin: 0; }
@@ -1381,7 +1381,7 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .survey-admin-compact .survey-response-pagination { margin-top: 12px; }
 .survey-admin-compact .survey-response-pagination .page-button { width: 32px; height: 32px; border-radius: 8px; }
 
-/* 업로드 창 (만족도 설문 응답 올리기 · 참석 명단 올리기 · 명단 수정): 머리 17px + "행사명 · MM.DD", 섹션 간격 16px, 파일 칸 하나에 오류까지 */
+/* 업로드 창 (만족도 설문 응답 업로드 · 참석 명단 업로드 · 명단 수정): 머리 17px + "행사명 · MM.DD", 섹션 간격 16px, 파일 칸 하나에 오류까지 */
 .upload-modal .modal-header { padding: 20px 24px 16px; }
 .upload-modal .modal-header h2 { margin: 0 0 4px; font-size: 17px; font-weight: 700; }
 .upload-modal .modal-header p { margin: 0; color: var(--text-secondary); font-size: 13px; }

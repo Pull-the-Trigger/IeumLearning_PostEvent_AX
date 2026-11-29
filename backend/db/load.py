@@ -7,7 +7,7 @@
 중간에 실패하면 전부 되돌려 DB는 실행 전 상태 그대로 남습니다.
 
 CSV 로 비우고 다시 넣는 표: events, companies, customers, participation, interactions, contents
-  단, 화면에서 참석 명단을 올린 행사(event_uploads attendance source='upload')는 DB 에 있던 명단을 그대로 다시 넣고
+  단, 화면에서 참석 명단을 업로드한 행사(event_uploads attendance source='upload')는 DB 에 있던 명단을 그대로 다시 넣고
   그 사람들의 customers·companies, 그 행사의 신청·참석 인원을 명단 기준으로 다시 계산합니다 (backend/db/event_data.py).
 surveys(설문 응답)는 비우지 않습니다. 처음 한 번(event_uploads 에 survey initial_load 기록이 없을 때)만
   CSV 중 응답일 <= config.json initial_uploads.survey_until 인 응답을 넣고, 그 뒤로는 화면의 가져오기·파일 업로드로만 늘어납니다.
@@ -148,7 +148,7 @@ def seed_surveys(con, data, now):
 
 
 def uploaded_events(con):
-    """화면에서 참석 명단을 올린 행사 목록 (표가 아직 없으면 빈 목록)."""
+    """화면에서 참석 명단을 업로드한 행사 목록 (표가 아직 없으면 빈 목록)."""
     try:
         return sorted({r[0] for r in con.execute(
             "SELECT event_id FROM event_uploads WHERE kind = 'attendance' AND source = 'upload'")})
@@ -165,7 +165,7 @@ def load(con, data):
         table_cols = [r[1] for r in con.execute(f"PRAGMA table_info({t})")]
         if table_cols != data[t][0]:
             raise ValueError(f"{t}: CSV 열 이름이 표와 다릅니다.\n  표 : {table_cols}\n  CSV: {data[t][0]}")
-    # 화면에서 올린 명단은 지우기 전에 읽어 둠
+    # 화면에서 업로드한 명단은 지우기 전에 읽어 둠
     kept_events = uploaded_events(con)
     kept = {eid: [dict(r) for r in con.execute(
         f"SELECT {', '.join(event_data.PART_COLS)} FROM participation WHERE event_id = ?", [eid])]
@@ -235,7 +235,7 @@ def main():
     n = con.execute("SELECT COUNT(*) FROM surveys").fetchone()[0]
     print(f"  surveys       {n:>5}  (비우지 않음" + (f", 이번에 초기 적재 {seeded['surveys']}건)" if seeded["surveys"] is not None else ")"))
     if seeded["kept"]:
-        print(f"  화면에서 올린 명단을 그대로 둔 행사: {', '.join(seeded['kept'])}")
+        print(f"  화면에서 업로드한 명단을 그대로 둔 행사: {', '.join(seeded['kept'])}")
     print("메일 표 (현재 행 수)")
     for mt, n in con.execute("SELECT mail_type, COUNT(*) FROM mail_drafts GROUP BY mail_type ORDER BY mail_type"):
         print(f"  mail_drafts {mt:<8}{n:>5}")

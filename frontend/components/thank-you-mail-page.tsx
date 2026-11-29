@@ -24,9 +24,9 @@ type Notice = { eventId: string; area: "approval" | "template" | "upload" | "set
 /** 화면 단계: 행사 전(phase before)은 API 상태와 따로 표시 */
 type Stage = "before" | ThanksStatus;
 type StageFilter = "all" | ThanksStatus;
-/** 업로드 창: all = 참석 명단(+현장 설문), survey = 설문 응답 파일만, replace = 대상 편집의 [명단 수정] */
+/** 업로드 창: all = 참석 명단(+설문 응답), survey = 설문 응답 파일만, replace = 대상 편집의 [명단 수정] */
 type UploadMode = "all" | "survey" | "replace";
-const STEPS = ["행사 진행", "명단 올리기", "검토", "발송"];
+const STEPS = ["행사 진행", "명단 업로드", "검토", "발송"];
 
 const STAGE_LABEL: Record<Stage, string> = { before: "행사 전", draft: "작성 대기", review: "검토 대기", scheduled: "발송 예정", sent: "발송 완료" };
 const STAGE_TONE: Record<Stage, StatusTone> = { before: "muted", draft: "warning", review: "pending", scheduled: "pending", sent: "complete" };
@@ -445,7 +445,7 @@ export function ThankYouMailPage() {
       <div className="thank-you-stage-box">
         <span className="thank-you-stage-icon is-muted" aria-hidden="true"><CalendarDays size={22} /></span>
         <strong>{md(event.eventDate)} 개최 예정</strong>
-        <p>행사가 끝나면<br />참석 명단과 설문 응답을 올려 주세요.</p>
+        <p>행사가 끝나면<br />참석 명단과 설문 응답을 업로드해 주세요.</p>
         <StageSteps current={0} />
       </div>
     </section>;
@@ -454,11 +454,11 @@ export function ThankYouMailPage() {
       <div className="thank-you-summary-head"><h2>{event.eventName}</h2>{stageBadges}</div>
       <div className="thank-you-stage-box">
         <span className="thank-you-stage-icon is-accent" aria-hidden="true"><Upload size={22} /></span>
-        <strong>{event.attendance.uploaded ? "참석으로 표시된 참가자가 없어요" : "참석 명단을 올려 주세요"}</strong>
-        <p>{event.attendance.uploaded ? <>올린 명단에서 출석한 사람을 찾지 못했어요.<br />명단을 확인해 다시 올려 주세요.</> : <>명단을 올리면 받는 사람과<br />메일 초안이 자동으로 만들어져요.</>}</p>
+        <strong>{event.attendance.uploaded ? "참석으로 표시된 참가자가 없어요" : "참석 명단을 업로드해 주세요"}</strong>
+        <p>{event.attendance.uploaded ? <>업로드한 명단에서 출석한 사람을 찾지 못했어요.<br />명단을 확인해 다시 업로드해 주세요.</> : <>명단을 업로드하면 받는 사람과<br />메일 초안이 자동으로 만들어져요.</>}</p>
         {overdue && event.sendBy && <p className="thank-you-danger-text">발송 기한({mdTime(event.sendBy)})이 지났어요.</p>}
-        <button className="primary-button" type="button" onClick={() => setUploadMode("all")}><Upload size={15} /> 참석 명단 올리기</button>
-        <Link className="text-button" href="/data/people">여러 행사를 한꺼번에 올리려면 데이터 관리 › 참가자</Link>
+        <button className="primary-button" type="button" onClick={() => setUploadMode("all")}><Upload size={15} /> 참석 명단 업로드</button>
+        <Link className="text-button" href="/data/people">여러 행사를 한꺼번에 업로드하려면 데이터 관리 › 참가자</Link>
         <StageSteps current={1} />
       </div>
     </section>;
@@ -588,7 +588,7 @@ function StageSteps({ current }: { current: number }) {
   </li>)}</ol>;
 }
 
-// ---- 행사 자료 올리기 (참석 명단 필수 · 현장 설문 응답 선택) ----
+// ---- 행사 자료 업로드 (참석 명단 필수 · 설문 응답 선택) ----
 
 type FilePick<P> = { file: File; status: "loading" } | { file: File; status: "ready"; preview: P } | { file: File; status: "error"; message: string };
 
@@ -694,8 +694,8 @@ function UploadSection<P extends Checked>({ title, required, hint, pick, disable
 
 type UploadResult = { attendance?: AttendanceSaveResult; survey?: SurveyFileSaveResult; surveyError?: string };
 
-/** mode="all": 참석 명단(필수) + 현장 설문 응답(선택), mode="replace": 같은 구성이지만 대상 편집의 [명단 수정]으로 연 창,
- *  mode="survey": 설문 응답 파일만 (응답 시트 줄의 "파일로 올리기") */
+/** mode="all": 참석 명단(필수) + 설문 응답(선택), mode="replace": 같은 구성이지만 대상 편집의 [명단 수정]으로 연 창,
+ *  mode="survey": 설문 응답 파일만 (응답 시트 줄의 "파일 업로드") */
 function UploadDialog({ event, mode, onClose, onSaved }: { event: ThanksSummary; mode: UploadMode; onClose: () => void; onSaved: (result: UploadResult) => void }) {
   const [attendance, setAttendance] = useState<FilePick<AttendancePreview> | null>(null);
   const [survey, setSurvey] = useState<FilePick<SurveyFilePreview> | null>(null);
@@ -757,12 +757,12 @@ function UploadDialog({ event, mode, onClose, onSaved }: { event: ThanksSummary;
 
   if (typeof document === "undefined") return null;
   return createPortal(<div className="modal-backdrop upload-backdrop" role="presentation"><div className="upload-modal" role="dialog" aria-modal="true" aria-labelledby="upload-title">
-    <div className="modal-header"><div><h2 id="upload-title">{surveyOnly ? "만족도 설문 응답 올리기" : mode === "replace" ? "명단 수정" : "참석 명단 올리기"}</h2><p>{event.eventName} · {md(event.eventDate)}</p></div><button className="icon-button" onClick={onClose} type="button" aria-label="닫기" disabled={saving}><X size={20} /></button></div>
+    <div className="modal-header"><div><h2 id="upload-title">{surveyOnly ? "만족도 설문 응답 업로드" : mode === "replace" ? "명단 수정" : "참석 명단 업로드"}</h2><p>{event.eventName} · {md(event.eventDate)}</p></div><button className="icon-button" onClick={onClose} type="button" aria-label="닫기" disabled={saving}><X size={20} /></button></div>
     <div className="upload-modal-body">
       {mode === "replace" && <div className="info-banner muted-banner"><Info size={15} aria-hidden="true" /><span>새 명단 파일로 바꿔요. 이 행사의 참석 기록과 메일 초안이 새 파일 기준으로 바뀌어요.</span></div>}
       {!surveyOnly && <UploadSection title="참석 명단" required hint="참가자 명단 엑셀(01_참가자명단 형식) · 행사마다 열 이름이 달라도 읽어요" pick={attendance} disabled={saving} onFile={pickAttendance} onClear={() => setAttendance(null)} render={(preview) => <AttendanceResult preview={preview} />}
         invalid={{ titleOf: (preview) => preview.missingColumns?.length ? "이 파일은 참석 명단이 아니에요" : null, reasonOf: (preview) => preview.missingColumns?.length ? <><p>참석 명단에 꼭 있어야 하는 열을 찾지 못했어요: {preview.missingColumns.map((name, index) => <span key={name}>{index > 0 && ", "}<strong>{name}</strong></span>)}</p>{otherErrors(preview.errors).length > 0 && <ErrorLines lines={otherErrors(preview.errors)} />}</> : null, extra: (preview) => <ColumnTable preview={preview} /> }} />}
-      <UploadSection title={surveyOnly ? "설문 응답 파일" : "현장 설문 응답"} required={surveyOnly} hint={surveyOnly ? "응답 시트를 엑셀('응답' 시트)로 내려받아 올려요 · 다른 행사·이미 들어온 응답은 빼요" : "만족도 설문 응답 엑셀('응답' 시트) · 다른 행사·이미 들어온 응답은 빼요"} pick={survey} disabled={saving} onFile={pickSurvey} onClear={() => setSurvey(null)} render={(preview) => <SurveyResult preview={preview} />} />
+      <UploadSection title={surveyOnly ? "설문 응답 파일" : "설문 응답"} required={surveyOnly} hint={surveyOnly ? "응답 시트를 엑셀('응답' 시트)로 내려받아 업로드해요 · 다른 행사·이미 들어온 응답은 빼요" : "만족도 설문 응답 엑셀('응답' 시트) · 다른 행사·이미 들어온 응답은 빼요"} pick={survey} disabled={saving} onFile={pickSurvey} onClear={() => setSurvey(null)} render={(preview) => <SurveyResult preview={preview} />} />
     </div>
     <div className="modal-footer"><span className="thank-you-danger-text" role={saveError ? "alert" : undefined}>{saveError}</span><div><button className="secondary-button" type="button" onClick={onClose} disabled={saving}>취소</button><button className="primary-button" type="button" onClick={save} disabled={!canSave}>{saving ? "저장하는 중…" : <><Save size={15} /> 저장</>}</button></div></div>
   </div></div>, document.body);

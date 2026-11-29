@@ -37,7 +37,7 @@
   "send_by_days_after": 1,       // 발송 기한: 행사일 며칠 뒤까지
   "send_by_time": "12:00",       // 발송 기한 시각 (HH:MM)
   "exclude_events": ["E07"],     // 감사 메일을 만들지 않을 행사
-  "initial_uploads": {"attendance": ["E01", "E02", "E03", "E04", "E05"],  // load.py 가 '참석 명단 올라옴(초기 적재)'으로 처음 한 번 기록할 행사
+  "initial_uploads": {"attendance": ["E01", "E02", "E03", "E04", "E05"],  // load.py 가 '참석 명단 업로드됨(초기 적재)'으로 처음 한 번 기록할 행사
                       "survey_until": "2026-09-17"},                         // 설문 응답 초기 적재 마지막 날짜 (그 뒤 응답은 가져오기로)
   "links": {"E04": {"slides": "...", "survey": "..."}}   // 행사별 발표 자료, 설문 링크 기본값 (DB event_mail_settings 에 행이 없을 때만 씀)
 }
@@ -151,10 +151,10 @@
 상태는 `backend/app/thanks.py`의 `event_status` 하나로 계산하고, 홈(`/dashboard`)도 같은 함수를 씁니다(기준일 = `backend.db.conn.today()`).
 - **원본 발송 기록도 발송 완료**: `events.thanks_mail_sent='Y'`이고 `thanks_mail_date <= 기준일`이면 `sent`(`sentSource: "record"`, `sentAt` = 원본 발송일). 이 시스템에서 승인해 보낸 경우는 `sentSource: "approval"`. 원본 기록으로 발송 완료인 행사는 승인·문안·설정 저장이 막힙니다(409).
 - **행사 전 구분**: `phase` = 행사일 > 기준일이면 `before`, 아니면 `after`
-- **참석 명단이 안 올라온 행사는 작성 대기**: `event_uploads`에 그 행사의 참석 명단(`kind='attendance'`) 기록이 없으면 DB에 초안 행이 있어도 무시하고 `draft`(초안 0건, 받는 사람 없음)로 보입니다. 승인도 막힙니다(409).
-  - 초기값: `load.py`가 `config.json` `initial_uploads`의 E01~E05를 "올라옴(초기 적재, `source='initial_load'`)"으로 처음 한 번 기록합니다. 파일 이름·행 수는 `participation`(`source_file`, 행 수)에서 가져옵니다. E06은 기록이 없어 "안 올라옴"입니다.
+- **참석 명단이 업로드되지 않은 행사는 작성 대기**: `event_uploads`에 그 행사의 참석 명단(`kind='attendance'`) 기록이 없으면 DB에 초안 행이 있어도 무시하고 `draft`(초안 0건, 받는 사람 없음)로 보입니다. 승인도 막힙니다(409).
+  - 초기값: `load.py`가 `config.json` `initial_uploads`의 E01~E05를 "업로드됨(초기 적재, `source='initial_load'`)"으로 처음 한 번 기록합니다. 파일 이름·행 수는 `participation`(`source_file`, 행 수)에서 가져옵니다. E06은 기록이 없어 "업로드 안 됨"입니다.
   - 예: 기준일 9/17에는 E06이 `before`·`draft`, 기준일을 9/25로 바꾸면 `after`·`draft`(초안 0건)입니다. 참석 명단 업로드(다음 단계)로 기록이 생기면 초안이 보입니다.
-  - `event_uploads`는 올릴 때마다 1행 쌓이는 기록입니다(종류 `attendance`/`survey`, 파일 이름, 행 수, 올린 시각, `source`). `load.py`는 이 표를 비우지 않습니다.
+  - `event_uploads`는 업로드할 때마다 1행 쌓이는 기록입니다(종류 `attendance`/`survey`, 파일 이름, 행 수, 업로드한 시각, `source`). `load.py`는 이 표를 비우지 않습니다.
 
 **승인 무효**: 승인 뒤에 초안을 다시 만들어(`load.py`, 화면에서 문안·설정 저장, 명단 업로드, 설문 응답 가져오기·업로드) 제목이나 본문이 바뀐 사람이 있으면 그 사람의 `approvalInvalid`가 `true`가 되고, 발송 전이면 행사는 `review`로 돌아가 다시 승인해야 합니다. 이미 발송된 행사는 되돌릴 수 없으므로 `sent`로 남고 받는 사람별 `approvalInvalid`로만 표시됩니다.
 
@@ -191,7 +191,7 @@
 
 ## DB 초안과 데이터 넣기 (참석 명단 · 설문 응답)
 
-행사가 끝나면 매니저(정하람)가 감사 메일 화면에서 참석 명단을 올리고, 설문 응답을 가져옵니다. 주소·응답 필드는 [backend/README.md](../backend/README.md)의 API 표를 봐 주세요. 모두 행사 하나 단위이고 **미리보기(저장 안 함) → 저장** 두 단계입니다(저장 때 같은 파일을 다시 보냄).
+행사가 끝나면 매니저(정하람)가 감사 메일 화면에서 참석 명단을 업로드하고, 설문 응답을 가져옵니다. 주소·응답 필드는 [backend/README.md](../backend/README.md)의 API 표를 봐 주세요. 모두 행사 하나 단위이고 **미리보기(저장 안 함) → 저장** 두 단계입니다(저장 때 같은 파일을 다시 보냄).
 
 ### DB 초안 규칙 (`backend/db/event_data.py` `sync_thanks_drafts`)
 - 받는 사람: 그 행사 `participation`의 참석자(`attended`=`Y`, 테스트 아님) 전원. 이름·회사·직함은 `customers`(최근 행사 값)
@@ -219,17 +219,17 @@
 ### 설문 응답 파일 업로드 (예비용)
 - 구글 연결이 안 될 때 응답 시트를 엑셀로 내려받아 올립니다(02_만족도설문 형식, '응답' 시트).
 - 미리보기: 이 행사 행 수, 다른 행사 행(넣지 않음), 응답일이 기준일 뒤인 행(넣지 않음), 이미 있는 응답, 새 응답, 참석자 연결 수
-- 저장: 새 응답만 넣고 `event_uploads`(kind `survey`, source `upload`)에 기록, 초안을 맞춥니다. 같은 파일을 두 번 올려도 새 응답은 0건입니다.
+- 저장: 새 응답만 넣고 `event_uploads`(kind `survey`, source `upload`)에 기록, 초안을 맞춥니다. 같은 파일을 두 번 업로드해도 새 응답은 0건입니다.
 
 ### 초기 적재 범위
-- 참석 명단: E01~E05는 "초기 적재"(`config.json` `initial_uploads.attendance`), E06은 화면에서 올려야 합니다.
+- 참석 명단: E01~E05는 "초기 적재"(`config.json` `initial_uploads.attendance`), E06은 화면에서 업로드해야 합니다.
 - 설문 응답: `load.py`가 처음 한 번 응답일 ≤ `initial_uploads.survey_until`(2026-09-17, 시연 기준일)인 응답 41건을 넣습니다. 그래서 기준일 9/17의 홈·감사 메일 숫자는 원본 기록과 같습니다. 그 뒤 응답(E06의 9/24·9/26·9/28 응답 4건)은 가져오기로 들어옵니다.
   - E05는 원본의 마지막 응답이 9/16이라, 기준일을 9/20으로 늦춰 가져와도 새 응답은 0건입니다(원본에 그사이 응답이 없음).
 - 시연 흐름: 기준일 9/25 → E06 작성 대기 → E06 원본 명단 업로드 → 초안 25건 검토 대기 → [만족도 설문 관리] 창에서 응답 시트 [연결] → [동기화](새 응답 1건, 다시 누르면 0건)
 
 ### load.py와의 관계
 `load.py`를 다시 돌려도 화면에서 넣은 데이터는 지워지지 않습니다.
-- 화면에서 명단을 올린 행사의 `participation`은 DB에 있던 값을 그대로 다시 넣습니다(CSV 값 아님).
+- 화면에서 명단을 업로드한 행사의 `participation`은 DB에 있던 값을 그대로 다시 넣습니다(CSV 값 아님).
 - `surveys`는 처음 한 번만 초기 적재하고 그 뒤로는 비우지 않습니다.
 - 감사 메일 초안은 위 DB 초안 규칙으로 다시 맞추므로, 업로드·가져오기로 바뀐 초안이 CSV로 덮이지 않습니다.
 
