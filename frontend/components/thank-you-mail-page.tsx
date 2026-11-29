@@ -60,17 +60,15 @@ function rowMeta(row: ThanksSummary) {
   if (!row.attendance.uploaded) return `${md(row.eventDate)} · 참석 명단 없음`;
   return `${md(row.eventDate)} · 참석 ${row.draftCount}명`;
 }
-/** 순서: 기한 지남(최근 행사 먼저) → 진행 중(발송 기한 가까운 순) → 행사 전(가까운 순) → 발송 완료(최근 순) */
+/** 순서: 행사일 내림차순 (최근 행사가 위, 행사 전 행사도 날짜대로). 같은 날이면 행사 ID 순 */
 function sortEvents(rows: ThanksSummary[]) {
-  const group = (row: ThanksSummary) => isOverdue(row) ? 0 : stageOf(row) === "before" ? 2 : row.status === "sent" ? 3 : 1;
-  return [...rows].sort((a, b) => {
-    const g = group(a) - group(b);
-    if (g) return g;
-    if (group(a) === 1) return (a.sendBy ?? "").localeCompare(b.sendBy ?? "") || a.eventId.localeCompare(b.eventId);
-    if (group(a) === 2) return a.eventDate.localeCompare(b.eventDate);
-    return b.eventDate.localeCompare(a.eventDate) || a.eventId.localeCompare(b.eventId);
-  });
+  return [...rows].sort((a, b) => b.eventDate.localeCompare(a.eventDate) || a.eventId.localeCompare(b.eventId));
 }
+/** 처음 선택: 발송 완료·행사 전이 아닌 행사 중 가장 최근 행사, 없으면 목록 첫 행 (rows 는 sortEvents 결과) */
+function defaultEvent(rows: ThanksSummary[]) {
+  return rows.find((row) => stageOf(row) !== "sent" && stageOf(row) !== "before") ?? rows[0];
+}
+function filterRows(rows: ThanksSummary[], filter: StageFilter) { return filter === "all" ? rows : rows.filter((row) => stageOf(row) === filter); }
 
 export function ThankYouMailPage() {
   const router = useRouter();
@@ -109,7 +107,8 @@ export function ThankYouMailPage() {
   }, []);
 
   const sorted = useMemo(() => (list.status === "ready" ? sortEvents(list.data) : []), [list]);
-  const eventId = (sorted.find((row) => row.eventId === requestedEventId) ?? sorted[0])?.eventId ?? "";
+  // 주소에 ?event= 가 있으면 그 행사, 없으면 defaultEvent
+  const eventId = (sorted.find((row) => row.eventId === requestedEventId) ?? defaultEvent(sorted))?.eventId ?? "";
 
   function loadDetail(id: string, syncExcluded: boolean) {
     return getThanksDetail(id).then((detail) => {
@@ -206,6 +205,12 @@ export function ThankYouMailPage() {
   function selectEvent(id: string) {
     setNotice(null);
     router.replace(`${pathname}?event=${encodeURIComponent(id)}`, { scroll: false });
+  }
+  /** 칩으로 걸렀을 때 선택된 행사가 목록에서 빠지면 걸러진 목록의 첫 행을 선택 */
+  function changeFilter(next: StageFilter) {
+    setFilter(next);
+    const visible = filterRows(sorted, next);
+    if (visible.length && !visible.some((row) => row.eventId === event.eventId)) selectEvent(visible[0].eventId);
   }
   function editTemplate(field: ThanksTemplateField, value: string) {
     if (!templateDraft) return;
@@ -380,7 +385,7 @@ export function ThankYouMailPage() {
   return <div className="mail-page thank-you-page">
     <ThankYouHeader />
     <div className="thank-you-layout">
-      <EventList rows={sorted} selectedId={event.eventId} filter={filter} onFilter={setFilter} onSelect={selectEvent} />
+      <EventList rows={sorted} selectedId={event.eventId} filter={filter} onFilter={changeFilter} onSelect={selectEvent} />
       <div className="thank-you-work">
         {uploadNotice && <NoticeBanner notice={uploadNotice} />}
         {work}
@@ -403,7 +408,7 @@ function summaryOf(detail: ThanksDetail): ThanksSummary {
 function EventList({ rows, selectedId, filter, onFilter, onSelect }: { rows: ThanksSummary[]; selectedId: string; filter: StageFilter; onFilter: (filter: StageFilter) => void; onSelect: (eventId: string) => void }) {
   // 행사 전은 단계 숫자에 세지 않고 전체에만 포함
   const count = (item: StageFilter) => item === "all" ? rows.length : rows.filter((row) => stageOf(row) === item).length;
-  const visible = filter === "all" ? rows : rows.filter((row) => stageOf(row) === filter);
+  const visible = filterRows(rows, filter);
   return <aside className="mail-card thank-you-events" aria-label="행사">
     <div className="card-heading"><div><h2>행사</h2></div></div>
     <div className="thank-you-chips" role="group" aria-label="단계별로 보기">{FILTERS.map((item) => <button key={item} type="button" className={filter === item ? "active" : ""} aria-pressed={filter === item} onClick={() => onFilter(item)}>{item === "all" ? "전체" : STAGE_LABEL[item]} <span>{count(item)}</span></button>)}</div>
