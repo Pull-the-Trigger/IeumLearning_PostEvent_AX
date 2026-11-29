@@ -114,9 +114,9 @@ def _analyze_attendance(con, ev, fname, data):
 
     columns = {col: field for col, (field, _) in steps.items()}
     mapped = {f for f in columns.values() if f and f != "(무시)"}
-    for f, label in REQUIRED_LABELS.items():
-        if f not in mapped:
-            errors.append(f"{label} 열을 찾지 못했습니다.")
+    missing_cols = [label for f, label in REQUIRED_LABELS.items() if f not in mapped]
+    for label in missing_cols:
+        errors.append(f"{label} 열을 찾지 못했습니다.")
     for e in file_errors:
         if e["row"] is None and e["column"]:
             warnings.append(f"'{e['column']}' 열은 쓰지 않습니다 ({e['reason']}).")
@@ -146,7 +146,7 @@ def _analyze_attendance(con, ev, fname, data):
         "attendedCount": sum(r["attended"] == "Y" for r in valid),
         "consentCount": sum(r["consent"] == "Y" for r in valid),
         "newPeople": sum(r["email"] not in known for r in valid),
-        "columns": columns, "errors": errors, "warnings": warnings, "canSave": not errors,
+        "columns": columns, "missingColumns": missing_cols, "errors": errors, "warnings": warnings, "canSave": not errors,
     }
     return preview, valid
 

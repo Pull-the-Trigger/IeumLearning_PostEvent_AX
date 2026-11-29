@@ -4,7 +4,7 @@
 -- - 여러 번 실행해도 됩니다 (CREATE ... IF NOT EXISTS).
 -- - 외래 키는 SQLite 연결마다 켜야 합니다:  PRAGMA foreign_keys = ON;
 -- - 데이터 넣는 순서: events → companies → customers → participation → surveys → interactions, contents → mail_drafts
--- - load.py 가 비우지 않는 표: mail_approvals, thanks_settings, event_uploads, event_mail_settings, survey_connections,
+-- - load.py 가 비우지 않는 표: mail_approvals, thanks_exclusions, thanks_settings, event_uploads, event_mail_settings, survey_connections,
 --   surveys(처음 한 번만 초기 적재), 화면에서 올린 행사의 participation(그대로 다시 넣음)
 -- - 날짜는 TEXT 'YYYY-MM-DD', Y/N 값은 TEXT 'Y' / 'N' (빈 값은 NULL)
 
@@ -132,7 +132,17 @@ CREATE TABLE IF NOT EXISTS mail_approvals (
     body_hash    TEXT,
     approved_at  TEXT,
     scheduled_at TEXT,
-    sent_at      TEXT
+    sent_at      TEXT,
+    approved_by  TEXT                                                       -- 승인한 사람 (backend/app/users.py current_user_name). 예전 기록은 NULL
+);
+
+-- 감사 메일 발송 대상 제외 (화면 [적용] 때 저장, 행사·이메일당 1행). 승인 때 이 목록을 씀
+-- 명단을 수정해도 지우지 않고 읽을 때 지금 초안에 있는 사람만 씀. 외래 키 없음, load.py 는 이 표를 절대 비우지 않음
+CREATE TABLE IF NOT EXISTS thanks_exclusions (
+    event_id   TEXT NOT NULL,
+    email      TEXT NOT NULL,
+    updated_at TEXT NOT NULL,                                               -- 'YYYY-MM-DD HH:MM:SS'
+    PRIMARY KEY (event_id, email)
 );
 
 -- 감사 메일 행사별 문안 (화면에서 고친 값, 행사당 1행, 저장할 때마다 덮어씀). 없으면 template.txt 기본값

@@ -25,6 +25,19 @@ YES_NO_LABEL = {"Y": "예", "N": "아니오"}                         # 설문 Q
 today()  # DEMO_TODAY 형식이 틀리면 서버 시작 때 바로 오류
 
 
+def _ensure_schema():
+    """기존 DB 에 새 표·칸 추가 (backend/db/event_data.py ensure_schema). DB 가 아직 없으면 건너뜀."""
+    from backend.db.event_data import ensure_schema
+    con = connect()
+    try:
+        ensure_schema(con)
+    finally:
+        con.close()
+
+
+_ensure_schema()
+
+
 def cors_origins():
     value = read_env("CORS_ORIGINS")
     origins = [o.strip() for o in value.split(",") if o.strip()] if value else []
@@ -32,7 +45,7 @@ def cors_origins():
 
 
 app = FastAPI(title="이음러닝 데이터 관리 API", description="데이터 관리 화면용 API (조회 GET, 감사 메일 승인 POST · 인증 없음 · 로컬 개발·시연용)")
-app.add_middleware(CORSMiddleware, allow_origins=cors_origins(), allow_methods=["GET", "POST"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=cors_origins(), allow_methods=["GET", "POST", "PUT"], allow_headers=["*"])
 app.include_router(personal_mail_router)  # 개인 맞춤 메일 화면 (backend/app/personal_mail.py)
 app.include_router(personal_content_router)  # 개인 맞춤 콘텐츠 화면 (backend/app/personal_content.py)
 app.include_router(thanks_router)  # 감사 메일 승인 (backend/app/thanks.py)

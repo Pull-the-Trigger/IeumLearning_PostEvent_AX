@@ -11,7 +11,7 @@ CSV 로 비우고 다시 넣는 표: events, companies, customers, participation
   그 사람들의 customers·companies, 그 행사의 신청·참석 인원을 명단 기준으로 다시 계산합니다 (backend/db/event_data.py).
 surveys(설문 응답)는 비우지 않습니다. 처음 한 번(event_uploads 에 survey initial_load 기록이 없을 때)만
   CSV 중 응답일 <= config.json initial_uploads.survey_until 인 응답을 넣고, 그 뒤로는 화면의 가져오기·파일 업로드로만 늘어납니다.
-비우지 않는 표: mail_approvals, thanks_settings, event_mail_settings, event_uploads, survey_connections
+비우지 않는 표: mail_approvals, thanks_exclusions, thanks_settings, event_mail_settings, event_uploads, survey_connections
 처음 한 번만 넣는 값 (이미 있으면 그대로 둠):
   event_uploads      config.json initial_uploads.attendance 행사의 참석 명단 기록 (source='initial_load')
   event_mail_settings 행이 없는 행사에 config.json links 로 (자료 공유 'Y'; thanks_settings 에 링크가 있으면 그 값)
@@ -36,7 +36,7 @@ SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
 # schema.sql 주석의 넣는 순서 (외래 키 때문에 참조되는 표가 먼저). surveys 는 비우지 않으므로 따로 처리
 TABLES = ["events", "companies", "customers", "participation", "interactions", "contents"]
 SURVEY_FILE = "02_만족도설문_문항과응답.xlsx"   # 초기 적재 기록에 남길 원본 파일 이름
-# mail_approvals, thanks_settings, event_uploads, event_mail_settings, survey_connections, surveys 는
+# mail_approvals, thanks_exclusions, thanks_settings, event_uploads, event_mail_settings, survey_connections, surveys 는
 # 이 파일 어디에서도 통째로 비우거나 DROP 하지 않음 (surveys 는 처음 한 번만 비우고 초기 적재).
 
 
@@ -219,6 +219,7 @@ def main():
     path = db_path()
     con = connect(path)
     con.isolation_level = None  # 트랜잭션을 직접 관리
+    event_data.ensure_schema(con)  # 기존 DB 에 새 표·칸 (mail_approvals.approved_by, thanks_exclusions)
     try:
         seeded = load(con, data)
     except Exception as e:

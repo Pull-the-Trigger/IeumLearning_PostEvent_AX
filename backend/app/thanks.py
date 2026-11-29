@@ -13,12 +13,14 @@
 실제 메일은 보내지 않고 승인 상태만 기록합니다.
 
 문안 수정 (/thanks/{event_id}/template): 제목·본문·설문 요청 문단 → thanks_settings
+발송 대상 제외 (PUT /thanks/{event_id}/exclusions): [적용] 때 thanks_exclusions 에 저장, 승인 때 이 목록을 씀.
+  명단을 수정해도 지우지 않고, 읽을 때 지금 초안에 있는 사람만 씀. 발송 예정·완료 행사는 고칠 수 없음(409).
+승인자: mail_approvals.approved_by = backend/app/users.py current_user_name() (원본 기록 발송은 없음).
 자료·설문 설정 (/thanks/{event_id}/settings): 설문 링크·발표 자료 링크·공유 여부·미공유 사유 → event_mail_settings
 저장하면 그 행사 초안 전체를 backend/thanks_mail/build_thanks.py 의 render_with_settings 로 다시 만듭니다.
 제목·본문이 바뀐 사람만 body_hash 가 달라져 승인이 무효가 됩니다. 발송 완료 행사(원본 기록 포함)는 고칠 수 없습니다(409).
 """
 import json
-import re
 import sqlite3
 from datetime import date, timedelta
 from typing import Literal, Optional
@@ -27,6 +29,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from backend.app import mail_approvals as ma
+from backend.app.users import current_user_name
 from backend.db.conn import body_hash, today
 from backend.thanks_mail import build_thanks as bt
 
@@ -39,7 +42,11 @@ PERSONAL_MAIL_DAYS = 7   # 맞춤 메일 기한 = 행사일 + 7일 (홈 /dashboa
 class ApproveBody(BaseModel):
     mode: Literal["now", "scheduled"]
     scheduledAt: Optional[str] = None   # 'YYYY-MM-DD HH:MM' (mode='scheduled' 일 때 필수)
-    excludedEmails: list[str] = []
+    # 제외 목록은 받지 않음: PUT /thanks/{id}/exclusions 로 저장한 목록을 씀
+
+
+class ExclusionsBody(BaseModel):
+    excludedEmails: list[str]
 
 
 class TemplateBody(BaseModel):
@@ -109,6 +116,7 @@ def event_status(ev, rows, upload, t, now):
         s["sentSource"] = "approval"
     elif ev["thanks_mail_sent"] == "Y" and record_day and record_day <= t:
         s.pop("scheduledAt", None)
+        s.pop("approvedBy", None)
         s.update({"status": "sent", "sentSource": "record", "sentAt": ev["thanks_mail_date"]})
     return s
 
@@ -157,7 +165,7 @@ def _summary(event, s, upload, shared, now):
         "draftCount": s["draftCount"], "excludedCount": s["excludedCount"], "status": s["status"],
         "sendBy": send_by,
         "sendByPassed": (now[:16] > send_by) if send_by else None,
-        "scheduledAt": s.get("scheduledAt"), "sentAt": s.get("sentAt"),
+        "scheduledAt": s.get("scheduledAt"), "sentAt": s.get("sentAt"), "approvedBy": s.get("approvedBy"),
         "phase": s["phase"], "sentSource": s.get("sentSource"),
         "attendance": _attendance(upload), "slidesShared": shared,
         "personalMailDeadline": (pm_day + timedelta(days=PERSONAL_MAIL_DAYS)).isoformat() if pm_day else None,
@@ -183,7 +191,20 @@ def _detail(con, event_id, now):
         item["surveyIncluded"] = extra.get("survey_included") == "Y"
         recipients.append(item)
     out["recipients"] = recipients
+    if s["status"] in ("scheduled", "sent"):   # 실제 승인 기록 기준
+        out["exclusions"] = [p["email"] for p in recipients if p["approvalStatus"] == "excluded"]
+    else:
+        current = {p["email"] for p in recipients}
+        out["exclusions"] = sorted(load_exclusions(con, event_id) & current)
     return out
+
+
+def load_exclusions(con, event_id):
+    """저장된 제외 이메일 (명단 수정으로 빠진 사람 포함, 부르는 쪽이 지금 초안과 겹치는 사람만 씀)."""
+    try:
+        return {r[0] for r in con.execute("SELECT email FROM thanks_exclusions WHERE event_id = ?", [event_id])}
+    except sqlite3.OperationalError:
+        return set()
 
 
 @router.get("/thanks")
@@ -226,12 +247,52 @@ def thanks_approve(event_id: str, body: ApproveBody):
     try:
         ev = _event(con, event_id)
         now = ma.now_str()
-        _guard_approvable(_status_of(con, ev, now))
-        warnings = ma.approve(con, MAIL_TYPE, event_id, body.mode, body.scheduledAt, body.excludedEmails, now)
+        s = _status_of(con, ev, now)
+        _guard_approvable(s)
+        excluded = load_exclusions(con, event_id) & {r["email"] for r in s["rows"]}
+        warnings = ma.approve(con, MAIL_TYPE, event_id, body.mode, body.scheduledAt, excluded, now,
+                              approved_by=current_user_name())
         out = _detail(con, event_id, now)
         out.pop("recipients")
         out["warnings"] = warnings
         return out
+    finally:
+        con.close()
+
+
+@router.put("/thanks/{event_id}/exclusions")
+def thanks_exclusions_save(event_id: str, body: ExclusionsBody):
+    """발송 대상 제외 저장 (그 행사 목록을 통째로 바꿈). 검토 대기일 때만."""
+    con = ma.open_db()
+    try:
+        ev = _event(con, event_id)
+        now = ma.now_str()
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            s = _status_of(con, ev, now)
+            if s["status"] in ("scheduled", "sent"):
+                raise HTTPException(409, "발송 예정·발송 완료 행사는 발송 대상을 고칠 수 없습니다. 예약이면 승인을 먼저 취소해 주세요.")
+            if not s["attendanceUploaded"] or not s["rows"]:
+                raise HTTPException(409, "참석 명단이 아직 올라오지 않아 발송 대상이 없습니다.")
+            emails = {ma.norm_email(e) for e in body.excludedEmails}
+            current = {r["email"] for r in s["rows"]}
+            unknown = sorted(emails - current)
+            if unknown:
+                raise HTTPException(400, f"이 행사 초안에 없는 이메일입니다: {', '.join(unknown)}")
+            if emails and emails == current:
+                raise HTTPException(400, "모든 받는 사람을 제외하면 보낼 메일이 없습니다.")
+            con.execute("DELETE FROM thanks_exclusions WHERE event_id = ?", [event_id])
+            con.executemany("INSERT INTO thanks_exclusions (event_id, email, updated_at) VALUES (?, ?, ?)",
+                            [[event_id, e, now] for e in sorted(emails)])
+            con.execute("COMMIT")
+        except BaseException:
+            con.execute("ROLLBACK")
+            raise
+        out = _detail(con, event_id, now)
+        out.pop("recipients")
+        return out
+    except sqlite3.OperationalError as e:
+        raise HTTPException(503, f"제외 표를 쓰지 못했습니다 ({e}). API 서버를 다시 시작해 주세요.")
     finally:
         con.close()
 
@@ -273,8 +334,8 @@ def _settings_out(con, event_id):
 
 
 def approver_name():
-    """승인자 표시 이름: config.json sender 에서 '<이메일>' 을 뺀 값 (예: '이음러닝 마케팅본부장 한서윤')."""
-    return re.sub(r"\s*<[^>]*>\s*$", "", (bt.read_config().get("sender") or "").strip())
+    """승인자 표시 이름 = 현재 사용자 (backend/app/users.py)."""
+    return current_user_name()
 
 
 def _template_out(con, event_id):

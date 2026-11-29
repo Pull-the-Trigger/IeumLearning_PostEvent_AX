@@ -5,6 +5,7 @@
 - refresh_survey_matched       surveys.matched (이메일이 참가자 명단에 있는지) 다시 계산
 - insert_new_surveys           아직 없는 설문 응답만 추가 (중복 판정 = survey_key)
 - sync_thanks_drafts           그 행사 감사 메일 초안을 DB 기준으로 다시 맞춤 (바뀐 사람만 승인 무효)
+- ensure_schema                기존 DB 에 새 표·칸 추가 (서버 시작·load.py 때)
 
 정제·정규화는 backend/data/build_profile.py 함수를 그대로 씁니다. 트랜잭션은 부르는 쪽이 관리합니다.
 """
@@ -180,3 +181,26 @@ def sync_thanks_drafts(con, event_id, t, now):
         if old.get("a_status") and old["a_body_hash"] == old["body_hash"] and d["body_hash"] != old["body_hash"]:
             out["invalidated"] += 1
     return out
+
+
+# ---- 기존 DB 호환 ----
+
+def ensure_schema(con):
+    """기존 DB(ieum_demo_base.db 복사본 포함)에 없는 표·칸을 추가. 여러 번 불러도 됨.
+    thanks_exclusions 를 이번에 처음 만들면 기존 승인 기록의 excluded 로 채움."""
+    tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    if "mail_approvals" in tables:
+        cols = {r[1] for r in con.execute("PRAGMA table_info(mail_approvals)")}
+        if "approved_by" not in cols:
+            con.execute("ALTER TABLE mail_approvals ADD COLUMN approved_by TEXT")
+    if "thanks_exclusions" not in tables:
+        con.execute("CREATE TABLE IF NOT EXISTS thanks_exclusions (event_id TEXT NOT NULL, email TEXT NOT NULL,"
+                    " updated_at TEXT NOT NULL, PRIMARY KEY (event_id, email))")
+        if "mail_approvals" in tables:
+            for (draft_id, at) in con.execute(
+                    "SELECT draft_id, approved_at FROM mail_approvals WHERE status = 'excluded'"
+                    " AND draft_id LIKE 'thanks:%'").fetchall():
+                _, eid, email = draft_id.split(":", 2)
+                con.execute("INSERT OR IGNORE INTO thanks_exclusions (event_id, email, updated_at) VALUES (?, ?, ?)",
+                            [eid, email, at or ""])
+    con.commit()
