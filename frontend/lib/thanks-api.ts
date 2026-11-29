@@ -1,5 +1,5 @@
 /** 감사 메일 승인 API (/thanks) 호출 함수와 타입. 응답 형식은 backend/app/thanks.py 기준. */
-import { apiGet, apiPost, apiPostForm } from "@/lib/api";
+import { apiGet, apiPost, apiPostForm, apiPut } from "@/lib/api";
 
 export type ThanksStatus = "draft" | "review" | "scheduled" | "sent";
 export type ThanksApprovalStatus = "none" | "scheduled" | "sent" | "excluded";
@@ -26,6 +26,8 @@ export type ThanksSummary = {
   attendance: ThanksAttendance;
   slidesShared: boolean;
   personalMailDeadline?: string;
+  /** 이 시스템에서 승인한 사람 (원본 기록 발송·예전 승인이면 없음) */
+  approvedBy?: string;
 };
 
 export type ThanksRecipient = {
@@ -42,9 +44,11 @@ export type ThanksRecipient = {
   approvalInvalid: boolean;
 };
 
-export type ThanksDetail = ThanksSummary & { recipients: ThanksRecipient[] };
+/** exclusions: 제외할 이메일 (검토 대기는 저장된 목록, 발송 예정·완료는 실제 승인 기록) */
+export type ThanksDetail = ThanksSummary & { recipients: ThanksRecipient[]; exclusions: string[] };
 
-export type ThanksApproveBody = { mode: "now" | "scheduled"; scheduledAt?: string; excludedEmails: string[] };
+/** 제외 대상은 보내지 않음: PUT /thanks/{id}/exclusions 로 저장한 목록을 서버가 씀 */
+export type ThanksApproveBody = { mode: "now" | "scheduled"; scheduledAt?: string };
 export type ThanksApproveResult = ThanksSummary & { warnings: string[] };
 
 export type HealthInfo = { status: string; db: string; today: string; demo: boolean };
@@ -78,6 +82,8 @@ export type ThanksDraftChange = { created: number; updated: number; removed: num
 export type AttendancePreview = {
   eventId: string; fileName: string; fileEventId: string | null; rowCount: number; validRows: number;
   attendedCount: number; consentCount: number; newPeople: number; columns: Record<string, string | null>;
+  /** 찾지 못한 필수 열 이름 (이메일·이름·출석) */
+  missingColumns: string[];
   errors: string[]; warnings: string[]; canSave: boolean;
 };
 export type AttendanceSaveResult = AttendancePreview & { uploadId: number; uploadedAt: string; drafts: ThanksDraftChange; status: ThanksStatus; draftCount: number; phase: ThanksPhase };
@@ -108,6 +114,7 @@ const fileForm = (file: File) => { const form = new FormData(); form.append("fil
 export function getThanksList() { return apiGet<ThanksSummary[]>("/thanks"); }
 export function getThanksDetail(eventId: string) { return apiGet<ThanksDetail>(eventPath(eventId)); }
 export function approveThanks(eventId: string, body: ThanksApproveBody) { return apiPost<ThanksApproveResult>(`${eventPath(eventId)}/approve`, body); }
+export function saveThanksExclusions(eventId: string, excludedEmails: string[]) { return apiPut<ThanksSummary & { exclusions: string[] }>(`${eventPath(eventId)}/exclusions`, { excludedEmails }); }
 export function cancelThanks(eventId: string) { return apiPost<ThanksSummary>(`${eventPath(eventId)}/cancel`); }
 export function getHealth() { return apiGet<HealthInfo>("/health"); }
 export function getThanksTemplate(eventId: string) { return apiGet<ThanksTemplate>(`${eventPath(eventId)}/template`); }

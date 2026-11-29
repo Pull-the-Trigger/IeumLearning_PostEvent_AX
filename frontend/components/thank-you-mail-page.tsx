@@ -4,13 +4,13 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, CalendarCheck, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, History, Lock, RotateCcw, Save, Search, Send, Settings2, Upload, UserPlus, Users, X } from "lucide-react";
+import { AlertTriangle, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, History, Lock, RotateCcw, Save, Search, Send, Settings2, Upload, UserPlus, Users, X } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { StatusText } from "@/components/status-text";
 import { PageHeader } from "@/components/page-header";
 import type { StatusTone } from "@/lib/dashboard-data";
 import type { RecipientFilter } from "@/lib/thank-you-mail-data";
-import { approveThanks, cancelThanks, getHealth, getSurveySync, getThanksDetail, getThanksList, getThanksSettings, getThanksTemplate, nextDay, previewAttendance, previewSurveyFile, pullSurveySync, resetThanksTemplate, saveAttendance, saveSurveyFile, saveSurveySync, saveThanksSettings, saveThanksTemplate, templateInput, type SurveyPullResult, type ThanksMailSettings, type AttendancePreview, type AttendanceSaveResult, type SurveyFilePreview, type SurveyFileSaveResult, type SurveySync, type ThanksApprovalStatus, type ThanksDetail, type ThanksRecipient, type ThanksStatus, type ThanksSummary, type ThanksTemplate, type ThanksTemplateField, type ThanksTemplateInput, type ThanksTemplateSaveResult } from "@/lib/thanks-api";
+import { approveThanks, cancelThanks, getHealth, getSurveySync, getThanksDetail, getThanksList, getThanksSettings, getThanksTemplate, nextDay, previewAttendance, saveThanksExclusions, previewSurveyFile, pullSurveySync, resetThanksTemplate, saveAttendance, saveSurveyFile, saveSurveySync, saveThanksSettings, saveThanksTemplate, templateInput, type SurveyPullResult, type ThanksMailSettings, type AttendancePreview, type AttendanceSaveResult, type SurveyFilePreview, type SurveyFileSaveResult, type SurveySync, type ThanksApprovalStatus, type ThanksDetail, type ThanksRecipient, type ThanksStatus, type ThanksSummary, type ThanksTemplate, type ThanksTemplateField, type ThanksTemplateInput, type ThanksTemplateSaveResult } from "@/lib/thanks-api";
 import { SurveyManagementModal } from "@/components/survey-management-modal";
 import { MailContentPreview } from "@/components/thank-you-mail-preview";
 import { SurveySyncBox, type SyncNotice } from "@/components/survey-sync-box";
@@ -24,14 +24,15 @@ type Notice = { eventId: string; area: "approval" | "template" | "upload" | "set
 /** 화면 단계: 행사 전(phase before)은 API 상태와 따로 표시 */
 type Stage = "before" | ThanksStatus;
 type StageFilter = "all" | ThanksStatus;
+/** 업로드 창: all = 참석 명단(+현장 설문), survey = 설문 응답 파일만, replace = 대상 편집의 [명단 수정] */
+type UploadMode = "all" | "survey" | "replace";
+const STEPS = ["행사 진행", "명단 올리기", "검토", "발송"];
 
 const STAGE_LABEL: Record<Stage, string> = { before: "행사 전", draft: "작성 대기", review: "검토 대기", scheduled: "발송 예정", sent: "발송 완료" };
 const STAGE_TONE: Record<Stage, StatusTone> = { before: "muted", draft: "warning", review: "pending", scheduled: "pending", sent: "complete" };
 const FILTERS: StageFilter[] = ["all", "draft", "review", "scheduled", "sent"];
 
 function errorMessage(error: unknown) { return error instanceof Error ? error.message : String(error); }
-function serverExcluded(detail: ThanksDetail) { return new Set(detail.recipients.filter((person) => person.approvalStatus === "excluded").map((person) => person.email)); }
-function sameSet(a: Set<string>, b: Set<string>) { return a.size === b.size && [...a].every((value) => b.has(value)); }
 function shortTime(value?: string) { return value ? value.slice(0, 16) : ""; }
 const TEXT_FIELDS = ["subjectTemplate", "bodyTemplate", "surveyAskBlock"] as const;
 function settingsDraftOf(settings: ThanksMailSettings): SettingsDraft { return { surveyUrl: settings.surveyUrl, slidesUrl: settings.slidesUrl, slidesShared: settings.slidesShared, unsharedReason: settings.unsharedReason }; }
@@ -56,12 +57,6 @@ function mdTime(value?: string) { if (!value) return "—"; const time = value.s
 function koDate(value: string) { const [, month, day] = value.slice(0, 10).split("-").map(Number); return `${month}월 ${day}일`; }
 function koDateTime(value: string) { const time = value.slice(11, 16); return time ? `${koDate(value)} ${time}` : koDate(value); }
 function daysBetween(from: string, to: string) { const utc = (v: string) => { const [y, m, d] = v.slice(0, 10).split("-").map(Number); return Date.UTC(y, m - 1, d); }; return Math.round((utc(to) - utc(from)) / 86400000); }
-/** 행사명 뒤 조사 이/가 (마지막 한글 글자 받침 기준, 한글이 아니면 '이(가)') */
-function subjectParticle(name: string) {
-  const last = [...name.replace(/[^가-힣A-Za-z0-9]+$/u, "")].pop() ?? "";
-  if (!/[가-힣]/u.test(last)) return "이(가)";
-  return (last.charCodeAt(0) - 0xac00) % 28 ? "이" : "가";
-}
 function rowMeta(row: ThanksSummary) {
   if (row.phase === "before") return `${md(row.eventDate)} 개최 예정`;
   if (!row.attendance.uploaded) return `${md(row.eventDate)} · 참석 명단 없음`;
@@ -87,11 +82,10 @@ export function ThankYouMailPage() {
   const [syncs, setSyncs] = useState<Record<string, Load<SurveySync>>>({});
   const [today, setToday] = useState<string | null>(null);
   const [filter, setFilter] = useState<StageFilter>("all");
-  const [excludedByEvent, setExcludedByEvent] = useState<Record<string, Set<string>>>({});
   const [scheduleByEvent, setScheduleByEvent] = useState<Record<string, Schedule>>({});
   const [editorOpen, setEditorOpen] = useState(false);
   const [surveyManagementOpen, setSurveyManagementOpen] = useState(false);
-  const [uploadMode, setUploadMode] = useState<"all" | "survey" | null>(null);
+  const [uploadMode, setUploadMode] = useState<UploadMode | null>(null);
   const [settings, setSettings] = useState<Record<string, Load<ThanksMailSettings>>>({});
   const [settingsDrafts, setSettingsDrafts] = useState<Record<string, SettingsDraft>>({});
   const [syncNotices, setSyncNotices] = useState<Record<string, SyncNotice>>({});
@@ -122,10 +116,10 @@ export function ThankYouMailPage() {
   // 주소에 ?event= 가 있으면 그 행사, 없으면 defaultEvent
   const eventId = (sorted.find((row) => row.eventId === requestedEventId) ?? defaultEvent(sorted))?.eventId ?? "";
 
-  function loadDetail(id: string, syncExcluded: boolean) {
+  /** 상세(받는 사람·저장된 제외 목록)를 다시 읽음. 제외 목록은 서버(thanks_exclusions)가 기준 */
+  function loadDetail(id: string) {
     return getThanksDetail(id).then((detail) => {
       setDetails((current) => ({ ...current, [id]: { status: "ready", data: detail } }));
-      setExcludedByEvent((current) => (syncExcluded || !current[id] ? { ...current, [id]: serverExcluded(detail) } : current));
       setList((current) => current.status === "ready" ? { status: "ready", data: current.data.map((row) => row.eventId === id ? summaryOf(detail) : row) } : current);
     }).catch(() => {
       requested.current.delete(id);
@@ -165,7 +159,7 @@ export function ThankYouMailPage() {
     return pullSurveySync(id).then((result) => {
       if (!auto || result.newResponses > 0) setSyncNotices((current) => ({ ...current, [id]: pullNotice(result, auto) }));
       if (auto && result.newResponses > 0) setNotice({ eventId: id, area: "sync", ...pullNotice(result, true) });
-      if (result.newResponses > 0) { setSurveyRefresh((n) => n + 1); void loadDetail(id, false); void fetchList(); }
+      if (result.newResponses > 0) { setSurveyRefresh((n) => n + 1); void loadDetail(id); void fetchList(); }
       return loadSync(id);
     }).catch((error) => {
       if (!auto) setSyncNotices((current) => ({ ...current, [id]: { tone: "danger", lines: [errorMessage(error)] } }));
@@ -181,7 +175,7 @@ export function ThankYouMailPage() {
     if (!eventId) return;
     if (!requested.current.has(eventId)) {
       requested.current.add(eventId);
-      void loadDetail(eventId, false);
+      void loadDetail(eventId);
     }
     if (!requestedTemplates.current.has(eventId)) void loadTemplate(eventId);
     if (!requestedSyncs.current.has(eventId)) void loadSync(eventId);
@@ -220,11 +214,10 @@ export function ThankYouMailPage() {
   const detailLoad = details[event.eventId] ?? { status: "loading" as const };
   const detail = detailLoad.status === "ready" ? detailLoad.data : null;
   const recipients = detail?.recipients ?? [];
-  const excluded = excludedByEvent[event.eventId] ?? new Set<string>();
+  const excluded = new Set(detail?.exclusions ?? []);
   const included = recipients.filter((person) => !excluded.has(person.email));
   const finalCount = included.length;
   const serverFinalCount = event.draftCount - event.excludedCount;
-  const exclusionsDirty = detail ? !sameSet(excluded, serverExcluded(detail)) : false;
   const approvalInvalid = recipients.some((person) => person.approvalInvalid);
   const isSent = event.status === "sent";
   const isScheduled = event.status === "scheduled";
@@ -274,7 +267,7 @@ export function ThankYouMailPage() {
     const id = event.eventId;
     setDetails((current) => ({ ...current, [id]: { status: "loading" } }));
     requested.current.add(id);
-    void loadDetail(id, false);
+    void loadDetail(id);
   }
   function retryTemplate() { setTemplates((current) => ({ ...current, [event.eventId]: { status: "loading" } })); void loadTemplate(event.eventId); }
   function retrySync() { setSyncs((current) => ({ ...current, [event.eventId]: { status: "loading" } })); void loadSync(event.eventId); }
@@ -296,7 +289,7 @@ export function ThankYouMailPage() {
       setSettingsDrafts((current) => ({ ...current, [id]: settingsDraftOf(result) }));
       const lines = [`설정을 저장했어요 · 초안 ${event.draftCount}통을 다시 만들었어요${result.invalidatedCount ? ` · 승인 무효 ${result.invalidatedCount}명` : ""}.`, ...result.warnings.map((warning) => `글쓰기 기준: ${warning}`)];
       setNotice({ eventId: id, area: "settings", tone: result.invalidatedCount || result.warnings.length ? "warning" : "complete", lines });
-      await Promise.all([loadTemplate(id), loadDetail(id, false), fetchList()]);
+      await Promise.all([loadTemplate(id), loadDetail(id), fetchList()]);
     } catch (error) {
       setNotice({ eventId: id, area: "settings", tone: "danger", lines: [errorMessage(error)] });
     } finally {
@@ -356,9 +349,17 @@ export function ThankYouMailPage() {
     } catch (error) {
       setNotice({ eventId: id, area: "template", tone: "danger", lines: [errorMessage(error).replaceAll("자리 표시", "자동 입력 항목")] });
     } finally {
-      await loadDetail(id, false);
+      await loadDetail(id);
       setBusy(false);
     }
+  }
+
+  /** 발송 대상 편집 [적용]: 제외 목록을 바로 저장 (PUT /thanks/{id}/exclusions). 실패하면 창에 오류를 보여 주도록 던짐 */
+  async function applyExclusions(next: Set<string>) {
+    const id = event.eventId;
+    await saveThanksExclusions(id, [...next]);
+    await Promise.all([loadDetail(id), fetchList()]);
+    setEditorOpen(false);
   }
 
   function setSchedule(patch: Partial<Schedule>) { setScheduleByEvent((current) => ({ ...current, [event.eventId]: { ...schedule, ...patch } })); }
@@ -373,13 +374,13 @@ export function ThankYouMailPage() {
     const id = event.eventId;
     setBusy(true);
     try {
-      const result = await approveThanks(id, { mode, scheduledAt: mode === "scheduled" ? `${schedule.date} ${schedule.time}` : undefined, excludedEmails: [...excluded] });
+      const result = await approveThanks(id, { mode, scheduledAt: mode === "scheduled" ? `${schedule.date} ${schedule.time}` : undefined });
       const done = mode === "now" ? `발송 처리했어요 · ${shortTime(result.sentAt)} · ${result.draftCount - result.excludedCount}명 (실제 메일은 보내지 않고 상태만 기록)` : `예약 발송을 걸었어요 · ${shortTime(result.scheduledAt)} · ${result.draftCount - result.excludedCount}명`;
       setNotice({ eventId: id, area: "approval", tone: result.warnings.length ? "warning" : "complete", lines: [done, ...result.warnings] });
-      await loadDetail(id, true);
+      await loadDetail(id);
     } catch (error) {
       setNotice({ eventId: id, area: "approval", tone: "danger", lines: [errorMessage(error)] });
-      await loadDetail(id, false);
+      await loadDetail(id);
     } finally {
       setBusy(false);
       setConfirmation(null);
@@ -396,7 +397,7 @@ export function ThankYouMailPage() {
     } catch (error) {
       setNotice({ eventId: id, area: "approval", tone: "danger", lines: [errorMessage(error)] });
     } finally {
-      await loadDetail(id, false);
+      await loadDetail(id);
       setBusy(false);
     }
   }
@@ -406,7 +407,7 @@ export function ThankYouMailPage() {
     setSurveyRefresh((n) => n + 1);
     if (!attendance) {
       if (survey) setSyncNotices((current) => ({ ...current, [id]: { tone: survey.invalidatedCount ? "warning" : "complete", lines: [`응답 파일을 올렸어요 · 새 응답 ${survey.newResponses}건 · 설문 요청이 빠진 사람 ${survey.surveyAskRemoved}명 · 승인 무효 ${survey.invalidatedCount}명`, ...survey.warnings] } }));
-      await Promise.all([fetchList(), loadDetail(id, false), loadSync(id)]);
+      await Promise.all([fetchList(), loadDetail(id), loadSync(id)]);
       return;
     }
     const d = attendance.drafts;
@@ -417,7 +418,7 @@ export function ThankYouMailPage() {
     if (surveyError) lines.push(`만족도 설문 응답은 저장하지 못했어요: ${surveyError}`);
     lines.push(...attendance.warnings);
     setNotice({ eventId: id, area: "upload", tone: surveyError ? "warning" : "complete", lines });
-    await Promise.all([fetchList(), loadDetail(id, true), loadSync(id)]);
+    await Promise.all([fetchList(), loadDetail(id), loadSync(id)]);
   }
 
   const surveyLine = syncLoad.status === "ready"
@@ -425,31 +426,40 @@ export function ThankYouMailPage() {
     : syncLoad.status === "loading" ? "만족도 설문 응답 수를 불러오는 중…" : null;
   const syncSummary = <div className="thank-you-sync-summary">
     {syncLoad.status === "ready" ? (syncLoad.data.connected
-      ? <span>응답 <strong>{syncLoad.data.responseCount}</strong>건 · {syncLoad.data.lastSyncedAt ? `${mdTime(syncLoad.data.lastSyncedAt)} 동기화됨` : "아직 동기화 안 함"}</span>
+      ? <span>응답 {syncLoad.data.responseCount}건 · {syncLoad.data.lastSyncedAt ? `${mdTime(syncLoad.data.lastSyncedAt)} 동기화됨` : "아직 동기화 안 함"}</span>
       : <span>응답 시트 연결 안 됨</span>) : syncLoad.status === "loading" ? <span>응답 시트 상태를 불러오는 중…</span> : <span>응답 시트 상태를 불러오지 못했어요</span>}
-    <button className="text-button" type="button" onClick={() => setSurveyManagementOpen(true)}>만족도 설문 관리 ›</button>
+    <button className="secondary-button" type="button" onClick={() => setSurveyManagementOpen(true)}>응답 보기</button>
   </div>;
   const lockBand = isScheduled && event.scheduledAt
     ? `${koDateTime(event.scheduledAt)}에 ${serverFinalCount}명에게 발송돼요. 문안이나 대상을 고치려면 승인을 취소하세요.`
     : isSent ? "발송된 메일은 고칠 수 없어요." : null;
   const personalMailDays = event.personalMailDeadline ? daysBetween(event.eventDate, event.personalMailDeadline) : null;
 
-  const syncBox = <SurveySyncBox sync={syncLoad} status={event.status} busy={syncBusy} notice={syncNotices[event.eventId] ?? null} onConnect={connectSync} onDisconnect={disconnectSync} onPull={pullNow} onRetry={retrySync} onUploadFile={() => setUploadMode("survey")} />;
+  const syncBox = <SurveySyncBox compact sync={syncLoad} status={event.status} busy={syncBusy} notice={syncNotices[event.eventId] ?? null} onConnect={connectSync} onDisconnect={disconnectSync} onPull={pullNow} onRetry={retrySync} onUploadFile={() => setUploadMode("survey")} />;
 
   let work: React.ReactNode;
   if (stage === "before") {
     work = <section className="mail-card thank-you-stage-card">
       <div className="thank-you-summary-head"><h2>{event.eventName}</h2>{stageBadges}</div>
-      <p>{koDate(event.eventDate)} 개최 예정이에요. 행사가 끝나면 참석 명단과 현장 설문 응답을 올려 주세요.</p>
+      <div className="thank-you-stage-box">
+        <span className="thank-you-stage-icon is-muted" aria-hidden="true"><CalendarDays size={22} /></span>
+        <strong>{md(event.eventDate)} 개최 예정</strong>
+        <p>행사가 끝나면<br />참석 명단과 현장 설문 응답을 올려 주세요.</p>
+        <StageSteps current={0} />
+      </div>
     </section>;
   } else if (stage === "draft") {
-    work = <section className="mail-card thank-you-stage-card thank-you-stage-center">
-      <div className="thank-you-stage-badges">{stageBadges}</div>
-      <h2>{event.attendance.uploaded ? "참석으로 표시된 참가자가 없어요" : "참석 명단이 아직 없어요"}</h2>
-      <p>{event.attendance.uploaded ? "올린 명단에서 출석한 사람을 찾지 못했어요. 명단을 확인해 다시 올려 주세요." : `${koDate(event.eventDate)} ${event.eventName}${subjectParticle(event.eventName)} 끝났어요. 참석 명단을 올리면 감사 메일 초안이 자동으로 만들어져요.`}</p>
-      {overdue && event.sendBy && <p className="thank-you-danger-text">발송 기한({mdTime(event.sendBy)})이 지났어요.</p>}
-      <button className="primary-button" type="button" onClick={() => setUploadMode("all")}><Upload size={15} /> 참석 명단 올리기</button>
-      <Link className="text-button" href="/data/people">여러 행사를 한꺼번에 올리려면 데이터 관리 › 참가자</Link>
+    work = <section className="mail-card thank-you-stage-card">
+      <div className="thank-you-summary-head"><h2>{event.eventName}</h2>{stageBadges}</div>
+      <div className="thank-you-stage-box">
+        <span className="thank-you-stage-icon is-accent" aria-hidden="true"><Upload size={22} /></span>
+        <strong>{event.attendance.uploaded ? "참석으로 표시된 참가자가 없어요" : "참석 명단을 올려 주세요"}</strong>
+        <p>{event.attendance.uploaded ? <>올린 명단에서 출석한 사람을 찾지 못했어요.<br />명단을 확인해 다시 올려 주세요.</> : <>명단을 올리면 받는 사람과<br />메일 초안이 자동으로 만들어져요.</>}</p>
+        {overdue && event.sendBy && <p className="thank-you-danger-text">발송 기한({mdTime(event.sendBy)})이 지났어요.</p>}
+        <button className="primary-button" type="button" onClick={() => setUploadMode("all")}><Upload size={15} /> 참석 명단 올리기</button>
+        <Link className="text-button" href="/data/people">여러 행사를 한꺼번에 올리려면 데이터 관리 › 참가자</Link>
+        <StageSteps current={1} />
+      </div>
     </section>;
   } else if (detailLoad.status !== "ready") {
     work = <section className="mail-card">{detailLoad.status === "loading" ? <><span className="skeleton skeleton-title" /><span className="skeleton skeleton-line" /><span className="skeleton skeleton-line" /></> : <LoadError onRetry={retryDetail} />}</section>;
@@ -458,7 +468,6 @@ export function ThankYouMailPage() {
       <section className="mail-card thank-you-summary">
         {summaryNotice && <NoticeBanner notice={summaryNotice} />}
         {approvalInvalid && <div className="info-banner"><AlertTriangle size={16} /><span>내용이 바뀌어 다시 승인이 필요해요. (승인 후 제목·본문이 바뀐 받는 사람 {recipients.filter((person) => person.approvalInvalid).length}명)</span></div>}
-        {exclusionsDirty && event.status === "review" && <div className="info-banner"><Users size={16} /><span>발송 대상 변경은 [예약 발송]·[지금 발송]을 누를 때 반영돼요.</span></div>}
         <div className="thank-you-summary-head"><h2>{event.eventName}</h2>{stageBadges}</div>
         <dl className="thank-you-facts"><div><dt>개최</dt><dd>{md(event.eventDate)}</dd></div><div><dt>참석</dt><dd>{event.draftCount}명</dd></div><div><dt>발송 기한</dt><dd>{mdTime(event.sendBy)}</dd></div></dl>
         <div className="recipient-summary-grid"><Metric label="기본 대상" value={`${recipients.length}명`} /><Metric label="제외" value={`${excluded.size}명`} /><Metric label="설문 요청" value={`${surveyIncludedCount}명`} /><Metric label="최종 발송" value={`${finalCount}명`} accent /></div>
@@ -479,7 +488,7 @@ export function ThankYouMailPage() {
         {lockBand && <div className="info-banner muted-banner thank-you-lock-band"><Lock size={15} /><span>{lockBand}</span></div>}
         <div className="mail-tabs" role="tablist"><button className={mailTab === "content" ? "active" : ""} role="tab" aria-selected={mailTab === "content"} onClick={() => setMailTab("content")} type="button">메일 내용{textDirty ? " •" : ""}</button><button className={mailTab === "links" ? "active" : ""} role="tab" aria-selected={mailTab === "links"} onClick={() => setMailTab("links")} type="button">자료·설문 링크{linksDirty ? " •" : ""}</button></div>
         {!template || !templateDraft ? (templateLoad.status === "error" ? <LoadError onRetry={retryTemplate} /> : <span className="skeleton skeleton-line" />) : mailTab === "content" ? <>
-          <p className="template-help thank-you-content-help">{templateLocked ? "잠긴 상태라 미리보기만 볼 수 있어요." : "테두리가 생기는 부분을 누르면 그 자리에서 고칠 수 있어요. 흐린 글씨는 고정 문단이에요."}</p>
+          {!templateLocked && <p className="template-help thank-you-content-help">진한 글씨 문단을 누르면 그 자리에서 고칠 수 있어요. 흐린 글씨는 고정 문단이에요.</p>}
           <MailContentPreview key={event.eventId} template={template} draft={templateDraft} recipients={recipients} excluded={excluded} event={event} locked={templateLocked} textDirty={textDirty} onChange={editTemplate} />
           <div className="thank-you-card-actions">{template.customized && <button className="text-button" type="button" onClick={() => changeTemplate("reset")} disabled={templateLocked}><RotateCcw size={14} /> 기본 문안 복원</button>}<span className="thank-you-actions-spacer" />{textDirty && <button className="secondary-button" type="button" onClick={discardText} disabled={busy}>취소</button>}<button className="primary-button" type="button" onClick={() => changeTemplate("save")} disabled={templateLocked || !textDirty}><Save size={15} /> 저장</button></div>
         </> : <>
@@ -491,17 +500,17 @@ export function ThankYouMailPage() {
         {approvalNotice && <NoticeBanner notice={approvalNotice} />}
         {event.status === "review" ? <>
           <div className="thank-you-bar-row">
-            <div className="thank-you-bar-count"><strong>최종 발송 {finalCount}명</strong>{overdue && <span className="thank-you-danger-text">발송 기한({md(event.sendBy)})이 지났어요. 확인 후 바로 보내 주세요.</span>}</div>
+            <div className="thank-you-bar-count"><strong>최종 발송 {finalCount}명</strong>{overdue && <span className="thank-you-danger-text">발송 기한({md(event.sendBy)})이 지났어요.<br />확인 후 바로 보내 주세요.</span>}</div>
             <div className="thank-you-bar-schedule"><span className="thank-you-bar-label" id="send-at-label">발송 일시</span><div className="thank-you-bar-inputs" role="group" aria-labelledby="send-at-label"><DatePicker value={schedule.date} onChange={(date) => setSchedule({ date })} clearable={false} calendarIcon ariaLabel="발송 날짜" /><TimeSelect value={schedule.time} onChange={(time) => setSchedule({ time })} /></div></div>
             <div className="thank-you-bar-actions"><button className="secondary-button" type="button" onClick={() => requestConfirmation("immediate")} disabled={!canApprove}><Send size={15} /> 지금 발송</button><button className="primary-button" type="button" onClick={() => requestConfirmation("scheduled")} disabled={!canApprove}><CalendarCheck size={15} /> 예약 발송</button></div>
           </div>
-          {(template?.approver || today === "") && <p className="thank-you-bar-note">{template?.approver ? `승인: ${template.approver}` : ""}{today === "" ? `${template?.approver ? " · " : ""}기준일을 불러오지 못해 발송 날짜를 직접 골라 주세요.` : ""}</p>}
+          {today === "" && <p className="thank-you-bar-note">기준일을 불러오지 못해 발송 날짜를 직접 골라 주세요.</p>}
         </> : isScheduled ? <div className="thank-you-bar-row">
           <div className="thank-you-bar-count"><strong>{mdTime(event.scheduledAt)} 발송 예정 · {serverFinalCount}명</strong></div>
           <div className="thank-you-bar-actions"><button className="secondary-button" type="button" onClick={cancel} disabled={busy}>승인 취소</button></div>
         </div> : <>
           <div className="thank-you-bar-row">
-            <div className="thank-you-bar-count"><strong>{mdTime(event.sentAt)} 발송 완료 · {serverFinalCount}명{event.sentSource === "record" ? " · 원본 기록" : ""}</strong></div>
+            <dl className="thank-you-bar-facts"><div><dt>발송 일시</dt><dd>{mdTime(event.sentAt)}</dd></div><div><dt>받는 사람</dt><dd>{serverFinalCount}명</dd></div></dl>
             <div className="thank-you-bar-actions"><button className="secondary-button" type="button" disabled><Send size={15} /> 지금 발송</button><button className="primary-button" type="button" disabled><CalendarCheck size={15} /> 예약 발송</button></div>
           </div>
           {event.personalMailDeadline && <p className="thank-you-bar-next"><span>다음 할 일: 행사 후 {personalMailDays}일 안에 맞춤 메일 (기한 {md(event.personalMailDeadline)})</span><Link className="text-button" href="/follow-up/personal-mail">맞춤 메일로 이어가기 ›</Link></p>}
@@ -510,7 +519,7 @@ export function ThankYouMailPage() {
 
       <details className="mail-card thank-you-history" key={`history-${event.eventId}-${event.status}`} open={isSent}>
         <summary><History size={15} /> 발송 이력 <span>{isSent ? `1건 · ${mdTime(event.sentAt)}` : "없음"}</span></summary>
-        <div className="history-list">{isSent ? <div className="history-row"><span className="history-icon"><History size={16} /></span><div><strong>{event.sentSource === "record" ? event.sentAt : shortTime(event.sentAt)}</strong><span>{serverFinalCount}명 · 제외 {event.excludedCount}명</span></div><StatusText tone="complete">{event.sentSource === "record" ? "원본 기록" : "상태 기록"}</StatusText></div> : <EmptyState message="아직 발송된 감사 메일이 없습니다." />}</div>
+        <div className="history-list">{isSent ? <div className="history-row"><span className="history-icon"><History size={16} /></span><span className="history-line">{mdTime(event.sentAt)} · {serverFinalCount}명 발송 · 제외 {event.excludedCount}명{event.approvedBy ? ` · 승인 ${event.approvedBy}` : ""}</span></div> : <EmptyState message="아직 발송된 감사 메일이 없습니다." />}</div>
       </details>
     </>;
   }
@@ -524,8 +533,8 @@ export function ThankYouMailPage() {
       </div>
     </div>
 
-    {editorOpen && detail && <RecipientEditorDialog eventName={event.eventName} recipients={recipients} initialExcluded={excluded} readOnly={editLocked} readOnlyReason={isSent ? "발송 완료(보기 전용)" : "발송 예정(보기 전용 · 고치려면 승인 취소)"} onClose={() => setEditorOpen(false)} onApply={(next) => { setExcludedByEvent((current) => ({ ...current, [event.eventId]: next })); setEditorOpen(false); }} onReupload={editLocked ? undefined : () => { setEditorOpen(false); setUploadMode("all"); }} />}
-    {surveyManagementOpen && <SurveyManagementModal eventId={event.eventId} eventName={event.eventName} syncSlot={syncBox} refreshKey={surveyRefresh} onClose={() => setSurveyManagementOpen(false)} />}
+    {editorOpen && detail && <RecipientEditorDialog eventName={event.eventName} recipients={recipients} initialExcluded={excluded} readOnly={editLocked} readOnlyReason={isSent ? "발송 완료(보기 전용)" : "발송 예정(보기 전용 · 고치려면 승인 취소)"} onClose={() => setEditorOpen(false)} onApply={applyExclusions} onReupload={editLocked ? undefined : () => { setEditorOpen(false); setUploadMode("replace"); }} />}
+    {surveyManagementOpen && <SurveyManagementModal eventId={event.eventId} eventName={event.eventName} eventDate={event.eventDate} syncSlot={syncBox} refreshKey={surveyRefresh} onClose={() => setSurveyManagementOpen(false)} />}
     {uploadMode && <UploadDialog event={event} mode={uploadMode} onClose={() => setUploadMode(null)} onSaved={(result) => afterUpload(event.eventId, result)} />}
     {confirmation && <SendConfirmationDialog type={confirmation} status={event.status} count={finalCount} schedule={schedule} busy={busy} onClose={() => setConfirmation(null)} onConfirm={() => approve(confirmation === "immediate" ? "now" : "scheduled")} />}
   </div>;
@@ -571,6 +580,14 @@ function ThankYouHeader() {
 function Metric({ label, value, accent }: { label: string; value: string; accent?: boolean }) { return <div className={`metric ${accent ? "metric-accent" : ""}`}><span>{label}</span><strong>{value}</strong></div>; }
 function Fact({ label, value }: { label: string; value: string }) { return <div className="fact"><span>{label}</span><strong>{value}</strong></div>; }
 
+/** 단계 칩: 지난 단계 초록 ✓, 지금 단계 파랑, 나머지 회색 */
+function StageSteps({ current }: { current: number }) {
+  return <ol className="thank-you-steps" aria-label="진행 단계">{STEPS.map((step, index) => <li key={step} className={index < current ? "done" : index === current ? "current" : ""} aria-current={index === current ? "step" : undefined}>
+    {index > 0 && <ChevronRight size={14} aria-hidden="true" className="thank-you-step-sep" />}
+    <span>{index < current && <Check size={13} aria-hidden="true" />}{step}</span>
+  </li>)}</ol>;
+}
+
 // ---- 행사 자료 올리기 (참석 명단 필수 · 현장 설문 응답 선택) ----
 
 type FilePick<P> = { file: File; status: "loading" } | { file: File; status: "ready"; preview: P } | { file: File; status: "error"; message: string };
@@ -599,8 +616,33 @@ function AttendanceResult({ preview }: { preview: AttendancePreview }) {
   return <>
     <div className="upload-facts"><Fact label="행 수" value={`${preview.rowCount}행`} /><Fact label="저장할 행" value={`${preview.validRows}행`} /><Fact label="출석" value={`${preview.attendedCount}명`} /><Fact label="수신 동의" value={`${preview.consentCount}명`} /><Fact label="처음 보는 참가자" value={`${preview.newPeople}명`} /></div>
     <UploadMessages errors={preview.errors} warnings={preview.warnings} />
-    <details className="upload-columns"><summary>열 변환 결과 ({Object.keys(preview.columns).length}개 열)</summary><dl>{Object.entries(preview.columns).map(([column, field]) => <div key={column}><dt>{column}</dt><dd>{field === "(무시)" ? "쓰지 않음" : field ? COLUMN_LABEL[field] ?? field : "변환 못 함"}</dd></div>)}</dl></details>
+    <ColumnTable preview={preview} />
   </>;
+}
+
+/** 열 변환 결과 표: 원래 열 → 바뀐 이름 · ✓. 변환 못 한 열만 빨간 줄, 쓰지 않는 열은 회색 */
+function ColumnTable({ preview, open }: { preview: AttendancePreview; open?: boolean }) {
+  const entries = Object.entries(preview.columns);
+  const failed = entries.filter(([, field]) => !field).length;
+  return <details className="upload-columns" open={open}>
+    <summary>열 변환 결과 ({entries.length}개 열{failed ? ` · 변환 못 함 ${failed}개` : ""})</summary>
+    <table className="upload-column-table"><thead><tr><th>원래 열</th><th aria-label="바뀜" /><th>바뀐 이름</th><th aria-label="결과" /></tr></thead><tbody>
+      {entries.map(([column, field]) => <tr key={column} className={!field ? "is-failed" : field === "(무시)" ? "is-ignored" : ""}>
+        <td>{column}</td><td aria-hidden="true">→</td>
+        <td>{field === "(무시)" ? "쓰지 않음" : field ? COLUMN_LABEL[field] ?? field : "변환 못 함"}</td>
+        <td>{field && field !== "(무시)" ? <Check size={14} aria-label="변환됨" /> : !field ? <X size={14} aria-label="변환 못 함" /> : null}</td>
+      </tr>)}
+    </tbody></table>
+  </details>;
+}
+
+/** 잘못된 파일 상자 (빨간 상자 하나): 제목 + 이유 + [다른 파일 선택] + 파일명 */
+function InvalidFileBox({ title, fileName, onClear, disabled, children }: { title: string; fileName: string; onClear: () => void; disabled: boolean; children: React.ReactNode }) {
+  return <div className="upload-invalid" role="alert">
+    <strong className="upload-invalid-title"><AlertTriangle size={16} aria-hidden="true" /> {title}</strong>
+    <div className="upload-invalid-reason">{children}</div>
+    <div className="upload-invalid-actions"><button className="secondary-button" type="button" onClick={onClear} disabled={disabled}><Upload size={15} /> 다른 파일 선택</button><span>{fileName}</span></div>
+  </div>;
 }
 
 const COLUMN_LABEL: Record<string, string> = { name: "이름", company: "회사", title: "직함", email: "이메일", pre_question: "사전 질문", attended: "출석", consent: "수신 동의", note: "비고" };
@@ -612,7 +654,18 @@ function SurveyResult({ preview }: { preview: SurveyFilePreview }) {
   </>;
 }
 
-function UploadSection<P>({ title, required, hint, pick, disabled, onFile, onClear, render }: { title: string; required: boolean; hint: string; pick: FilePick<P> | null; disabled: boolean; onFile: (file: File) => void; onClear: () => void; render: (preview: P) => React.ReactNode }) {
+/** invalid: 이 파일이 아예 맞지 않는 종류일 때 빨간 상자로 보여 줌 (title + 이유·덧붙일 내용을 돌려주는 함수) */
+type InvalidSpec<P> = { title: string; reasonOf: (preview: P) => React.ReactNode | null; extra?: (preview: P) => React.ReactNode };
+
+function UploadSection<P>({ title, required, hint, pick, disabled, onFile, onClear, render, invalid }: { title: string; required: boolean; hint: string; pick: FilePick<P> | null; disabled: boolean; onFile: (file: File) => void; onClear: () => void; render: (preview: P) => React.ReactNode; invalid?: InvalidSpec<P> }) {
+  const reason = !invalid || !pick ? null : pick.status === "error" ? pick.message : pick.status === "ready" ? invalid.reasonOf(pick.preview) : null;
+  if (invalid && pick && reason) {
+    return <section className="upload-section">
+      <div className="upload-section-head"><strong>{title}</strong><StatusText tone={required ? "warning" : "muted"}>{required ? "필수" : "선택"}</StatusText></div>
+      <InvalidFileBox title={invalid.title} fileName={pick.file.name} onClear={onClear} disabled={disabled}>{reason}</InvalidFileBox>
+      {pick.status === "ready" && invalid.extra?.(pick.preview)}
+    </section>;
+  }
   return <section className="upload-section">
     <div className="upload-section-head"><strong>{title}</strong><StatusText tone={required ? "warning" : "muted"}>{required ? "필수" : "선택"}</StatusText></div>
     <p className="form-help">{hint}</p>
@@ -625,8 +678,9 @@ function UploadSection<P>({ title, required, hint, pick, disabled, onFile, onCle
 
 type UploadResult = { attendance?: AttendanceSaveResult; survey?: SurveyFileSaveResult; surveyError?: string };
 
-/** mode="all": 참석 명단(필수) + 현장 설문 응답(선택), mode="survey": 설문 응답 파일만 (응답 시트 박스의 "응답 파일 직접 올리기") */
-function UploadDialog({ event, mode, onClose, onSaved }: { event: ThanksSummary; mode: "all" | "survey"; onClose: () => void; onSaved: (result: UploadResult) => void }) {
+/** mode="all": 참석 명단(필수) + 현장 설문 응답(선택), mode="replace": 같은 구성이지만 대상 편집의 [명단 수정]으로 연 창,
+ *  mode="survey": 설문 응답 파일만 (응답 시트 줄의 "파일로 올리기") */
+function UploadDialog({ event, mode, onClose, onSaved }: { event: ThanksSummary; mode: UploadMode; onClose: () => void; onSaved: (result: UploadResult) => void }) {
   const [attendance, setAttendance] = useState<FilePick<AttendancePreview> | null>(null);
   const [survey, setSurvey] = useState<FilePick<SurveyFilePreview> | null>(null);
   const [saving, setSaving] = useState(false);
@@ -690,9 +744,10 @@ function UploadDialog({ event, mode, onClose, onSaved }: { event: ThanksSummary;
 
   if (typeof document === "undefined") return null;
   return createPortal(<div className="modal-backdrop upload-backdrop" role="presentation"><div className="upload-modal" role="dialog" aria-modal="true" aria-labelledby="upload-title">
-    <div className="modal-header"><div><h2 id="upload-title">{surveyOnly ? "만족도 설문 응답 올리기" : "행사 자료 올리기"} · {event.eventName}</h2><p>{koDate(event.eventDate)} 행사 · 파일을 고르면 저장하기 전에 내용을 먼저 확인해요.</p></div><button className="icon-button" onClick={onClose} type="button" aria-label="닫기" disabled={saving}><X size={20} /></button></div>
+    <div className="modal-header"><div><h2 id="upload-title">{surveyOnly ? "만족도 설문 응답 올리기" : mode === "replace" ? "명단 수정" : "행사 자료 올리기"} · {event.eventName}</h2><p>{mode === "replace" ? "새 명단 파일로 바꿔요. 이 행사의 참석 기록과 메일 초안이 새 파일 기준으로 바뀝니다." : `${koDate(event.eventDate)} 행사 · 파일을 고르면 저장하기 전에 내용을 먼저 확인해요.`}</p></div><button className="icon-button" onClick={onClose} type="button" aria-label="닫기" disabled={saving}><X size={20} /></button></div>
     <div className="upload-modal-body">
-      {!surveyOnly && <UploadSection title="참석 명단" required hint="원본 참가자 명단 엑셀(01_참가자명단 형식). 행사마다 열 이름이 달라도 읽어요." pick={attendance} disabled={saving} onFile={pickAttendance} onClear={() => setAttendance(null)} render={(preview) => <AttendanceResult preview={preview} />} />}
+      {!surveyOnly && <UploadSection title="참석 명단" required hint="원본 참가자 명단 엑셀(01_참가자명단 형식). 행사마다 열 이름이 달라도 읽어요." pick={attendance} disabled={saving} onFile={pickAttendance} onClear={() => setAttendance(null)} render={(preview) => <AttendanceResult preview={preview} />}
+        invalid={{ title: "이 파일은 참석 명단이 아니에요", reasonOf: (preview) => preview.missingColumns?.length ? <>참석 명단에 꼭 있어야 하는 열을 찾지 못했어요: {preview.missingColumns.map((name, index) => <span key={name}>{index > 0 && ", "}<strong>{name}</strong></span>)}</> : null, extra: (preview) => <ColumnTable preview={preview} open /> }} />}
       <UploadSection title={surveyOnly ? "설문 응답 파일" : "현장 설문 응답"} required={surveyOnly} hint={surveyOnly ? "구글 연결이 안 될 때 응답 시트를 엑셀('응답' 시트)로 내려받아 올려요. 다른 행사 응답과 이미 들어온 응답은 넣지 않아요." : "만족도 설문 응답 엑셀('응답' 시트). 다른 행사 응답과 이미 들어온 응답은 넣지 않아요."} pick={survey} disabled={saving} onFile={pickSurvey} onClear={() => setSurvey(null)} render={(preview) => <SurveyResult preview={preview} />} />
     </div>
     <div className="modal-footer"><span className={saveError ? "thank-you-danger-text" : "form-help"}>{saveError || blocker}</span><div><button className="secondary-button" type="button" onClick={onClose} disabled={saving}>취소</button><button className="primary-button" type="button" onClick={save} disabled={!canSave}>{saving ? "저장하는 중…" : <><Save size={15} /> 저장</>}</button></div></div>
@@ -749,9 +804,16 @@ function SendConfirmationDialog({ type, status, count, schedule, busy, onClose, 
 
 const APPROVAL_LABEL: Record<ThanksApprovalStatus, string> = { none: "미승인", scheduled: "예약", sent: "발송", excluded: "제외" };
 
-/** 발송 대상 편집 창. onReupload 가 있으면(검토 대기) [명단 다시 올리기] 로 업로드 창을 염 */
-function RecipientEditorDialog({ eventName, recipients, initialExcluded, readOnly, readOnlyReason, onClose, onApply, onReupload }: { eventName: string; recipients: ThanksRecipient[]; initialExcluded: Set<string>; readOnly: boolean; readOnlyReason: string; onClose: () => void; onApply: (excluded: Set<string>) => void; onReupload?: () => void }) {
+/** 발송 대상 편집 창. [적용]하면 제외 목록을 바로 저장(onApply, 실패하면 창에 오류). onReupload 가 있으면(검토 대기) [명단 수정] 으로 업로드 창을 염 */
+function RecipientEditorDialog({ eventName, recipients, initialExcluded, readOnly, readOnlyReason, onClose, onApply, onReupload }: { eventName: string; recipients: ThanksRecipient[]; initialExcluded: Set<string>; readOnly: boolean; readOnlyReason: string; onClose: () => void; onApply: (excluded: Set<string>) => Promise<void>; onReupload?: () => void }) {
   const [excluded, setExcluded] = useState(() => new Set(initialExcluded));
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  async function apply() {
+    setSaving(true);
+    setSaveError("");
+    try { await onApply(excluded); } catch (error) { setSaveError(errorMessage(error)); setSaving(false); }
+  }
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<RecipientFilter>("all");
   const [pageSize, setPageSize] = useState(20);
@@ -775,5 +837,5 @@ function RecipientEditorDialog({ eventName, recipients, initialExcluded, readOnl
 
   if (typeof document === "undefined") return null;
 
-  return createPortal(<div className="modal-backdrop" role="presentation"><div className="recipient-modal thanks-dialog" role="dialog" aria-modal="true" aria-label={readOnly ? "발송 대상 보기" : "발송 대상 편집"}><div className="modal-header"><div><h2>{readOnly ? "발송 대상 보기" : "발송 대상 편집"}</h2><p>{eventName} · 메일 초안 {recipients.length}명{readOnly ? ` · ${readOnlyReason}` : ""}</p></div><button className="icon-button" onClick={onClose} type="button" aria-label="닫기"><X size={20} /></button></div><div className="modal-summary"><Metric label="기본 대상" value={`${recipients.length}명`} /><Metric label="제외 대상" value={`${excluded.size}명`} /><Metric label="설문 요청 포함" value={`${recipients.filter((person) => person.surveyIncluded && !excluded.has(person.email)).length}명`} /><Metric label="최종 발송" value={`${finalCount}명`} accent /></div><div className="modal-toolbar"><div className="search-input"><Search size={16} /><input value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} placeholder="이름, 회사, 직함, 이메일 검색" aria-label="받는 사람 검색" /></div><div className="dialog-chips" role="group" aria-label="대상 보기">{(["all", "included", "excluded"] as RecipientFilter[]).map((item) => <button className={filter === item ? "active" : ""} aria-pressed={filter === item} key={item} onClick={() => { setFilter(item); setPage(1); }} type="button">{{ all: "전체", included: "발송 대상", excluded: "제외" }[item]} <span>{({ all: recipients.length, included: finalCount, excluded: recipients.length - finalCount })[item]}</span></button>)}</div>{onReupload && <button className="secondary-button dialog-toolbar-end" type="button" onClick={onReupload}><UserPlus size={15} /> 명단 다시 올리기</button>}</div><div className="recipient-table-wrap"><table className="recipient-table"><thead><tr><th><input type="checkbox" checked={allFilteredIncluded} onChange={toggleFiltered} disabled={readOnly} aria-label="현재 결과 전체 선택" /></th><th>이름</th><th>회사</th><th>직함</th><th>이메일</th><th>설문 요청</th><th>승인 상태</th></tr></thead><tbody>{visible.map((person) => { const included = !excluded.has(person.email); return <tr key={person.draftId} className={!included ? "excluded-row" : ""}><td><input type="checkbox" checked={included} onChange={() => toggle(person.email)} disabled={readOnly} aria-label={`${person.name} 발송 대상`} /></td><td>{person.name}</td><td>{person.company || "미등록"}</td><td>{person.title || "미등록"}</td><td className="email-cell">{person.email}</td><td><span className={`survey-dot ${person.surveyIncluded ? "unanswered" : "answered"}`}>{person.surveyIncluded ? "포함" : "미포함"}</span></td><td>{APPROVAL_LABEL[person.approvalStatus]}{person.approvalInvalid ? " · 다시 승인 필요" : ""}</td></tr>; })}</tbody></table>{visible.length === 0 && <EmptyState message="조건에 맞는 대상이 없습니다." />}</div><div className="pagination"><span>전체 {filtered.length}명 중 {filtered.length ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, filtered.length)}` : "0"}명</span><div><select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} aria-label="페이지당 표시 수"><option value="10">10명</option><option value="20">20명</option><option value="50">50명</option></select><button className="page-button" disabled={page <= 1} onClick={() => setPage(page - 1)} type="button"><ChevronLeft size={15} /></button><span>{page} / {pageCount}</span><button className="page-button" disabled={page >= pageCount} onClick={() => setPage(page + 1)} type="button"><ChevronRight size={15} /></button></div></div><div className="modal-footer"><strong>최종 발송 대상 {finalCount}명</strong><div><button className="text-button" type="button" onClick={() => setExcluded(new Set())} disabled={readOnly}>전체 복원</button><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" onClick={() => onApply(excluded)} disabled={readOnly}>적용</button></div></div></div></div>, document.body);
+  return createPortal(<div className="modal-backdrop" role="presentation"><div className="recipient-modal thanks-dialog" role="dialog" aria-modal="true" aria-label={readOnly ? "발송 대상 보기" : "발송 대상 편집"}><div className="modal-header"><div><h2>{readOnly ? "발송 대상 보기" : "발송 대상 편집"}</h2><p>{eventName} · 메일 초안 {recipients.length}명{readOnly ? ` · ${readOnlyReason}` : ""}</p></div><button className="icon-button" onClick={onClose} type="button" aria-label="닫기"><X size={20} /></button></div><div className="modal-summary"><Metric label="기본 대상" value={`${recipients.length}명`} /><Metric label="제외 대상" value={`${excluded.size}명`} /><Metric label="설문 요청 포함" value={`${recipients.filter((person) => person.surveyIncluded && !excluded.has(person.email)).length}명`} /><Metric label="최종 발송" value={`${finalCount}명`} accent /></div><div className="modal-toolbar"><div className="search-input"><Search size={16} /><input value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} placeholder="이름, 회사, 직함, 이메일 검색" aria-label="받는 사람 검색" /></div><div className="dialog-chips" role="group" aria-label="대상 보기">{(["all", "included", "excluded"] as RecipientFilter[]).map((item) => <button className={filter === item ? "active" : ""} aria-pressed={filter === item} key={item} onClick={() => { setFilter(item); setPage(1); }} type="button">{{ all: "전체", included: "발송 대상", excluded: "제외" }[item]} <span>{({ all: recipients.length, included: finalCount, excluded: recipients.length - finalCount })[item]}</span></button>)}</div>{onReupload && <button className="secondary-button dialog-toolbar-end" type="button" onClick={onReupload}><UserPlus size={15} /> 명단 수정</button>}</div><div className="recipient-table-wrap"><table className="recipient-table"><thead><tr><th><input type="checkbox" checked={allFilteredIncluded} onChange={toggleFiltered} disabled={readOnly} aria-label="현재 결과 전체 선택" /></th><th>이름</th><th>회사</th><th>직함</th><th>이메일</th><th>설문 요청</th><th>승인 상태</th></tr></thead><tbody>{visible.map((person) => { const included = !excluded.has(person.email); return <tr key={person.draftId} className={!included ? "excluded-row" : ""}><td><input type="checkbox" checked={included} onChange={() => toggle(person.email)} disabled={readOnly} aria-label={`${person.name} 발송 대상`} /></td><td>{person.name}</td><td>{person.company || "미등록"}</td><td>{person.title || "미등록"}</td><td className="email-cell">{person.email}</td><td><span className={`survey-dot ${person.surveyIncluded ? "unanswered" : "answered"}`}>{person.surveyIncluded ? "포함" : "미포함"}</span></td><td>{APPROVAL_LABEL[person.approvalStatus]}{person.approvalInvalid ? " · 다시 승인 필요" : ""}</td></tr>; })}</tbody></table>{visible.length === 0 && <EmptyState message="조건에 맞는 대상이 없습니다." />}</div><div className="pagination"><span>전체 {filtered.length}명 중 {filtered.length ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, filtered.length)}` : "0"}명</span><div><select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} aria-label="페이지당 표시 수"><option value="10">10명</option><option value="20">20명</option><option value="50">50명</option></select><button className="page-button" disabled={page <= 1} onClick={() => setPage(page - 1)} type="button"><ChevronLeft size={15} /></button><span>{page} / {pageCount}</span><button className="page-button" disabled={page >= pageCount} onClick={() => setPage(page + 1)} type="button"><ChevronRight size={15} /></button></div></div><div className="modal-footer">{saveError ? <span className="thank-you-danger-text" role="alert">{saveError}</span> : <strong>최종 발송 대상 {finalCount}명</strong>}<div><button className="text-button" type="button" onClick={() => setExcluded(new Set())} disabled={readOnly || saving}>전체 복원</button><button className="secondary-button" type="button" onClick={onClose} disabled={saving}>취소</button><button className="primary-button" type="button" onClick={apply} disabled={readOnly || saving}>{saving ? "저장하는 중…" : "적용"}</button></div></div></div></div>, document.body);
 }

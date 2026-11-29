@@ -137,7 +137,7 @@ export function MailContentPreview({ template, draft, recipients, excluded, even
     return <div className={`mail-block mail-block-editable ${editable ? "" : "is-locked"} ${options.className ?? ""}`} role={editable ? "button" : undefined} tabIndex={editable ? 0 : undefined} aria-label={editable ? `${label} 고치기` : undefined}
       onClick={() => startEdit(key)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); startEdit(key); } }}>
       <TemplateText text={text} values={values} hasTitle={hasTitle} />
-      {editable && <span className="mail-block-hint" aria-hidden="true"><Pencil size={12} /> 고치기</span>}
+      {editable && <span className="mail-block-hint" aria-hidden="true"><Pencil size={14} /></span>}
     </div>;
   }
 

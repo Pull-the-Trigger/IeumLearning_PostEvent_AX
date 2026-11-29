@@ -1239,3 +1239,110 @@ section { margin-bottom: 34px; }
 .dialog-chips button.active span { color: var(--accent); }
 .page-badge-simulation { display: inline-flex; cursor: help; }
 .page-badge-simulation .status-text { display: inline-flex; align-items: center; gap: 4px; }
+
+/* 감사 메일 다듬기 (6-4c) */
+/* [메일 내용]: 고칠 수 있는 문단은 진하게, hover 에 연한 파란 배경 + 연필. 고정 문단은 --muted. 잠긴 상태는 hover 없음 */
+.thank-you-page .mail-block-editable { color: var(--text); }
+.thank-you-page .mail-block-editable:not(.is-locked) { padding-right: 32px; }
+.thank-you-page .mail-block-editable:not(.is-locked):hover, .thank-you-page .mail-block-editable:not(.is-locked):focus-visible { border-color: transparent; background: var(--pending-bg); }
+.thank-you-page .mail-block-hint { top: 6px; right: 8px; padding: 0; color: var(--accent); background: transparent; border: 0; }
+.thank-you-page .mail-block-fixed, .thank-you-page .mail-block-fixed .mail-token { color: var(--muted); }
+
+/* 발송 완료 요약 (라벨 + 값) · 발송 이력 한 줄 */
+.thank-you-page .thank-you-bar-facts { display: flex; min-width: 0; flex: 1 1 220px; flex-wrap: wrap; gap: 8px 24px; margin: 0; align-self: center; }
+.thank-you-page .thank-you-bar-facts div { display: flex; align-items: baseline; gap: 8px; }
+.thank-you-page .thank-you-bar-facts dt { color: var(--muted); font-size: 13px; }
+.thank-you-page .thank-you-bar-facts dd { margin: 0; color: var(--heading); font-size: 15px; font-weight: 700; }
+.thank-you-page .history-row .history-line { min-width: 0; flex: 1; color: var(--text); font-size: 14px; }
+
+/* 행사 전 / 작성 대기 안내 상자 + 단계 칩 */
+.thank-you-page .thank-you-stage-box { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 16px; padding: 32px 24px; text-align: center; background: var(--bg-subtle); border: 1px solid var(--border-subtle); border-radius: 12px; }
+.thank-you-page .thank-you-stage-box > strong { color: var(--heading); font-size: 17px; font-weight: 700; }
+.thank-you-page .thank-you-stage-box > p { max-width: 520px; margin: 0 0 8px; }
+.thank-you-page .thank-you-stage-box .thank-you-danger-text { margin: 0; }
+.thank-you-page .thank-you-stage-icon { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 4px; border-radius: 999px; }
+.thank-you-page .thank-you-stage-icon.is-muted { color: var(--status-muted); background: var(--status-muted-bg); }
+.thank-you-page .thank-you-stage-icon.is-accent { color: var(--accent); background: var(--pending-bg); }
+.thank-you-page .thank-you-steps { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; margin: 16px 0 0; padding: 0; list-style: none; }
+.thank-you-page .thank-you-steps li { display: flex; align-items: center; gap: 4px; }
+.thank-you-page .thank-you-steps li > span { display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; color: var(--status-muted); background: var(--status-muted-bg); border-radius: 999px; font-size: 12px; font-weight: 500; }
+.thank-you-page .thank-you-steps li.done > span { color: var(--complete); background: var(--complete-bg); }
+.thank-you-page .thank-you-steps li.current > span { color: var(--pending); background: var(--pending-bg); font-weight: 700; }
+.thank-you-page .thank-you-step-sep { color: var(--icon-muted); }
+
+/* [자료·설문 링크]: 제목 + 토글 한 줄, 입력칸·버튼 40px 한 줄, 묶음 사이 24px, 구분선 없음 */
+.thank-you-page .settings-form { gap: 24px; }
+.thank-you-page .settings-group { gap: 8px; }
+.thank-you-page .settings-group > h3, .thank-you-page .settings-group-head h3 { margin: 0; padding: 0; border: 0; color: var(--heading); font-size: 15px; }
+.thank-you-page .settings-group-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.thank-you-page .settings-group-head .segmented { align-self: auto; }
+.thank-you-page .settings-url-row { display: flex; min-width: 0; align-items: center; gap: 8px; }
+.thank-you-page .settings-url-row input { min-width: 0; flex: 1; height: 40px; padding: 0 12px; color: var(--text); background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; font: inherit; font-size: 14px; }
+.thank-you-page .settings-url-row input:focus { border-color: var(--accent); outline: none; }
+.thank-you-page .settings-url-row input:disabled { color: var(--icon-muted); background: var(--bg-subtle); }
+.thank-you-page .settings-url-row .secondary-button { height: 40px; min-height: 40px; flex: 0 0 auto; }
+.thank-you-page .settings-note { color: var(--muted); font-size: 13px; }
+.thank-you-page .settings-error { color: var(--danger); font-size: 13px; }
+.thank-you-page .settings-reason { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; color: var(--text-secondary); font-size: 13px; font-weight: 600; }
+.thank-you-page .settings-group .thank-you-sync-summary { margin-top: 8px; }
+.thank-you-page .thank-you-sync-summary .secondary-button { height: 32px; min-height: 32px; }
+
+/* [만족도 설문 관리] 창: 섹션 간격 16px, 구분선 없음, 응답 시트 한 줄, 카드 2개, 응답 목록 머리 한 줄 */
+.survey-admin-compact .survey-management-body { display: flex; flex-direction: column; gap: 16px; padding: 0 24px 16px; }
+.survey-admin-compact .modal-header p:last-child { color: var(--text-secondary); font-size: 13px; }
+.survey-sync-line-wrap { display: flex; flex-direction: column; gap: 8px; }
+.survey-sync-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
+.survey-sync-line input { min-width: 0; flex: 1 1 280px; height: 36px; padding: 0 12px; color: var(--text); background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; font: inherit; font-size: 13px; }
+.survey-sync-line input:focus { border-color: var(--accent); outline: none; }
+.survey-sync-line .secondary-button { height: 36px; min-height: 36px; }
+.survey-sync-state { color: var(--text); font-weight: 600; }
+.survey-sync-dot { color: var(--complete); }
+.survey-sync-spacer { flex: 1; }
+.survey-sync-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; color: var(--muted); font-size: 13px; }
+.survey-sync-sub a { min-width: 0; color: var(--accent); overflow-wrap: anywhere; }
+.survey-sync-sub .text-button { padding: 0; font-size: 13px; }
+.survey-admin-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.survey-admin-card { display: flex; min-width: 0; flex-direction: column; gap: 8px; padding: 16px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; }
+.survey-admin-card h3 { margin: 0; color: var(--heading); font-size: 15px; }
+.survey-admin-card small { color: var(--muted); font-size: 13px; }
+.survey-admin-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.survey-admin-card-head .text-button { padding: 0; font-size: 13px; }
+.survey-admin-big { margin: 0; color: var(--text-secondary); font-size: 14px; }
+.survey-admin-big strong { color: var(--heading); font-size: 22px; }
+.survey-score-rows { display: flex; flex-direction: column; gap: 8px; }
+.survey-score-row { display: grid; grid-template-columns: 88px minmax(0, 1fr) 64px; align-items: center; gap: 12px; font-size: 13px; }
+.survey-score-row > span { color: var(--text-secondary); }
+.survey-score-row strong { color: var(--heading); text-align: right; }
+.survey-admin-card .score-bar { background: var(--border-subtle); }
+.survey-admin-compact .survey-response-section { min-height: 0; padding: 0; }
+.survey-admin-compact .survey-response-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
+.survey-admin-compact .survey-response-toolbar h3 { margin: 0; color: var(--heading); font-size: 15px; }
+.survey-admin-compact .survey-response-toolbar .search-input { flex: 1 1 220px; margin-left: auto; }
+.survey-admin-compact .survey-response-table { min-width: 640px; }
+.survey-admin-compact .survey-response-table-wrap { max-height: none; }
+.survey-response-row { cursor: pointer; }
+.survey-response-row:hover td, .survey-response-row:focus-visible td { background: var(--bg-subtle); outline: none; }
+.survey-respondent { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.survey-respondent strong { color: var(--heading); font-size: 14px; font-weight: 600; }
+.survey-respondent small, .survey-anonymous { color: var(--muted); font-size: 13px; }
+.survey-row-chevron { width: 32px; color: var(--icon-muted); text-align: right; }
+.survey-admin-compact .survey-response-pagination { margin: 8px 0 0; padding: 0; }
+.survey-admin-footer { justify-content: flex-end; }
+@media (max-width: 760px) { .survey-admin-cards { grid-template-columns: 1fr; } }
+
+/* 명단 업로드 창: 잘못된 파일 상자, 열 변환 결과 표 */
+.upload-modal .thank-you-danger-text, .thanks-dialog .thank-you-danger-text { color: var(--danger); font-size: 13px; }
+.upload-invalid { display: flex; flex-direction: column; gap: 8px; padding: 16px; color: var(--text); background: var(--danger-bg); border: 1px solid var(--danger); border-radius: 8px; font-size: 14px; }
+.upload-invalid-title { display: flex; align-items: center; gap: 8px; color: var(--danger); font-size: 15px; font-weight: 700; }
+.upload-invalid-reason { color: var(--text); line-height: 1.6; }
+.upload-invalid-reason strong { color: var(--heading); font-weight: 700; }
+.upload-invalid-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.upload-invalid-actions .secondary-button { background: var(--bg-card); border-color: var(--danger); color: var(--danger); font-weight: 600; }
+.upload-invalid-actions span { min-width: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.upload-column-table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 13px; }
+.upload-column-table th { padding: 6px 8px; color: var(--muted); background: var(--bg-subtle); font-weight: 500; text-align: left; }
+.upload-column-table td { padding: 6px 8px; color: var(--text); border-bottom: 1px solid var(--border-subtle); }
+.upload-column-table td:nth-child(2) { width: 24px; color: var(--icon-muted); }
+.upload-column-table td:last-child { width: 24px; color: var(--complete); }
+.upload-column-table tr.is-ignored td { color: var(--muted); }
+.upload-column-table tr.is-failed td { color: var(--danger); background: var(--danger-bg); }
