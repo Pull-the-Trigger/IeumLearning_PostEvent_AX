@@ -62,7 +62,7 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 | `POST /thanks/{event_id}/template/reset` | 저장된 문안 삭제 → 기본 문안으로 다시 만들기. 응답 형식 같음. 발송 완료 409 |
 | `/personal-mail` | 개인 맞춤 메일 화면: 행사별 받는 사람(맞춤 메일 대상만), AI 초안, 갈래·약속·승인 방식. DB가 아니라 `out/custom_mails.csv`를 읽음 (`backend/app/personal_mail.py`) |
 | `/personal-content` | 개인 맞춤 콘텐츠 화면: 발행 글마다 추천 고객. R01 질문·R04 교류·R02 관심 주제·R06 불참 신청자 후기는 마케팅 발송, R03 도입 검토는 영업 담당 전달, R05 직무는 글 고를 때만. 수신 동의자만, 맞춤 메일에서 보낸 글 제외, 2주에 1편은 화면에서 보낼 때 막음 (`backend/app/personal_content.py`) |
-| `/dashboard` | 홈 화면 집계 (읽기만 함, `backend/app/dashboard.py`). `today`, `tasks`(처리 대기 카드: `key`, `href`, `team`?, `count`, `unit`, `tone`, `ready`, `reason`?), `events`(`total` + 행사별 후속 진행 최대 3개: 감사 메일·설문 `응답 수 / 참석 인원`·맞춤 메일 상태), `schedules`(감사 메일 기한·맞춤 메일 기한·맞춤 콘텐츠 회차·행사 개최). 아래 "홈 집계 규칙" 참고 |
+| `/dashboard` | 홈 화면 집계 (읽기만 함, `backend/app/dashboard.py`). `today`, `tasks`(처리 대기 카드: `key`, `href`, `team`?, `count`, `unit`, `tone`, `ready`, `reason`?, 맞춤 메일만 `done`·`total` = 끝난 행사 받는 사람 중 완료·전체), `events`(`total` + 행사별 후속 진행 최대 3개: 감사 메일·설문 `응답 수 / 참석 인원`·맞춤 메일 상태), `schedules`(감사 메일 기한·맞춤 메일 기한·맞춤 콘텐츠 회차·행사 개최). 아래 "홈 집계 규칙" 참고 |
 
 감사 메일 상태 규칙 (`backend/app/mail_approvals.py`, 행사 단위, 화면 값과 같음):
 - `draft` 초안 없음 / `review` 초안은 있고 유효한 승인 없음 / `scheduled` 예약 시각 전 / `sent` 지금 발송했거나 예약 시각이 지남

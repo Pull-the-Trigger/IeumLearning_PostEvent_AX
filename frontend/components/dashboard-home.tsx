@@ -1,13 +1,113 @@
-import { CalendarClock } from "lucide-react";
+"use client";
+
+import Link from "next/link";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { EmptyState } from "@/components/empty-state";
-import { EventFollowupCard } from "@/components/event-followup-card";
 import { SectionHeader } from "@/components/section-header";
-import { ScheduleItem } from "@/components/schedule-item";
-import { TaskSummaryCard } from "@/components/task-summary-card";
-import { demoDate, getKoreanToday, getSortedSchedules, getVisibleEvents, followupEvents, schedules, taskGroups } from "@/lib/dashboard-data";
+import { StatusText } from "@/components/status-text";
+import { formatLongDate, formatMonthDay, formatShortDate, getDashboard, type DashboardEvent, type DashboardResponse, type DashboardSchedule, type DashboardTask, type DashboardTaskKey } from "@/lib/dashboard-data";
+import { getNavigationGroup, getNavigationLabel } from "@/lib/navigation";
+
+type LoadState = { status: "loading" } | { status: "error" } | { status: "ready"; data: DashboardResponse };
+
+/** 메뉴 이름이 아닌 할 일 이름 (부서 회신 모아보기 화면에서 처리할 '회신 대기' 건수) */
+const TASK_LABEL_OVERRIDE: Partial<Record<DashboardTaskKey, string>> = { departmentReplies: "부서 회신 대기" };
+
+const TASK_CARDS: { title: () => string; titleHref?: string; keys?: DashboardTaskKey[]; note?: string }[] = [
+  { title: () => getNavigationGroup("followUp").label, keys: ["thanks", "personalMail"] },
+  { title: () => getNavigationGroup("broadcast").label, keys: ["newsletter", "personalContent"] },
+  { title: () => getNavigationGroup("requests").label, keys: ["inquiryReplies", "departmentReplies"] },
+  { title: () => getNavigationLabel("/requests/collaboration"), titleHref: "/requests/collaboration", note: "문의 처리 기능이 연결되면 팀별 요청 수가 표시됩니다" },
+];
 
 export function DashboardHome() {
-  const events = getVisibleEvents(followupEvents);
-  const upcoming = getSortedSchedules(schedules, demoDate);
-  return <div className="dashboard-page"><div className="page-header"><div><p className="eyebrow">MARKETING OPERATIONS</p><h1>업무 대시보드</h1><p className="page-date">{getKoreanToday()}</p></div><div className="demo-badge">데모 기준일 · 2026년 11월 25일</div></div><section><SectionHeader title="처리 대기 업무" description="현재 검토와 확인이 필요한 업무를 한눈에 확인하세요." /><div className="task-grid">{taskGroups.map((group) => <TaskSummaryCard group={group} key={group.groupId} />)}</div></section><section><SectionHeader title="행사별 후속 관리 현황" description="후속 관리 진행 중인 행사 · 최대 3개 표시" href="/data/events" /><div className="event-list">{events.length ? events.map((event) => <EventFollowupCard event={event} key={event.id} />) : <EmptyState message="현재 후속 관리가 필요한 행사가 없습니다." />}</div></section><section><SectionHeader title="다가오는 업무 일정" description="완료되지 않은 일정은 기한이 지나도 목록에서 유지됩니다." /><div className="schedule-card"><div className="schedule-card-title"><CalendarClock size={18} /><span>예정된 업무</span></div>{upcoming.length ? upcoming.map((item) => <ScheduleItem item={item} key={`${item.date}-${item.title}`} />) : <EmptyState message="예정된 업무 일정이 없습니다." />}</div></section></div>;
+  const [state, setState] = useState<LoadState>({ status: "loading" });
+  const fetchDashboard = useCallback(() => getDashboard().then((data) => setState({ status: "ready", data })).catch(() => setState({ status: "error" })), []);
+  useEffect(() => { void fetchDashboard(); }, [fetchDashboard]);
+  const load = () => { setState({ status: "loading" }); void fetchDashboard(); };
+
+  const data = state.status === "ready" ? state.data : null;
+  return <div className="dashboard-page">
+    <header className="home-head"><h1>업무 현황</h1>{data ? <p>{formatLongDate(data.today)}</p> : state.status === "loading" ? <span className="skeleton skeleton-text" aria-hidden /> : null}</header>
+    {state.status === "error" && <div className="home-load-error" role="alert"><StatusText tone="danger">데이터를 불러오지 못했습니다</StatusText><button type="button" className="secondary-button" onClick={load}>다시 시도하기</button></div>}
+    {state.status === "loading" && <HomeSkeleton />}
+    {data && <>
+      <section aria-label="처리 대기"><div className="home-task-grid">{TASK_CARDS.map((card) => <TaskCard key={card.title()} card={card} tasks={data.tasks} />)}</div></section>
+      <div className="home-columns">
+        <section><SectionHeader title="행사별 후속 진행" meta={`${data.events.total}개 중 ${data.events.items.length}개`} href="/data/events" linkLabel="전체 행사 보기" /><EventTable events={data.events.items} /></section>
+        <section><SectionHeader title="다가오는 일정" /><ScheduleList items={data.schedules} /></section>
+      </div>
+    </>}
+  </div>;
+}
+
+function TaskCard({ card, tasks }: { card: (typeof TASK_CARDS)[number]; tasks: DashboardTask[] }) {
+  const title = card.title();
+  const rows = (card.keys ?? []).map((key) => tasks.find((task) => task.key === key)).filter((task): task is DashboardTask => Boolean(task));
+  return <article className="home-task-card">
+    <h3>{card.titleHref ? <Link href={card.titleHref}>{title}</Link> : title}</h3>
+    {card.note ? <p className="home-task-note">{card.note}</p> : <div className="home-task-rows">{rows.map((task) => <TaskRow task={task} key={task.key} />)}</div>}
+  </article>;
+}
+
+function TaskRow({ task }: { task: DashboardTask }) {
+  const label = TASK_LABEL_OVERRIDE[task.key] ?? getNavigationLabel(task.href);
+  const showProgress = task.ready && task.total !== undefined && task.done !== undefined;
+  return <Link className="home-task-row" href={task.href}>
+    <span className="home-task-label">{label}</span>
+    <span className="home-task-value">
+      {task.ready && task.count !== null ? <StatusText tone={task.tone}>{`${task.count}${task.unit ?? ""}`}</StatusText> : <StatusText tone="muted">준비 중</StatusText>}
+      {showProgress && <small className="home-task-sub">{task.done} / {task.total}명 완료</small>}
+    </span>
+    <ChevronRight className="home-row-arrow" size={16} aria-hidden />
+  </Link>;
+}
+
+function EventTable({ events }: { events: DashboardEvent[] }) {
+  if (!events.length) return <EmptyState message="후속 연락이 남은 행사가 없습니다. 새 행사가 끝나면 여기에 표시됩니다." />;
+  return <div className="home-event-table" role="table" aria-label="행사별 후속 진행">
+    <div className="home-event-row home-event-head" role="row"><span role="columnheader">행사</span><span role="columnheader">감사 메일</span><span role="columnheader">만족도 설문</span><span role="columnheader">맞춤 메일</span></div>
+    {events.map((event) => <div className="home-event-row" role="row" key={event.eventId}>
+      <Link className="home-event-cell home-event-cell-link home-event-name" href="/data/events" role="cell"><strong>{event.eventName}</strong><small>{formatShortDate(event.eventDate)} 개최 · 참석 {event.attendedCount}명</small></Link>
+      <Link className="home-event-cell home-event-cell-link" href="/follow-up/thank-you" role="cell" aria-label={`${event.eventName} 감사 메일: ${event.thanks.label}`}><StatusText tone={event.thanks.tone}>{event.thanks.label}</StatusText></Link>
+      <span className="home-event-cell home-event-survey" role="cell">{event.survey.label}</span>
+      <Link className="home-event-cell home-event-cell-link" href="/follow-up/personal-mail" role="cell" aria-label={`${event.eventName} 맞춤 메일: ${event.personalMail.label}`}><StatusText tone={event.personalMail.tone}>{event.personalMail.label}</StatusText></Link>
+    </div>)}
+  </div>;
+}
+
+function ScheduleList({ items }: { items: DashboardSchedule[] }) {
+  const [open, setOpen] = useState(false);
+  const overdue = items.filter((item) => item.overdue);
+  const upcoming = items.filter((item) => !item.overdue);
+  if (!items.length) return <div className="home-schedule-card"><EmptyState message="다가오는 일정이 없습니다." /></div>;
+  return <div className="home-schedule-card">
+    {overdue.length > 0 && <>
+      <button type="button" className="home-schedule-overdue" aria-expanded={open} aria-controls="home-overdue-list" onClick={() => setOpen(!open)}>
+        <StatusText tone="danger">{`기한 지남 ${overdue.length}건`}</StatusText><span>{open ? "접기" : "펼쳐 보기"}</span><ChevronDown size={16} className={open ? "is-open" : undefined} aria-hidden />
+      </button>
+      {open && <div id="home-overdue-list" className="home-schedule-group">{overdue.map((item) => <ScheduleRow item={item} key={scheduleKey(item)} />)}</div>}
+    </>}
+    {upcoming.length ? upcoming.map((item) => <ScheduleRow item={item} key={scheduleKey(item)} />) : <p className="home-schedule-empty">오늘 이후 일정이 없습니다.</p>}
+  </div>;
+}
+
+function scheduleKey(item: DashboardSchedule) { return `${item.kind}-${item.date}-${item.eventId ?? ""}`; }
+
+function ScheduleRow({ item }: { item: DashboardSchedule }) {
+  const date = formatMonthDay(item.date);
+  return <Link className="home-schedule-row" href={item.href}>
+    <span className="date-box"><span>{date.month}</span><strong>{date.day}</strong></span>
+    <span className="home-schedule-copy"><strong>{item.title}</strong>{item.eventName && <span>{item.eventName}</span>}</span>
+    <StatusText tone={item.tone}>{item.label}</StatusText>
+    <ChevronRight className="home-row-arrow" size={16} aria-hidden />
+  </Link>;
+}
+
+function HomeSkeleton() {
+  return <div aria-busy="true" aria-label="불러오는 중…">
+    <div className="home-task-grid">{[0, 1, 2, 3].map((n) => <div className="home-task-card" key={n}><span className="skeleton skeleton-title" /><span className="skeleton skeleton-line" /><span className="skeleton skeleton-line" /></div>)}</div>
+    <div className="home-columns"><div className="home-skeleton-block skeleton" /><div className="home-skeleton-block skeleton" /></div>
+  </div>;
 }

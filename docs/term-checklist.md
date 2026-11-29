@@ -17,6 +17,7 @@
 - 종류별: 옛 메뉴 이름 22 · 용어표 "쓰지 않는 말" 111 · "요청"(확인 필요) 39
 - 구분별: UI 문구 122 · 프론트 예시 데이터 46 · 백엔드 데이터 값 4 (+ API 필드명 4건, 5장)
 - **해결(4단계, 공통 페이지 머리)**: 줄 단위 23건 중 완전 해결 19건 · 일부 해결 4건 (옛 메뉴 11 · 용어 11 · 요청 1), 영어 문구 9건. 남은 항목 153건(일부 해결 4건 포함) · 영어 문구 24건. 줄 번호는 4단계 이전 기준
+- **해결(5단계, 홈 화면 API 연결)**: 줄 단위 9건, 영어 문구 1건 (`dashboard-home.tsx`·`dashboard-data.ts`를 다시 쓰고 `event-followup-card.tsx`·`schedule-item.tsx`·`task-summary-card.tsx`를 삭제)
 
 ## 1. 옛 메뉴 이름
 
@@ -24,7 +25,7 @@
 |---|---|---|---|---|---|
 | `components/collaboration-page.tsx:23` | 고객 질문 및 요청 처리 | 문의 처리 | 1 | 고객 질문 및 요청 처리 | UI 문구 · **해결(4단계)** |
 | `components/collaboration-page.tsx:23` | 부서 협업 관리 | 부서별 요청함 | 2 | 부서 협업 관리 | UI 문구 · **해결(4단계)** |
-| `components/dashboard-home.tsx:12` | 행사별 후속 관리 | 행사 후속 연락 | 1 | 행사별 후속 관리 현황 | UI 문구 |
+| `components/dashboard-home.tsx:12` | 행사별 후속 관리 | 행사 후속 연락 | 1 | 행사별 후속 관리 현황 | UI 문구 · **해결(5단계)** |
 | `components/data-management-page-v2.tsx:126` | 콘텐츠 및 자료 | 콘텐츠·자료 | 1 | 콘텐츠 및 자료 조회 | UI 문구 |
 | `components/data-management-page-v2.tsx:146` | 콘텐츠 및 자료 | 콘텐츠·자료 | 1 | 콘텐츠 및 자료 등록 | UI 문구 |
 | `components/event-performance-page.tsx:35` | 행사 성과 확인 & 영업 관리 | 성과 | 1 | 행사 성과 확인 &amp; 영업 관리 | UI 문구 · **해결(4단계)** |
@@ -39,7 +40,7 @@
 | `components/request-modals.tsx:57` | 부서 협업 관리 | 부서별 요청함 | 1 | 부서 협업 관리에서 상세 진행 상황을 확인하세요. | UI 문구 |
 | `components/sales-pipeline-page.tsx:59` | 행사 성과 확인 & 영업 관리 | 성과 | 1 | 행사 성과 확인 &amp; 영업 관리 | UI 문구 · **해결(4단계)** |
 | `components/thank-you-mail-page.tsx:286` | 행사별 후속 관리 | 행사 후속 연락 | 1 | 행사별 후속 관리 | UI 문구 · **해결(4단계)** |
-| `lib/dashboard-data.ts:29` | 정기 발송 | 콘텐츠 발송 | 1 | 정기 발송 대상 고객 | 프론트 예시 데이터 |
+| `lib/dashboard-data.ts:29` | 정기 발송 | 콘텐츠 발송 | 1 | 정기 발송 대상 고객 | 프론트 예시 데이터 · **해결(5단계)** |
 | `lib/data-management-data.ts:38` | 참가자 및 고객 정보 | 참가자 | 1 | 참가자 및 고객 정보 | 프론트 예시 데이터 |
 | `lib/data-management-data.ts:38` | 콘텐츠 및 자료 | 콘텐츠·자료 | 1 | 콘텐츠 및 자료 | 프론트 예시 데이터 |
 | `lib/personal-content-data.ts:25` | 행사 정보 | 행사 | 1 | 행사 정보 미연동 | 프론트 예시 데이터 |
@@ -61,9 +62,9 @@
 | `components/data-management-page-v2.tsx:155` | 고객 | 참가자 | 1 | 아래 값은 입력 형식을 설명하기 위한 가상 예시이며 실제 고객 정보가 아닙니다. | UI 문구 |
 | `components/data-management-page-v2.tsx:160` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 · 3영업일 기준 | UI 문구 |
 | `components/data-management-page-v2.tsx:164` | 고객 | 참가자 | 1 | 고객 | UI 문구 |
-| `components/event-followup-card.tsx:8` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 | UI 문구 |
-| `components/event-followup-card.tsx:8` | 만족도 조사 | 만족도 설문 | 1 | 만족도 조사 응답 | UI 문구 |
-| `components/event-followup-card.tsx:8` | 참석자 | 참가자 | 1 | — | UI 문구 |
+| `components/event-followup-card.tsx:8` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 | UI 문구 · **해결(5단계)** |
+| `components/event-followup-card.tsx:8` | 만족도 조사 | 만족도 설문 | 1 | 만족도 조사 응답 | UI 문구 · **해결(5단계)** |
+| `components/event-followup-card.tsx:8` | 참석자 | 참가자 | 1 | — | UI 문구 · **해결(5단계)** |
 | `components/event-performance-page.tsx:36` | 고객 | 참가자 | 1 | 행사별 참여 현황, 고객 반응 및 후속 관리 성과를 확인합니다. | UI 문구 · **해결(4단계)** |
 | `components/event-performance-page.tsx:41` | 고객 | 참가자 | 1 | 참석 고객 분석 | UI 문구 |
 | `components/event-performance-page.tsx:42` | 고객 | 참가자 | 1 | 고객 경험 및 만족도 | UI 문구 |
@@ -134,10 +135,10 @@
 | `components/thank-you-mail-page.tsx:212` | 참석자 | 참가자 | 1 | 행사 당일 이메일을 적어 설문에 응답한 참석자는 설문 요청 문단이 빠진 초안으로 만들어집니 | UI 문구 |
 | `components/thank-you-mail-page.tsx:287` | 참석자 | 참가자 | 1 | 행사 참석자에게 감사 인사와 행사 관련 안내를 전달합니다. | UI 문구 · **해결(4단계)** |
 | `components/thank-you-mail-page.tsx:393` | 참석자 | 참가자 | 2 | 참석자 추가 | UI 문구 |
-| `lib/dashboard-data.ts:27` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 발송 | 프론트 예시 데이터 |
-| `lib/dashboard-data.ts:28` | 고객 | 참가자 | 1 | 고객 문의 추가 답변 기한 | 프론트 예시 데이터 |
-| `lib/dashboard-data.ts:29` | 개인 맞춤 콘텐츠 | 맞춤 콘텐츠 | 1 | 개인 맞춤 콘텐츠 발송 | 프론트 예시 데이터 |
-| `lib/dashboard-data.ts:29` | 고객 | 참가자 | 1 | 정기 발송 대상 고객 | 프론트 예시 데이터 |
+| `lib/dashboard-data.ts:27` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 발송 | 프론트 예시 데이터 · **해결(5단계)** |
+| `lib/dashboard-data.ts:28` | 고객 | 참가자 | 1 | 고객 문의 추가 답변 기한 | 프론트 예시 데이터 · **해결(5단계)** |
+| `lib/dashboard-data.ts:29` | 개인 맞춤 콘텐츠 | 맞춤 콘텐츠 | 1 | 개인 맞춤 콘텐츠 발송 | 프론트 예시 데이터 · **해결(5단계)** |
+| `lib/dashboard-data.ts:29` | 고객 | 참가자 | 1 | 정기 발송 대상 고객 | 프론트 예시 데이터 · **해결(5단계)** |
 | `lib/personal-content-data.ts:25` | 고객 | 참가자 | 1 | 고객 프로필 · 기존 연락 | 프론트 예시 데이터 |
 | `lib/request-data.ts:5` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 회신 | 프론트 예시 데이터 |
 | `lib/request-data.ts:5` | 개인 맞춤 콘텐츠 | 맞춤 콘텐츠 | 1 | 개인 맞춤 콘텐츠 회신 | 프론트 예시 데이터 |
@@ -210,7 +211,7 @@
 | 파일:줄 | 문구 |
 |---|---|
 | `components/collaboration-page.tsx:23` | `TEAM COLLABORATION` · **해결(4단계)** |
-| `components/dashboard-home.tsx:12` | `MARKETING OPERATIONS` |
+| `components/dashboard-home.tsx:12` | `MARKETING OPERATIONS` · **해결(5단계)** |
 | `components/data-management-page-v2.tsx:122` | `DATA MANAGEMENT` · **해결(4단계)** |
 | `components/data-management-page-v2.tsx:162` | `UNKNOWN` |
 | `components/event-performance-page.tsx:36` | `EVENT PERFORMANCE` · **해결(4단계)** |

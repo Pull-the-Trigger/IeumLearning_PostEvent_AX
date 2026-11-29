@@ -195,7 +195,8 @@ def dashboard():
     else:
         pending = sum(s["pending"] for s in personal.values())
         tasks.append({"key": "personalMail", "href": "/follow-up/personal-mail", "count": pending, "unit": "건",
-                      "tone": "danger" if any(s["overdue"] for s in personal.values()) else "pending" if pending else "complete", "ready": True})
+                      "tone": "danger" if any(s["overdue"] for s in personal.values()) else "pending" if pending else "complete", "ready": True,
+                      "done": sum(s["done"] for s in personal.values()), "total": sum(s["total"] for s in personal.values())})
     tasks.append({"key": "personalContent", "href": "/broadcast/personal-content", "count": len(content), "unit": "건",
                   "tone": "pending" if content else "complete", "ready": True})
     tasks.append(_not_ready("newsletter", "/broadcast/newsletter", "뉴스레터 발송 기록이 DB에 없습니다."))
