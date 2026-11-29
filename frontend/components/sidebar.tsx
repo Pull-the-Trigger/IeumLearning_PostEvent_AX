@@ -8,7 +8,7 @@ function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
 }
 
-/** variant link: 아이콘 + 이름 (홈·데이터 관리·설정) / sub: 소제목, 아이콘은 좁은 화면에서만 보인다 */
+/** variant link: 아이콘 + 이름 (홈·설정) / sub: 소제목, 아이콘은 좁은 화면에서만 보인다 */
 function MenuLink({ item, pathname, variant }: { item: NavigationItem; pathname: string; variant: "link" | "sub" }) {
   const Icon = item.icon;
   const active = isActive(pathname, item.href);
@@ -29,7 +29,6 @@ export function Sidebar() {
           const GroupIcon = group.icon;
           return <div className={`menu-group menu-group-${group.kind}${group.divider ? " menu-divider" : ""}`} key={group.id}>
             {group.kind === "task" && <div className="menu-group-title"><GroupIcon size={16} aria-hidden /><span className="menu-label">{group.label}</span></div>}
-            {group.kind === "data" && <p className="menu-section-label">{group.label}</p>}
             {group.kind === "task"
               ? <div className="menu-sub">{items.map((item) => <MenuLink item={item} pathname={pathname} variant="sub" key={item.href} />)}</div>
               : items.map((item) => <MenuLink item={item} pathname={pathname} variant="link" key={item.href} />)}
