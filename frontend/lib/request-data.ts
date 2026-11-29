@@ -1,3 +1,5 @@
+import type { StatusTone } from "@/lib/dashboard-data";
+
 export type InquiryStatus = "answer_pending" | "collaboration" | "review" | "completed";
 export type CollaborationStatus = "request_pending" | "reply_pending" | "confirmed";
 export type InquirySource = "사전 질문" | "현장 질문" | "현장 자료 요청" | "만족도 설문" | "감사 메일 회신" | "개인 맞춤 메일 회신" | "뉴스레터 회신" | "개인 맞춤 콘텐츠 회신" | "문의 답변 메일 회신" | "전화" | "메신저" | "대면";
@@ -46,8 +48,8 @@ export const contactChannels: ContactChannel[] = ["이메일", "전화", "메신
 export const requestTypes: RequestType[] = ["질문 답변", "자료 전달", "영업 관련 요청"];
 export const inquiryStatusLabels: Record<InquiryStatus, string> = { answer_pending: "답변 대기", collaboration: "부서 협업 중", review: "검토 대기", completed: "답변 완료" };
 export const collaborationStatusLabels: Record<CollaborationStatus, string> = { request_pending: "요청 대기", reply_pending: "회신 대기", confirmed: "확인 완료" };
-export const inquiryStatusTones: Record<InquiryStatus, "warning" | "pending" | "muted" | "complete"> = { answer_pending: "warning", collaboration: "pending", review: "pending", completed: "complete" };
-export const collaborationStatusTones: Record<CollaborationStatus, "warning" | "pending" | "complete"> = { request_pending: "warning", reply_pending: "pending", confirmed: "complete" };
+export const inquiryStatusTones: Record<InquiryStatus, StatusTone> = { answer_pending: "warning", collaboration: "pending", review: "pending", completed: "complete" };
+export const collaborationStatusTones: Record<CollaborationStatus, StatusTone> = { request_pending: "warning", reply_pending: "pending", confirmed: "complete" };
 
 // 실제 메일 수신·사내 알림·영구 저장이 연결되지 않은 화면 검증용 데이터입니다.
 export const demoInquiries: Inquiry[] = [
