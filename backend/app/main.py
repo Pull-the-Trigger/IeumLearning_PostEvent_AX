@@ -11,6 +11,7 @@ import sqlite3
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
+from backend.app.dashboard import router as dashboard_router
 from backend.app.personal_content import router as personal_content_router
 from backend.app.personal_mail import router as personal_mail_router
 from backend.app.thanks import router as thanks_router
@@ -34,6 +35,7 @@ app.add_middleware(CORSMiddleware, allow_origins=cors_origins(), allow_methods=[
 app.include_router(personal_mail_router)  # 개인 맞춤 메일 화면 (backend/app/personal_mail.py)
 app.include_router(personal_content_router)  # 개인 맞춤 콘텐츠 화면 (backend/app/personal_content.py)
 app.include_router(thanks_router)  # 감사 메일 승인 (backend/app/thanks.py)
+app.include_router(dashboard_router)  # 홈 화면 집계 (backend/app/dashboard.py)
 
 
 def query(sql):

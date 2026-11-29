@@ -62,6 +62,7 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 | `POST /thanks/{event_id}/template/reset` | 저장된 문안 삭제 → 기본 문안으로 다시 만들기. 응답 형식 같음. 발송 완료 409 |
 | `/personal-mail` | 개인 맞춤 메일 화면: 행사별 받는 사람(맞춤 메일 대상만), AI 초안, 갈래·약속·승인 방식. DB가 아니라 `out/custom_mails.csv`를 읽음 (`backend/app/personal_mail.py`) |
 | `/personal-content` | 개인 맞춤 콘텐츠 화면: 발행 글마다 추천 고객. R01 질문·R04 교류·R02 관심 주제·R06 불참 신청자 후기는 마케팅 발송, R03 도입 검토는 영업 담당 전달, R05 직무는 글 고를 때만. 수신 동의자만, 맞춤 메일에서 보낸 글 제외, 2주에 1편은 화면에서 보낼 때 막음 (`backend/app/personal_content.py`) |
+| `/dashboard` | 홈 화면 집계 (읽기만 함, `backend/app/dashboard.py`). `today`, `tasks`(처리 대기 카드: `key`, `href`, `team`?, `count`, `unit`, `tone`, `ready`, `reason`?), `events`(`total` + 행사별 후속 진행 최대 3개: 감사 메일·설문 `응답 수 / 참석 인원`·맞춤 메일 상태), `schedules`(감사 메일 기한·맞춤 메일 기한·맞춤 콘텐츠 회차·행사 개최). 아래 "홈 집계 규칙" 참고 |
 
 감사 메일 상태 규칙 (`backend/app/mail_approvals.py`, 행사 단위, 화면 값과 같음):
 - `draft` 초안 없음 / `review` 초안은 있고 유효한 승인 없음 / `scheduled` 예약 시각 전 / `sent` 지금 발송했거나 예약 시각이 지남
@@ -69,6 +70,17 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 - 시간은 Asia/Seoul, 저장 형식 `YYYY-MM-DD HH:MM:SS`. **실제 메일은 보내지 않고 상태만 기록합니다.**
 - 먼저 `build_thanks.py` → `load.py`로 초안을 DB에 넣어야 합니다 (메일 표가 없으면 503).
 - 문안 수정: 행사별 문안·링크는 `thanks_settings`(행사당 1행)에 저장합니다. 자리 표시·검사 규칙은 [docs/thank-you-mail.md](../docs/thank-you-mail.md)의 "화면에서 문안·링크 고치기"
+
+홈 집계 규칙 (`/dashboard`, 기준일 T = `today()`):
+- T 이후 날짜의 기록(감사 메일 발송일, 설문 응답, 후속 연락, 발행 글, 행사)은 계산에서 뺍니다. 끝난 행사 = `event_date <= T`
+- "끝났다" 기준은 원본 기록과 이 시스템의 승인 기록을 둘 다 인정합니다
+  - 감사 메일(행사): `thanks_mail_sent='Y'`이고 `thanks_mail_date <= T`, 또는 `mail_approvals` 상태가 `sent`(위 상태 규칙)
+  - 맞춤 메일(사람): 그 행사의 후속 연락 기록(`interactions`)이 행사일~T 사이에 있음, 또는 `mail_approvals`의 `custom:행사:이메일`이 `sent`. 대상은 `/personal-mail`과 같은 받는 사람
+  - 맞춤 콘텐츠: `/personal-content`의 이번 회차 추천(`primary`, 제외 사유 없음)을 T 기준 기록으로 다시 계산(`build_personal_content(as_of=T)`)하고, 이번 회차에 `content:` 승인이 `sent`인 사람은 뺍니다
+- 기한: 감사 메일 = 행사일 + 1일, 맞춤 메일 = 행사일 + 7일 (인터뷰 7). ※ REQ-A16의 "다음 날부터 영업일 3일"(`custom_mails.csv`의 `send_by`)과 다릅니다. 시작점 확인이 끝나면 `dashboard.py`의 `PERSONAL_MAIL_DAYS`를 맞춥니다
+- 맞춤 콘텐츠 회차: 첫 행사일 + 7일부터 14일마다 (REQ-B04). T 이후(T 포함) 가장 가까운 회차 하나, 보낼 추천이 있을 때만 일정에 넣습니다
+- 안 끝난 일은 기한이 지나도 남기고 `기한 지남`(`danger`)으로 표시합니다. 기한 당일은 지남이 아닙니다. `tone`은 `frontend/DESIGN_RULES.md` 3-2장 값
+- 표 정렬: 기한 지난 행사(최근 행사 먼저) → 남은 기한이 가까운 순 → 최근 행사. 뉴스레터·문의·부서 요청·부서 회신은 DB에 데이터가 없어 `ready: false`
 
 `/customers` 필드 참고:
 - `interests`: 그 고객의 설문 Q5(듣고 싶은 주제)를 중복 없이 최근 응답 순으로 `", "` 연결 (설문이 없거나 Q5가 비면 `""`)
