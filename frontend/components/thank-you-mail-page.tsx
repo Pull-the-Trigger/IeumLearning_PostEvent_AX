@@ -500,7 +500,7 @@ export function ThankYouMailPage() {
         {approvalNotice && <NoticeBanner notice={approvalNotice} />}
         {event.status === "review" ? <>
           <div className="thank-you-bar-row">
-            <div className="thank-you-bar-count"><strong>최종 발송 {finalCount}명</strong>{overdue && <span className="thank-you-danger-text thank-you-bar-alert"><AlertCircle size={16} aria-hidden="true" /><span>발송 기한({md(event.sendBy)})이 지났어요.<br />확인 후 바로 보내 주세요.</span></span>}</div>
+            <div className="thank-you-bar-count"><strong>최종 발송 {finalCount}명</strong>{overdue && <span className="thank-you-danger-text thank-you-bar-alert"><span className="history-icon thank-you-alert-icon" aria-hidden="true"><AlertCircle size={16} /></span><span>발송 기한({md(event.sendBy)})이 지났어요.<br />확인 후 바로 보내 주세요.</span></span>}</div>
             <div className="thank-you-bar-schedule"><span className="thank-you-bar-label" id="send-at-label">발송 일시</span><div className="thank-you-bar-inputs" role="group" aria-labelledby="send-at-label"><DatePicker value={schedule.date} onChange={(date) => setSchedule({ date })} clearable={false} calendarIcon ariaLabel="발송 날짜" /><TimeSelect value={schedule.time} onChange={(time) => setSchedule({ time })} /></div></div>
             <div className="thank-you-bar-actions"><button className="secondary-button" type="button" onClick={() => requestConfirmation("immediate")} disabled={!canApprove}><Send size={15} /> 지금 발송</button><button className="primary-button" type="button" onClick={() => requestConfirmation("scheduled")} disabled={!canApprove}><CalendarCheck size={15} /> 예약 발송</button></div>
           </div>

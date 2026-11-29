@@ -1416,8 +1416,11 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 
 /* 승인 바 기한 지남 안내: 아이콘 | 두 줄 글 묶음, 아이콘은 두 줄 전체의 세로 가운데 */
 .thank-you-page .thank-you-bar-alert { display: flex; align-items: center; gap: 6px; line-height: 20px; }
-.thank-you-page .thank-you-bar-alert svg { flex: 0 0 auto; color: var(--danger); }
+/* 아이콘 배경은 발송 이력 줄 아이콘(.history-icon)과 같은 크기·모양, 색만 danger */
+.thank-you-page .thank-you-bar-alert .thank-you-alert-icon { flex: 0 0 auto; color: var(--danger); background: var(--danger-bg); }
 /* 발송 확인창(지금 발송·예약 발송): 아이콘 + 제목 한 줄, 세로 가운데 */
 .send-confirm-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .send-confirm-head .send-confirm-icon { flex: 0 0 auto; margin: 0; }
 .send-confirm-head h2 { margin: 0; }
+/* 메일 미리보기: 발신자·수신자 위아래 구분선 한 단계 진하게 (감사 메일 미리보기만) */
+.thank-you-page .mail-preview-inline .preview-toolbar, .thank-you-page .mail-preview-inline .preview-meta { border-bottom-color: var(--border); }
