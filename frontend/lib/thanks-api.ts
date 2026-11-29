@@ -1,10 +1,15 @@
 /** 감사 메일 승인 API (/thanks) 호출 함수와 타입. 응답 형식은 backend/app/thanks.py 기준. */
-import { apiGet, apiPost } from "@/lib/api";
+import { apiGet, apiPost, apiPostForm } from "@/lib/api";
 
 export type ThanksStatus = "draft" | "review" | "scheduled" | "sent";
 export type ThanksApprovalStatus = "none" | "scheduled" | "sent" | "excluded";
+export type ThanksPhase = "before" | "after";
+/** 참석 명단 업로드 기록 (event_uploads). uploaded=false 면 나머지 키가 없음. */
+export type ThanksAttendance = { uploaded: boolean; fileName?: string; rowCount?: number; uploadedAt?: string; source?: "initial_load" | "upload" };
 
-/** GET /thanks 한 행. 값이 없으면 키가 빠짐 (sendBy, sendByPassed, scheduledAt, sentAt). */
+/** GET /thanks 한 행. 값이 없으면 키가 빠짐 (sendBy, sendByPassed, scheduledAt, sentAt, sentSource).
+ *  phase: 행사일 > 기준일이면 before. sentSource: 발송 완료일 때 record(원본 기록) / approval(시스템 승인).
+ *  sendBy: 초안이 없어도 행사일 다음 날 12:00. personalMailDeadline: 맞춤 메일 기한(행사일 + 7일, 홈과 같음). */
 export type ThanksSummary = {
   eventId: string;
   eventName: string;
@@ -16,6 +21,11 @@ export type ThanksSummary = {
   sendByPassed?: boolean;
   scheduledAt?: string;
   sentAt?: string;
+  phase: ThanksPhase;
+  sentSource?: "record" | "approval";
+  attendance: ThanksAttendance;
+  slidesShared: boolean;
+  personalMailDeadline?: string;
 };
 
 export type ThanksRecipient = {
@@ -49,13 +59,38 @@ export type ThanksTemplate = ThanksTemplateInput & {
   customized: boolean;
   updatedAt?: string;
   placeholders: { subjectTemplate: string[]; bodyTemplate: string[]; surveyAskBlock: string[] };
-  fixed: { surveyThanksBlock: string; signature: string };
+  slidesShared: boolean;
+  unsharedReason: "instructor" | "other" | null;
+  fixed: { surveyThanksBlock: string; signature: string; slidesSharedBlock: string; slidesUnsharedBlocks: { instructor: string; other: string } };
 };
 
 /** 저장·되돌리기 응답: 저장 후 문안 + 행사 상태, 이번에 무효가 된 승인 수, 글쓰기 기준 경고. */
 export type ThanksTemplateSaveResult = ThanksTemplate & { status: ThanksStatus; invalidatedCount: number; warnings: string[] };
 
+/** 초안 변화 (명단·설문 저장 응답). frozen=true 면 발송 완료 행사라 초안을 바꾸지 않음. */
+export type ThanksDraftChange = { created: number; updated: number; removed: number; surveyAskRemoved: number; invalidated: number; frozen: boolean };
+
+/** POST /thanks/{id}/attendance/preview (저장 안 함). columns: 원본 열 → 표준 열(못 맞추면 null, 무시하면 "(무시)"). */
+export type AttendancePreview = {
+  eventId: string; fileName: string; fileEventId: string | null; rowCount: number; validRows: number;
+  attendedCount: number; consentCount: number; newPeople: number; columns: Record<string, string | null>;
+  errors: string[]; warnings: string[]; canSave: boolean;
+};
+export type AttendanceSaveResult = AttendancePreview & { uploadId: number; uploadedAt: string; drafts: ThanksDraftChange; status: ThanksStatus; draftCount: number; phase: ThanksPhase };
+
+/** POST /thanks/{id}/surveys/preview (저장 안 함). */
+export type SurveyFilePreview = {
+  eventId: string; fileName: string; rowCount: number; eventRows: number; otherEventRows: number; futureRows: number;
+  duplicateRows: number; newRows: number; unknownEmailRows: number; linkedAttendees: number;
+  errors: string[]; warnings: string[]; canSave: boolean;
+};
+export type SurveyFileSaveResult = SurveyFilePreview & { newResponses: number; surveyAskRemoved: number; invalidatedCount: number; drafts: ThanksDraftChange; responseCount: number; status: ThanksStatus; draftCount: number; phase: ThanksPhase };
+
+/** GET /thanks/{id}/survey-sync. responseCount = 기준일까지 DB 에 들어온 그 행사 설문 응답 수. */
+export type SurveySync = { eventId: string; connected: boolean; sheetUrl: string | null; connectedAt: string | null; lastSyncedAt: string | null; lastNewCount: number | null; responseCount: number; source: string };
+
 const eventPath = (eventId: string) => `/thanks/${encodeURIComponent(eventId)}`;
+const fileForm = (file: File) => { const form = new FormData(); form.append("file", file); return form; };
 
 export function getThanksList() { return apiGet<ThanksSummary[]>("/thanks"); }
 export function getThanksDetail(eventId: string) { return apiGet<ThanksDetail>(eventPath(eventId)); }
@@ -65,6 +100,11 @@ export function getHealth() { return apiGet<HealthInfo>("/health"); }
 export function getThanksTemplate(eventId: string) { return apiGet<ThanksTemplate>(`${eventPath(eventId)}/template`); }
 export function saveThanksTemplate(eventId: string, body: ThanksTemplateInput) { return apiPost<ThanksTemplateSaveResult>(`${eventPath(eventId)}/template`, body); }
 export function resetThanksTemplate(eventId: string) { return apiPost<ThanksTemplateSaveResult>(`${eventPath(eventId)}/template/reset`); }
+export function previewAttendance(eventId: string, file: File) { return apiPostForm<AttendancePreview>(`${eventPath(eventId)}/attendance/preview`, fileForm(file)); }
+export function saveAttendance(eventId: string, file: File) { return apiPostForm<AttendanceSaveResult>(`${eventPath(eventId)}/attendance`, fileForm(file)); }
+export function previewSurveyFile(eventId: string, file: File) { return apiPostForm<SurveyFilePreview>(`${eventPath(eventId)}/surveys/preview`, fileForm(file)); }
+export function saveSurveyFile(eventId: string, file: File) { return apiPostForm<SurveyFileSaveResult>(`${eventPath(eventId)}/surveys`, fileForm(file)); }
+export function getSurveySync(eventId: string) { return apiGet<SurveySync>(`${eventPath(eventId)}/survey-sync`); }
 export function templateInput(t: ThanksTemplateInput): ThanksTemplateInput { return { subjectTemplate: t.subjectTemplate, bodyTemplate: t.bodyTemplate, surveyAskBlock: t.surveyAskBlock, slidesUrl: t.slidesUrl, surveyUrl: t.surveyUrl }; }
 
 /** 'YYYY-MM-DD' 다음 날 (브라우저 날짜·시간대와 무관하게 문자열 기준으로 계산). */

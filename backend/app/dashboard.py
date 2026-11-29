@@ -25,7 +25,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, HTTPException
 
 from backend.app import mail_approvals as ma
-from backend.app.thanks import event_status, load_context
+from backend.app.thanks import PERSONAL_MAIL_DAYS, event_status, load_context
 from backend.app.personal_content import build_personal_content
 from backend.app.personal_mail import build_personal_mail
 from backend.db.conn import body_hash, today
@@ -33,7 +33,7 @@ from backend.db.conn import body_hash, today
 router = APIRouter()
 
 THANKS_DAYS = 1          # 감사 메일 기한 = 행사일 + 1일
-PERSONAL_MAIL_DAYS = 7   # 맞춤 메일 기한 = 행사일 + 7일
+# 맞춤 메일 기한 = 행사일 + PERSONAL_MAIL_DAYS(7일) — backend/app/thanks.py 에 두고 /thanks 와 같이 씀
 CONTENT_START_DAYS = 7   # 맞춤 콘텐츠 첫 회차 = 첫 행사일 + 7일
 CONTENT_INTERVAL = 14    # 그 뒤 14일마다
 EVENT_LIMIT = 3          # 행사별 후속 진행 표에 보여 줄 행사 수

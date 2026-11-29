@@ -54,7 +54,7 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 | `/surveys` | 설문 응답 (행사명, 고객 연결 상태 포함) |
 | `/interactions` | 후속 연락 기록 (행사명 포함) |
 | `/contents` | 발행 글 |
-| `GET /thanks` | 감사 메일 행사별 요약: `eventId`, `eventName`, `eventDate`, `draftCount`, `excludedCount`, `status`, `sendBy`, `sendByPassed`, `scheduledAt`(있으면), `sentAt`(있으면), `phase`(`before` 행사 전 / `after`), `sentSource`(발송 완료일 때 `approval` 시스템 승인 / `record` 원본 기록), `attendance`(`uploaded`, 올라왔으면 `fileName`·`rowCount`·`uploadedAt`·`source`), `slidesShared` |
+| `GET /thanks` | 감사 메일 행사별 요약: `eventId`, `eventName`, `eventDate`, `draftCount`, `excludedCount`, `status`, `sendBy`, `sendByPassed`, `scheduledAt`(있으면), `sentAt`(있으면), `phase`(`before` 행사 전 / `after`), `sentSource`(발송 완료일 때 `approval` 시스템 승인 / `record` 원본 기록), `attendance`(`uploaded`, 올라왔으면 `fileName`·`rowCount`·`uploadedAt`·`source`), `slidesShared`, `personalMailDeadline`(행사일 + 7일, 홈과 같은 기한). `sendBy`는 초안이 없는 행사도 `config.json` 기준(행사일 다음 날 12:00)으로 나옴 |
 | `GET /thanks/{event_id}` | 위 요약 + `recipients`: `draftId`, `email`, `name`, `company`, `title`, `subject`, `body`, `sender`, `surveyIncluded`, `approvalStatus`(`none`/`scheduled`/`sent`/`excluded`), `approvalInvalid` |
 | `POST /thanks/{event_id}/approve` | 본문 `{mode: "now" \| "scheduled", scheduledAt?: "YYYY-MM-DD HH:MM", excludedEmails?: []}`. 과거 예약 400, 발송 기한 이후 예약은 저장 + `warnings`, 이미 발송(원본 기록 포함) 409, 참석 명단이 안 올라온 행사 409, 발송 예정이면 덮어씀 |
 | `POST /thanks/{event_id}/cancel` | 발송 예정(예약 시각 전)일 때만 그 행사 승인 기록 삭제. 발송 완료 409 |
@@ -91,7 +91,7 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
   - 감사 메일(행사): `thanks_mail_sent='Y'`이고 `thanks_mail_date <= T`, 또는 `mail_approvals` 상태가 `sent` (위 감사 메일 상태 규칙, `/thanks`와 같은 `event_status`)
   - 맞춤 메일(사람): 그 행사의 후속 연락 기록(`interactions`)이 행사일~T 사이에 있음, 또는 `mail_approvals`의 `custom:행사:이메일`이 `sent`. 대상은 `/personal-mail`과 같은 받는 사람
   - 맞춤 콘텐츠: `/personal-content`의 이번 회차 추천(`primary`, 제외 사유 없음)을 T 기준 기록으로 다시 계산(`build_personal_content(as_of=T)`)하고, 이번 회차에 `content:` 승인이 `sent`인 사람은 뺍니다
-- 기한: 감사 메일 = 행사일 + 1일, 맞춤 메일 = 행사일 + 7일 (인터뷰 7). ※ REQ-A16의 "다음 날부터 영업일 3일"(`custom_mails.csv`의 `send_by`)과 다릅니다. 시작점 확인이 끝나면 `dashboard.py`의 `PERSONAL_MAIL_DAYS`를 맞춥니다
+- 기한: 감사 메일 = 행사일 + 1일, 맞춤 메일 = 행사일 + 7일 (인터뷰 7). ※ REQ-A16의 "다음 날부터 영업일 3일"(`custom_mails.csv`의 `send_by`)과 다릅니다. 시작점 확인이 끝나면 `thanks.py`의 `PERSONAL_MAIL_DAYS`(홈·감사 메일 공통)를 맞춥니다
 - 맞춤 콘텐츠 회차: 첫 행사일 + 7일부터 14일마다 (REQ-B04). T 이후(T 포함) 가장 가까운 회차 하나, 보낼 추천이 있을 때만 일정에 넣습니다
 - 안 끝난 일은 기한이 지나도 남기고 `기한 지남`(`danger`)으로 표시합니다. 기한 당일은 지남이 아닙니다. `tone`은 `frontend/DESIGN_RULES.md` 3-2장 값
 - 표 정렬: 기한 지난 행사(최근 행사 먼저) → 남은 기한이 가까운 순 → 최근 행사. 뉴스레터·문의·부서 요청·부서 회신은 DB에 데이터가 없어 `ready: false`
@@ -104,6 +104,17 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 설정은 루트 `.env`의 `DB_PATH`(DB 위치), `CORS_ORIGINS`(허용할 화면 주소, 기본 `http://localhost:3000`, `http://127.0.0.1:3000`)입니다. `.env.example` 참고.
 - `DEMO_TODAY`: 시연용 기준일(`YYYY-MM-DD`, 예: `2026-07-09`). 비우면 실제 오늘(Asia/Seoul). 날짜만 바뀌고 시·분·초는 실제 현재 시각이며, 마감 지남·예약 시각 검사에 쓰입니다. 형식이 틀리면 서버가 시작되지 않습니다. `/health`의 `today`·`demo`로 확인.
 - 다른 코드에서 기준일·현재 시각 쓰기: `from backend.db.conn import today, now`
+
+### 시연 초기화
+시연(명단 업로드·승인·가져오기)을 여러 번 반복할 때, DB를 6-2 완료 상태(승인·화면 업로드·설문 시트 연결 없음, E06 참석 명단 없음, 설문 응답 41건)로 되돌립니다.
+기준본은 `data/processed/ieum_demo_base.db`입니다(`data/processed/`는 git에 올라가지 않음).
+```bash
+# 1. API 서버 끄기 (Ctrl+C)
+python backend/db/reset_demo.py          # 2. 기준본 → ieum.db 복사 + .env DEMO_TODAY=2026-09-17 (직전 DB 는 ieum_before_reset.db 로 남김)
+source .venv/bin/activate && uvicorn backend.app.main:app --reload   # 3. 서버 다시 켜기
+```
+- 스크립트 없이 하려면: 서버 끄기 → `data/processed/ieum_demo_base.db`를 `data/processed/ieum.db`로 복사 → `.env`의 `DEMO_TODAY=2026-09-17` → 서버 켜기
+- 기준본을 바꿀 때만: 깨끗한 DB에서 `python backend/db/reset_demo.py --save`
 
 ### 2. 감사 메일: `backend/thanks_mail/` → `out/thanks_mails.csv` (검토용), DB 초안은 `load.py`
 ```bash

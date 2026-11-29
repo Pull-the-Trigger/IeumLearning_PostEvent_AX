@@ -18,6 +18,7 @@
 - 구분별: UI 문구 122 · 프론트 예시 데이터 46 · 백엔드 데이터 값 4 (+ API 필드명 4건, 5장)
 - **해결(4단계, 공통 페이지 머리)**: 줄 단위 23건 중 완전 해결 19건 · 일부 해결 4건 (옛 메뉴 11 · 용어 11 · 요청 1), 영어 문구 9건. 남은 항목 153건(일부 해결 4건 포함) · 영어 문구 24건. 줄 번호는 4단계 이전 기준
 - **해결(5단계, 홈 화면 API 연결)**: 줄 단위 9건, 영어 문구 1건 (`dashboard-home.tsx`·`dashboard-data.ts`를 다시 쓰고 `event-followup-card.tsx`·`schedule-item.tsx`·`task-summary-card.tsx`를 삭제)
+- **해결(6-3단계, 감사 메일 화면 재배치)**: `thank-you-mail-page.tsx` 줄 단위 5건(영어 `RECIPIENTS` 포함), "설문 요청" 6건은 유지로 정리. 줄 번호는 6-3 이전 기준. `survey-management-modal.tsx`의 "만족도 조사 관리"는 다른 파일이라 남음
 
 ## 1. 옛 메뉴 이름
 
@@ -130,11 +131,11 @@
 | `components/survey-management-modal.tsx:127` | 만족도 조사 | 만족도 설문 | 1 | 만족도 조사 관리 | UI 문구 |
 | `components/survey-management-modal.tsx:127` | 참석자 | 참가자 | 1 | 전체 참석자 | UI 문구 |
 | `components/survey-management-page.tsx:17` | 만족도 조사 | 만족도 설문 | 1 | 만족도 조사 | UI 문구 |
-| `components/thank-you-mail-page.tsx:210` | 참석자 | 참가자 | 1 | 감사 메일 초안이 만들어진 참석자가 기본 대상입니다. 제외할 사람은 대상 편집에서 체크를  | UI 문구 |
-| `components/thank-you-mail-page.tsx:212` | 만족도 조사 | 만족도 설문 | 2 | 만족도 조사 연동 현황 | UI 문구 |
-| `components/thank-you-mail-page.tsx:212` | 참석자 | 참가자 | 1 | 행사 당일 이메일을 적어 설문에 응답한 참석자는 설문 요청 문단이 빠진 초안으로 만들어집니 | UI 문구 |
+| `components/thank-you-mail-page.tsx:210` | 참석자 | 참가자 | 1 | 감사 메일 초안이 만들어진 참석자가 기본 대상입니다. 제외할 사람은 대상 편집에서 체크를  | UI 문구 · **해결(6-3)** |
+| `components/thank-you-mail-page.tsx:212` | 만족도 조사 | 만족도 설문 | 2 | 만족도 조사 연동 현황 | UI 문구 · **해결(6-3)** |
+| `components/thank-you-mail-page.tsx:212` | 참석자 | 참가자 | 1 | 행사 당일 이메일을 적어 설문에 응답한 참석자는 설문 요청 문단이 빠진 초안으로 만들어집니 | UI 문구 · **해결(6-3)** |
 | `components/thank-you-mail-page.tsx:287` | 참석자 | 참가자 | 1 | 행사 참석자에게 감사 인사와 행사 관련 안내를 전달합니다. | UI 문구 · **해결(4단계)** |
-| `components/thank-you-mail-page.tsx:393` | 참석자 | 참가자 | 2 | 참석자 추가 | UI 문구 |
+| `components/thank-you-mail-page.tsx:393` | 참석자 | 참가자 | 2 | 참석자 추가 | UI 문구 · **해결(6-3)** |
 | `lib/dashboard-data.ts:27` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 발송 | 프론트 예시 데이터 · **해결(5단계)** |
 | `lib/dashboard-data.ts:28` | 고객 | 참가자 | 1 | 고객 문의 추가 답변 기한 | 프론트 예시 데이터 · **해결(5단계)** |
 | `lib/dashboard-data.ts:29` | 개인 맞춤 콘텐츠 | 맞춤 콘텐츠 | 1 | 개인 맞춤 콘텐츠 발송 | 프론트 예시 데이터 · **해결(5단계)** |
@@ -183,12 +184,12 @@
 | `components/sales-pipeline-page.tsx:29` | 요청 | 문의 (확인 필요) | 2 | 6. 미처리 요청 사항 | UI 문구 |
 | `components/sales-pipeline-page.tsx:47` | 요청 | 문의 (확인 필요) | 1 | 고객 질문 및 요청 원문 | UI 문구 |
 | `components/sales-pipeline-page.tsx:53` | 요청 | 문의 (확인 필요) | 1 | 고객의 실제 문의 또는 요청 내용을 입력하세요. | UI 문구 |
-| `components/thank-you-mail-page.tsx:210` | 요청 | 문의 (확인 필요) | 1 | 설문 요청 포함 | UI 문구 |
-| `components/thank-you-mail-page.tsx:212` | 요청 | 문의 (확인 필요) | 3 | 설문 요청 포함 | UI 문구 |
-| `components/thank-you-mail-page.tsx:218` | 요청 | 문의 (확인 필요) | 1 | 설문 요청 포함 대상 | UI 문구 |
-| `components/thank-you-mail-page.tsx:277` | 요청 | 문의 (확인 필요) | 1 | 설문 요청 문단 | UI 문구 |
-| `components/thank-you-mail-page.tsx:350` | 요청 | 문의 (확인 필요) | 2 | 설문 요청 포함 | UI 문구 |
-| `components/thank-you-mail-page.tsx:393` | 요청 | 문의 (확인 필요) | 2 | 설문 요청 포함 | UI 문구 |
+| `components/thank-you-mail-page.tsx:210` | 요청 | 문의 (확인 필요) | 1 | 설문 요청 포함 | UI 문구 · **유지(6-3): "설문 요청"은 만족도 설문 요청이라 문의가 아님** |
+| `components/thank-you-mail-page.tsx:212` | 요청 | 문의 (확인 필요) | 3 | 설문 요청 포함 | UI 문구 · **유지(6-3): "설문 요청"은 만족도 설문 요청이라 문의가 아님** |
+| `components/thank-you-mail-page.tsx:218` | 요청 | 문의 (확인 필요) | 1 | 설문 요청 포함 대상 | UI 문구 · **유지(6-3): "설문 요청"은 만족도 설문 요청이라 문의가 아님** |
+| `components/thank-you-mail-page.tsx:277` | 요청 | 문의 (확인 필요) | 1 | 설문 요청 문단 | UI 문구 · **유지(6-3): "설문 요청"은 만족도 설문 요청이라 문의가 아님** |
+| `components/thank-you-mail-page.tsx:350` | 요청 | 문의 (확인 필요) | 2 | 설문 요청 포함 | UI 문구 · **유지(6-3): "설문 요청"은 만족도 설문 요청이라 문의가 아님** |
+| `components/thank-you-mail-page.tsx:393` | 요청 | 문의 (확인 필요) | 2 | 설문 요청 포함 | UI 문구 · **유지(6-3): "설문 요청"은 만족도 설문 요청이라 문의가 아님** |
 | `lib/api.ts:11` | 요청 | 문의 (확인 필요) | 1 | — | 프론트 예시 데이터 |
 | `lib/api.ts:23` | 요청 | 문의 (확인 필요) | 1 | — | 프론트 예시 데이터 |
 | `lib/personal-content-data.ts:12` | 요청 | 문의 (확인 필요) | 1 | 문의·상담·자료 요청 | 프론트 예시 데이터 |
@@ -242,7 +243,7 @@
 | `components/survey-management-modal.tsx:138` | `SURVEY RESPONSE` |
 | `components/survey-management-page.tsx:17` | `DATA MANAGEMENT` |
 | `components/thank-you-mail-page.tsx:287` | `FOLLOW-UP MAIL` · **해결(4단계)** |
-| `components/thank-you-mail-page.tsx:393` | `RECIPIENTS` |
+| `components/thank-you-mail-page.tsx:393` | `RECIPIENTS` · **해결(6-3)** |
 
 `UNKNOWN`처럼 화면에 보이지 않는 내부 값일 수 있는 것도 들어 있다. 수정 전에 실제로 화면에 나오는지 확인한다.
 

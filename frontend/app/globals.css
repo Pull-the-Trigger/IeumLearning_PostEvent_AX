@@ -1035,6 +1035,83 @@ section { margin-bottom: 34px; }
 .thank-you-page .template-tokens > span { color: var(--muted); font-size: 10px; }
 .thank-you-page .template-token { padding: 3px 7px; color: var(--accent); background: var(--active); border: 1px solid transparent; border-radius: 4px; cursor: pointer; font: inherit; font-size: 11px; }
 .thank-you-page .template-token:not(:disabled):hover { border-color: var(--accent); }
-@media (min-width: 901px) {
-  .thank-you-page .schedule-form-grid { grid-template-columns: minmax(160px, 220px) minmax(240px, 280px) 1fr; }
+
+/* 감사 메일 화면 배치 (6-3): 왼쪽 행사 목록 + 오른쪽 단계별 작업 영역, 하단 고정 승인 바, 행사 자료 올리기 창 */
+.thank-you-page .thank-you-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); align-items: start; gap: 16px; }
+.thank-you-page .thank-you-work { display: flex; min-width: 0; flex-direction: column; gap: 16px; }
+.thank-you-page .thank-you-work > .mail-card, .thank-you-page .thank-you-work > .info-banner { margin: 0; }
+.thank-you-page .thank-you-events { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 16px 0 8px; }
+.thank-you-page .thank-you-events > .card-heading { padding: 0 16px; margin: 0; }
+.thank-you-page .thank-you-events > .skeleton { margin: 0 16px; }
+.thank-you-page .thank-you-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px; }
+.thank-you-page .thank-you-chips button { display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; color: var(--text-secondary); background: var(--bg-card); border: 1px solid var(--border); border-radius: 999px; cursor: pointer; font: inherit; font-size: 13px; }
+.thank-you-page .thank-you-chips button span { color: var(--muted); font-weight: 700; }
+.thank-you-page .thank-you-chips button.active { color: var(--accent); background: var(--active); border-color: var(--accent); }
+.thank-you-page .thank-you-chips button.active span { color: var(--accent); }
+.thank-you-page .thank-you-event-list { margin: 0; padding: 0; list-style: none; }
+.thank-you-page .thank-you-event-list li + li { border-top: 1px solid var(--border-subtle); }
+.thank-you-page .thank-you-event-list button { position: relative; display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; padding: 12px 16px; color: var(--text); text-align: left; background: transparent; border: 0; cursor: pointer; font: inherit; }
+.thank-you-page .thank-you-event-list button:hover { background: var(--bg-subtle); }
+.thank-you-page .thank-you-event-list button.selected { background: var(--active); }
+.thank-you-page .thank-you-event-list button.selected::before { position: absolute; top: 0; bottom: 0; left: 0; width: 3px; background: var(--accent); content: ""; }
+.thank-you-page .thank-you-event-text { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
+.thank-you-page .thank-you-event-text strong { overflow-wrap: anywhere; color: var(--heading); font-size: 14px; font-weight: 700; }
+.thank-you-page .thank-you-event-text small { color: var(--muted); font-size: 13px; }
+.thank-you-page .thank-you-event-badges { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; white-space: nowrap; }
+.thank-you-page .thank-you-summary-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.thank-you-page .thank-you-summary-head h2 { margin: 0 4px 0 0; color: var(--heading); font-size: 17px; }
+.thank-you-page .thank-you-summary-meta { margin: 8px 0 16px; color: var(--muted); font-size: 13px; }
+.thank-you-page .thank-you-stage-card p { margin: 12px 0 0; color: var(--text-secondary); font-size: 14px; line-height: 1.6; }
+.thank-you-page .thank-you-stage-center { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 48px 24px; text-align: center; }
+.thank-you-page .thank-you-stage-center h2 { margin: 8px 0 0; color: var(--heading); font-size: 17px; }
+.thank-you-page .thank-you-stage-center p { max-width: 520px; margin: 0 0 8px; }
+.thank-you-page .thank-you-stage-badges { display: flex; gap: 8px; }
+.thank-you-page .thank-you-danger-text { color: var(--danger); font-size: 13px; }
+.thank-you-page .thank-you-stage-center .thank-you-danger-text { margin: 0 0 8px; color: var(--danger); }
+.thank-you-page .thank-you-guide { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; color: var(--text-secondary); background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 8px; font-size: 13px; line-height: 1.5; }
+.thank-you-page .thank-you-guide > span { min-width: 0; flex: 1 1 320px; }
+.thank-you-page .thank-you-guide-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.thank-you-page .thank-you-mail-card .card-heading h2 { margin: 0; }
+.thank-you-page .thank-you-lock-band { margin: 0 0 16px; font-size: 13px; }
+.thank-you-page .thank-you-content-switch { margin-bottom: 16px; }
+.thank-you-page .thank-you-mail-card .approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+.thank-you-page .thank-you-approval-bar { position: sticky; bottom: 0; z-index: 5; display: flex; flex-direction: column; gap: 8px; padding: 16px 20px; background: var(--bg-card); border: 1px solid var(--accent); border-radius: 12px; }
+.thank-you-page .thank-you-bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.thank-you-page .thank-you-bar-count { display: flex; min-width: 0; flex: 1 1 220px; flex-direction: column; gap: 4px; }
+.thank-you-page .thank-you-bar-count strong { color: var(--heading); font-size: 15px; }
+.thank-you-page .thank-you-bar-schedule { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.thank-you-page .thank-you-bar-schedule .date-picker { width: 160px; }
+.thank-you-page .thank-you-bar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.thank-you-page .thank-you-bar-note { margin: 0; color: var(--muted); font-size: 12px; }
+.thank-you-page .thank-you-bar-next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding-top: 12px; color: var(--text-secondary); border-top: 1px solid var(--border-subtle); font-size: 13px; }
+.thank-you-page .thank-you-history summary { display: flex; align-items: center; gap: 8px; color: var(--heading); cursor: pointer; font-size: 15px; font-weight: 700; }
+.thank-you-page .thank-you-history summary span { color: var(--muted); font-size: 13px; font-weight: 400; }
+.thank-you-page .thank-you-history[open] summary { margin-bottom: 12px; }
+.thank-you-page .thank-you-load-error, .upload-modal .thank-you-load-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px; }
+.upload-modal { display: flex; width: min(760px, calc(100vw - 48px)); max-height: min(90vh, 900px); flex-direction: column; overflow: hidden; background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; }
+.upload-modal .modal-header, .upload-modal .modal-footer { flex: 0 0 auto; }
+.upload-modal-body { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 24px; padding: 16px 24px 24px; overflow: auto; }
+.upload-section { display: flex; flex-direction: column; gap: 8px; }
+.upload-section-head { display: flex; align-items: center; gap: 8px; }
+.upload-section-head strong { color: var(--heading); font-size: 15px; }
+.upload-section .form-help { margin: 0; font-size: 13px; }
+.upload-picked { display: flex; flex-direction: column; gap: 12px; padding: 16px; background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 8px; }
+.upload-file-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.upload-file-row strong { min-width: 0; overflow-wrap: anywhere; color: var(--text); font-size: 14px; }
+.upload-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.upload-facts .fact { background: var(--bg-card); }
+.upload-messages { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.upload-messages li { display: flex; align-items: flex-start; gap: 8px; color: var(--text-secondary); line-height: 1.5; }
+.upload-messages li > .status-text { flex: 0 0 auto; }
+.upload-ok { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text-secondary); font-size: 13px; }
+.upload-columns summary { color: var(--accent); cursor: pointer; font-size: 13px; }
+.upload-columns dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 4px 16px; margin: 8px 0 0; }
+.upload-columns dl div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--border-subtle); font-size: 13px; }
+.upload-columns dt { color: var(--text-secondary); }
+.upload-columns dd { margin: 0; color: var(--muted); }
+.upload-modal .modal-footer > span { min-width: 0; font-size: 13px; }
+@media (max-width: 1100px) {
+  .thank-you-page .thank-you-layout { grid-template-columns: 1fr; }
+  .thank-you-page .thank-you-events { position: static; }
 }
+.thank-you-page .thank-you-approval-bar .date-picker-popover { top: auto; bottom: calc(100% + 6px); } /* 하단 고정 바에서는 달력을 위로 */

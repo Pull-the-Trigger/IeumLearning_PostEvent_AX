@@ -19,7 +19,7 @@
 """
 import json
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException
@@ -32,6 +32,7 @@ from backend.thanks_mail import build_thanks as bt
 router = APIRouter()
 MAIL_TYPE = "thanks"
 EVENT_COLS = "event_id, event_name, event_date, thanks_mail_date, thanks_mail_sent"
+PERSONAL_MAIL_DAYS = 7   # 맞춤 메일 기한 = 행사일 + 7일 (홈 /dashboard 도 이 값을 씀, 인터뷰 7)
 
 
 class ApproveBody(BaseModel):
@@ -138,15 +139,27 @@ def _attendance(upload):
                        "uploadedAt": upload["uploaded_at"], "source": upload["source"]})
 
 
+def _default_send_by(event_date):
+    """초안이 없을 때의 발송 기한: config.json send_by_days_after·send_by_time (build_thanks 와 같은 규칙)."""
+    if not event_date:
+        return None
+    cfg = bt.read_config()
+    day = date.fromisoformat(event_date[:10]) + timedelta(days=int(cfg.get("send_by_days_after", 1)))
+    return f"{day.isoformat()} {cfg.get('send_by_time', '12:00')}"
+
+
 def _summary(event, s, upload, shared, now):
+    send_by = s.get("sendBy") or _default_send_by(event["event_date"])
+    pm_day = _d(event["event_date"])
     return _drop_none({
         "eventId": event["event_id"], "eventName": event["event_name"], "eventDate": event["event_date"],
         "draftCount": s["draftCount"], "excludedCount": s["excludedCount"], "status": s["status"],
-        "sendBy": s.get("sendBy"),
-        "sendByPassed": (now[:16] > s["sendBy"]) if s.get("sendBy") else None,
+        "sendBy": send_by,
+        "sendByPassed": (now[:16] > send_by) if send_by else None,
         "scheduledAt": s.get("scheduledAt"), "sentAt": s.get("sentAt"),
         "phase": s["phase"], "sentSource": s.get("sentSource"),
         "attendance": _attendance(upload), "slidesShared": shared,
+        "personalMailDeadline": (pm_day + timedelta(days=PERSONAL_MAIL_DAYS)).isoformat() if pm_day else None,
     })
 
 
