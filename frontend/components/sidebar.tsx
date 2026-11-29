@@ -19,13 +19,29 @@ function MenuLink({ item, pathname, variant }: { item: NavigationItem; pathname:
   </Link>;
 }
 
+/** 실제로 스크롤되는 요소: 사이드바(aside, globals.css .sidebar overflow-y: auto) → 안의 nav → 바깥 래퍼 순서로, 넘치고 스크롤 가능한 첫 요소 */
+function scrollContainerOf(aside: HTMLElement | null) {
+  if (!aside) return null;
+  const candidates: HTMLElement[] = [aside, ...(aside.querySelector("nav") ? [aside.querySelector("nav") as HTMLElement] : [])];
+  for (let el = aside.parentElement; el; el = el.parentElement) candidates.push(el);
+  return candidates.find((el) => el.scrollHeight > el.clientHeight && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) ?? null;
+}
+
 export function Sidebar() {
   const pathname = usePathname();
   const asideRef = useRef<HTMLElement>(null);
-  // 데이터 관리(/data/...)로 이동하면 그 메뉴가 보이게 사이드바를 스크롤. 경로가 바뀔 때만 실행 → 같은 페이지에서 직접 스크롤한 건 그대로
+  // 데이터 관리(/data/...)로 이동하면 사이드바를 맨 아래까지 스크롤. 경로가 바뀔 때만 실행 → 같은 페이지에서 직접 스크롤한 건 그대로
   useEffect(() => {
     if (!pathname.startsWith("/data/")) return;
-    asideRef.current?.querySelector<HTMLElement>("nav .active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    let second = 0;
+    // 페이지 전환 렌더·레이아웃이 끝난 뒤 (두 프레임 뒤) 실행
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        const target = scrollContainerOf(asideRef.current);
+        if (target) target.scrollTop = target.scrollHeight;
+      });
+    });
+    return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
   }, [pathname]);
   return (
     <aside className="sidebar" ref={asideRef}>
