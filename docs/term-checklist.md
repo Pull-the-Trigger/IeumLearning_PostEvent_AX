@@ -281,12 +281,12 @@ API 응답의 키 이름이다. 화면 문구가 아니므로 바꾸려면 백�
 
 | 쓰는 말 | 예전 이름 | 쓰는 곳 | DESIGN_RULES |
 |---|---|---|---|
-| 동기화 (버튼) · "MM.DD HH:MM 동기화됨" · "아직 동기화 안 함" | 응답 새로 가져오기 | `components/survey-sync-box.tsx:35,39,61,63`, `components/thank-you-mail-page.tsx:306,430` | 5장 버튼 예시에 있음 |
+| 동기화 (버튼) · "MM.DD HH:MM 동기화됨" · "아직 동기화 안 함" · 결과 "동기화 완료 · 새 응답 N건 / 새 응답 없음" | 응답 새로 가져오기, 응답을 새로 가져왔어요 | `components/survey-sync-box.tsx:35,39,61,63`, `components/thank-you-mail-page.tsx:306,430` | 5장 버튼 예시에 있음 |
 | 기본 문안 복원 (텍스트 버튼) · "기본 문안으로 복원할까요?" | 기본 문안으로 되돌리기 | `components/thank-you-mail-page.tsx:493` | 5장 버튼 예시에 있음 |
 | 예약 발송 (주요 버튼) · "예약 발송을 걸었어요 / 취소했어요" · 확인창 "감사 메일 예약 발송" | 예약 발송 승인 | `components/thank-you-mail-page.tsx:378,396,505,514,816` | 5장 버튼 예시에 있음 (지금 발송과 짝) |
-| 참석 명단 수정 (대상 편집 버튼 · 업로드 창 제목) | 명단 수정 (7caf1fa) | `components/thank-you-mail-page.tsx:760,854` | **없음** |
-| 설문 요청 포함 / 설문 요청 미포함 (받는 사람 구분, 미리보기 묶음) | — (6-3에서 "설문 요청"은 유지로 정리) | `components/thank-you-mail-page.tsx:425,854`, `components/thank-you-mail-preview.tsx:151-154` | **없음** |
-| 업로드 (참석 명단 업로드 · 만족도 설문 응답 업로드 · 파일 업로드 · 응답 파일 업로드) | 올리기, 참석 명단 올리기 | `components/thank-you-mail-page.tsx:448-461,760`, `components/survey-sync-box.tsx:38,43,75` | 2-2 용어표에 있음 |
+| 참석 명단 수정 (대상 편집 버튼 · 업로드 창 제목) | 명단 수정 (7caf1fa) | `components/thank-you-mail-page.tsx:760,854` | 2-2 용어표에 추가 · **해결(6-5)** |
+| 설문 요청 포함 / 설문 요청 미포함 (받는 사람 구분, 미리보기 묶음) | — (6-3에서 "설문 요청"은 유지로 정리) | `components/thank-you-mail-page.tsx:425,854`, `components/thank-you-mail-preview.tsx:151-154` | 2-2 용어표에 추가 · **해결(6-5)** |
+| 업로드 (참석 명단 업로드 · 만족도 설문 응답 업로드 · 파일 업로드) | 올리기, 참석 명단 올리기, 응답 파일 업로드(→ 파일 업로드, 6-5) | `components/thank-you-mail-page.tsx:448-461,760`, `components/survey-sync-box.tsx:38,43,75` | 2-2 용어표에 있음 |
 | 만족도 설문 관리 (창 제목 · 여는 버튼) | 만족도 조사 관리 | `components/survey-management-modal.tsx:120`, `components/thank-you-mail-page.tsx:432,481` | 2-2 "만족도 설문"은 있음, 창 이름은 없음 |
 | 발송 시뮬레이션 배지 (화면 머리) | — | `components/thank-you-mail-page.tsx:577`, `components/status-text.tsx` `SimulationBadge` | 7장에 있음 |
 | 연결 시뮬레이션 배지 (응답 시트 연결) | — | `components/survey-sync-box.tsx:17` | 7장에 있음 |
@@ -296,8 +296,8 @@ API 응답의 키 이름이다. 화면 문구가 아니므로 바꾸려면 백�
 
 | 곳 | 내용 | 제안 |
 |---|---|---|
-| 2-2 용어표 | "참석 명단 수정", "설문 요청 포함/미포함" 이 없음. 화면 안에서는 한 이름으로 맞춰져 있음 | 용어표에 추가 (참석 명단 수정의 쓰지 않는 말: 명단 수정) |
-| `components/thank-you-mail-page.tsx:43`, `:306` | 버튼은 [동기화]인데 안내 문구는 "응답을 새로 가져왔어요", "응답을 가져와 주세요" | 5장 "확인창·안내 문구 안에서도 같은 이름" 기준이면 "동기화했어요" 쪽으로 (화면 수정 단계에서) |
-| `components/survey-sync-box.tsx:38,43` vs `:75` | 같은 동작(응답 파일 업로드 창 열기)이 한 줄 모양에서는 "파일 업로드", 넓은 모양에서는 "응답 파일 업로드" | 5장 "같은 동작에는 같은 문구" — 하나로 맞출지 확인 |
+| 2-2 용어표 | "참석 명단 수정", "설문 요청 포함/미포함" 이 없었음 | **해결(6-5)**: 용어표에 추가 (참석 명단 수정은 창 제목·버튼 같은 이름, 쓰지 않는 말: 명단 수정) |
+| `components/thank-you-mail-page.tsx:43`, `:306` | 버튼은 [동기화]인데 안내 문구는 "응답을 새로 가져왔어요", "응답을 가져와 주세요" | **해결(6-5)**: "동기화 완료 · 새 응답 N건"(없으면 "새 응답 없음"), "[동기화]를 눌러 주세요" |
+| `components/survey-sync-box.tsx:38,43` vs `:75` | 같은 동작(응답 파일 업로드 창 열기)이 한 줄 모양에서는 "파일 업로드", 넓은 모양에서는 "응답 파일 업로드" | **해결(6-5)**: "파일 업로드"로 통일 |
 | `components/thank-you-mail-page.tsx:29` | 단계 표시는 "명단 업로드", 버튼·창 제목은 "참석 명단 업로드" | 단계 칸이 좁아 줄인 것으로 보임. 유지 여부 확인 |
 | 코드 주석 `thank-you-mail-page.tsx:40,157,187`, `lib/thanks-api.ts:108`, `survey-management-modal.tsx:14` | "가져오기" (화면에는 안 보임) | 화면 문구가 아니라 그대로 둠 |

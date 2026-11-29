@@ -37,10 +37,11 @@ function shortTime(value?: string) { return value ? value.slice(0, 16) : ""; }
 const TEXT_FIELDS = ["subjectTemplate", "bodyTemplate", "surveyAskBlock"] as const;
 function settingsDraftOf(settings: ThanksMailSettings): SettingsDraft { return { surveyUrl: settings.surveyUrl, slidesUrl: settings.slidesUrl, slidesShared: settings.slidesShared, unsharedReason: settings.unsharedReason }; }
 function sameSettings(a: SettingsDraft, b: SettingsDraft) { return a.surveyUrl === b.surveyUrl && a.slidesShared === b.slidesShared && (!a.slidesShared || a.slidesUrl === b.slidesUrl) && (a.slidesShared || a.unsharedReason === b.unsharedReason); }
-/** 가져오기 결과 안내 문구 (자동 가져오기면 앞에 한 줄) */
-function pullNotice(result: SurveyPullResult, auto: boolean): SyncNotice {
-  const lines = [`새 응답 ${result.newResponses}건 · 설문 요청이 빠진 사람 ${result.surveyAskRemoved}명 · 승인 무효 ${result.invalidatedCount}명`];
-  if (auto) lines.unshift("행사를 열 때 응답을 새로 가져왔어요.");
+/** 동기화 결과 안내 문구 ([동기화] 버튼·행사를 열 때 자동 동기화 공통) */
+function pullNotice(result: SurveyPullResult): SyncNotice {
+  const lines = [result.newResponses
+    ? `동기화 완료 · 새 응답 ${result.newResponses}건 · 설문 요청이 빠진 사람 ${result.surveyAskRemoved}명 · 승인 무효 ${result.invalidatedCount}명`
+    : "동기화 완료 · 새 응답 없음"];
   if (result.draftsFrozen && result.newResponses) lines.push("발송 완료된 행사라 초안은 바뀌지 않았어요.");
   return { tone: result.invalidatedCount ? "warning" : "complete", lines };
 }
@@ -154,11 +155,11 @@ export function ThankYouMailPage() {
     });
   }
 
-  /** 응답 새로 가져오기 (시뮬레이션). auto=true 면 새 응답이 있을 때만 안내 */
+  /** 동기화 (시뮬레이션). auto=true(행사를 열 때 자동)면 새 응답이 있을 때만 안내 */
   function runPull(id: string, auto: boolean) {
     return pullSurveySync(id).then((result) => {
-      if (!auto || result.newResponses > 0) setSyncNotices((current) => ({ ...current, [id]: pullNotice(result, auto) }));
-      if (auto && result.newResponses > 0) setNotice({ eventId: id, area: "sync", ...pullNotice(result, true) });
+      if (!auto || result.newResponses > 0) setSyncNotices((current) => ({ ...current, [id]: pullNotice(result) }));
+      if (auto && result.newResponses > 0) setNotice({ eventId: id, area: "sync", ...pullNotice(result) });
       if (result.newResponses > 0) { setSurveyRefresh((n) => n + 1); void loadDetail(id); void fetchList(); }
       return loadSync(id);
     }).catch((error) => {
@@ -184,7 +185,7 @@ export function ThankYouMailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eventId]);
 
-  // 자동 가져오기: 행사를 고를 때 한 번, 응답 시트가 연결돼 있고 행사가 끝났고 아직 안 보냈으면
+  // 자동 동기화: 행사를 고를 때 한 번, 응답 시트가 연결돼 있고 행사가 끝났고 아직 안 보냈으면
   const syncStatus = syncs[eventId]?.status;
   useEffect(() => {
     const row = list.status === "ready" ? list.data.find((item) => item.eventId === eventId) : undefined;
@@ -303,7 +304,7 @@ export function ThankYouMailPage() {
     try {
       const data = await saveSurveySync(id, { connected: true, sheetUrl });
       setSyncs((current) => ({ ...current, [id]: { status: "ready", data } }));
-      setSyncNotices((current) => ({ ...current, [id]: { tone: "complete", lines: ["응답 시트를 연결했어요. [동기화]를 눌러 응답을 가져와 주세요."] } }));
+      setSyncNotices((current) => ({ ...current, [id]: { tone: "complete", lines: ["응답 시트를 연결했어요. [동기화]를 눌러 주세요."] } }));
     } catch (error) {
       setSyncNotices((current) => ({ ...current, [id]: { tone: "danger", lines: [errorMessage(error)] } }));
     } finally {

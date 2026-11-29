@@ -72,6 +72,6 @@ export function SurveySyncBox({ sync, status, busy, notice, compact = false, onC
       </div>
       {url && !isHttpUrl(url) && <small className="form-help">http:// 또는 https:// 로 시작하고 공백·&apos;@&apos;가 없는 주소를 넣어 주세요.</small>}
     </>}
-    <button className="text-button survey-sync-upload" type="button" onClick={onUploadFile} disabled={busy}><Upload size={13} /> 응답 파일 업로드</button>
+    <button className="text-button survey-sync-upload" type="button" onClick={onUploadFile} disabled={busy}><Upload size={13} /> 파일 업로드</button>
   </div>;
 }
