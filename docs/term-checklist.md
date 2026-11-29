@@ -20,6 +20,7 @@
 - **해결(5단계, 홈 화면 API 연결)**: 줄 단위 9건, 영어 문구 1건 (`dashboard-home.tsx`·`dashboard-data.ts`를 다시 쓰고 `event-followup-card.tsx`·`schedule-item.tsx`·`task-summary-card.tsx`를 삭제)
 - **해결(6-3단계, 감사 메일 화면 재배치)**: `thank-you-mail-page.tsx` 줄 단위 5건(영어 `RECIPIENTS` 포함), "설문 요청" 6건은 유지로 정리. 줄 번호는 6-3 이전 기준. `survey-management-modal.tsx` 항목은 6-4에서 해결
 - **해결(6-4단계, 만족도 설문 관리 창)**: `survey-management-modal.tsx` 줄 단위 2건("만족도 조사 관리" → "만족도 설문 관리", "전체 참석자" → "참석한 참가자"), 영어 문구 2건(`SURVEY MANAGEMENT`·`SURVEY RESPONSE` 삭제). 응답 엑셀 파일 이름도 `만족도설문_응답`으로. 감사 메일 관련 남은 항목 없음 (`lib/thank-you-mail-data.ts` 4건은 맞춤 메일·행사 성과 화면이 쓰는 예시 데이터라 남음)
+- **정리(6-5단계, 감사 메일 마무리)**: 6-1~6-4f 에서 감사 메일 화면이 정한 이름을 6장에 모았다. DESIGN_RULES 용어표·버튼 규칙과 어긋나는 곳은 6-2에 적었다 (화면은 고치지 않음). 홈에는 "감사 메일 작성 대기" 줄을 더했다 (`dashboard-home.tsx`)
 
 ## 1. 옛 메뉴 이름
 
@@ -271,3 +272,32 @@ API 응답의 키 이름이다. 화면 문구가 아니므로 바꾸려면 백�
 | `lib/dashboard-data.ts:6` | `attendees` | — | 참석자 수(예시 데이터). 이름은 유지해도 무방 |
 
 `branchLabel` 같은 백엔드 생성 문구는 `backend/app/*.py` 안에 있어서 이번 검색 범위에서 빠졌다. 백엔드 용어를 정리할 때 따로 찾는다.
+
+## 6. 감사 메일 화면에서 정한 이름 (6-1~6-4f, 6-5에 정리)
+
+줄 번호는 6-5 시점 기준. "DESIGN_RULES"는 `frontend/DESIGN_RULES.md` 에 이미 적혀 있는지다.
+
+### 6-1. 이름 목록
+
+| 쓰는 말 | 예전 이름 | 쓰는 곳 | DESIGN_RULES |
+|---|---|---|---|
+| 동기화 (버튼) · "MM.DD HH:MM 동기화됨" · "아직 동기화 안 함" | 응답 새로 가져오기 | `components/survey-sync-box.tsx:35,39,61,63`, `components/thank-you-mail-page.tsx:306,430` | 5장 버튼 예시에 있음 |
+| 기본 문안 복원 (텍스트 버튼) · "기본 문안으로 복원할까요?" | 기본 문안으로 되돌리기 | `components/thank-you-mail-page.tsx:493` | 5장 버튼 예시에 있음 |
+| 예약 발송 (주요 버튼) · "예약 발송을 걸었어요 / 취소했어요" · 확인창 "감사 메일 예약 발송" | 예약 발송 승인 | `components/thank-you-mail-page.tsx:378,396,505,514,816` | 5장 버튼 예시에 있음 (지금 발송과 짝) |
+| 참석 명단 수정 (대상 편집 버튼 · 업로드 창 제목) | 명단 수정 (7caf1fa) | `components/thank-you-mail-page.tsx:760,854` | **없음** |
+| 설문 요청 포함 / 설문 요청 미포함 (받는 사람 구분, 미리보기 묶음) | — (6-3에서 "설문 요청"은 유지로 정리) | `components/thank-you-mail-page.tsx:425,854`, `components/thank-you-mail-preview.tsx:151-154` | **없음** |
+| 업로드 (참석 명단 업로드 · 만족도 설문 응답 업로드 · 파일 업로드 · 응답 파일 업로드) | 올리기, 참석 명단 올리기 | `components/thank-you-mail-page.tsx:448-461,760`, `components/survey-sync-box.tsx:38,43,75` | 2-2 용어표에 있음 |
+| 만족도 설문 관리 (창 제목 · 여는 버튼) | 만족도 조사 관리 | `components/survey-management-modal.tsx:120`, `components/thank-you-mail-page.tsx:432,481` | 2-2 "만족도 설문"은 있음, 창 이름은 없음 |
+| 발송 시뮬레이션 배지 (화면 머리) | — | `components/thank-you-mail-page.tsx:577`, `components/status-text.tsx` `SimulationBadge` | 7장에 있음 |
+| 연결 시뮬레이션 배지 (응답 시트 연결) | — | `components/survey-sync-box.tsx:17` | 7장에 있음 |
+| 감사 메일 작성 대기 (홈 처리 대기 줄, 6-5 추가) | — | `components/dashboard-home.tsx` `TASK_LABEL_OVERRIDE` | 상태 문구 "작성 대기"(warning)만 있음 |
+
+### 6-2. DESIGN_RULES 와 어긋나거나 확인할 곳
+
+| 곳 | 내용 | 제안 |
+|---|---|---|
+| 2-2 용어표 | "참석 명단 수정", "설문 요청 포함/미포함" 이 없음. 화면 안에서는 한 이름으로 맞춰져 있음 | 용어표에 추가 (참석 명단 수정의 쓰지 않는 말: 명단 수정) |
+| `components/thank-you-mail-page.tsx:43`, `:306` | 버튼은 [동기화]인데 안내 문구는 "응답을 새로 가져왔어요", "응답을 가져와 주세요" | 5장 "확인창·안내 문구 안에서도 같은 이름" 기준이면 "동기화했어요" 쪽으로 (화면 수정 단계에서) |
+| `components/survey-sync-box.tsx:38,43` vs `:75` | 같은 동작(응답 파일 업로드 창 열기)이 한 줄 모양에서는 "파일 업로드", 넓은 모양에서는 "응답 파일 업로드" | 5장 "같은 동작에는 같은 문구" — 하나로 맞출지 확인 |
+| `components/thank-you-mail-page.tsx:29` | 단계 표시는 "명단 업로드", 버튼·창 제목은 "참석 명단 업로드" | 단계 칸이 좁아 줄인 것으로 보임. 유지 여부 확인 |
+| 코드 주석 `thank-you-mail-page.tsx:40,157,187`, `lib/thanks-api.ts:108`, `survey-management-modal.tsx:14` | "가져오기" (화면에는 안 보임) | 화면 문구가 아니라 그대로 둠 |
