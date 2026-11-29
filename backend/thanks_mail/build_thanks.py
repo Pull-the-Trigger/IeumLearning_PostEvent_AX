@@ -10,6 +10,7 @@
 - 대상: 각 행사의 참석자(attended=Y) 전원, 수신 동의와 상관없이. 제외 행사(E07 등)는 뺀다.
 - 한 사람이 여러 행사에 참석했으면 행사마다 한 통.
 - 같은 행사 설문에 이메일을 적고 행사 당일 응답한 사람(현장 QR)은 설문 요청 대신 응답 감사 문단을 넣는다.
+  (이 CLI 의 CSV 는 검토용. DB 초안은 db_draft_rows() 가 DB 에 들어온 응답(기준일까지, 현장·메일 링크 상관없음)으로 정함)
 
 - 본문의 {자료 문단} 자리에는 발표 자료 공유 여부에 따라 세 문단 중 하나가 들어간다
   (자료 공유 / 자료 미공유 강사 요청 / 자료 미공유 기타). 이 CLI 는 모든 행사를 '공유'로 만든다.
@@ -239,6 +240,46 @@ def merged_settings(con, event_id):
     out = {f: text[f] for f in TEXT_FIELDS}
     out.update({k: mail[k] for k in ("survey_url", "slides_url", "slides_shared", "unshared_reason")})
     return out
+
+
+def db_draft_rows(con, event_id, t, created_at):
+    """DB 기준 그 행사 감사 메일 초안 행 목록 (mail_drafts 열 모양).
+
+    받는 사람 = participation 참석(Y, 테스트 아님) 전원, 이름·회사·직함·동의는 customers (CSV 초안과 같은 값).
+    설문 응답 = surveys 에 그 행사·이메일 응답이 있고 응답일 <= t 이면 설문 요청 대신 응답 감사 문단.
+    제목·본문 = merged_settings + render_with_settings, 보내는 사람·발송 기한 = config.json.
+    """
+    from datetime import timedelta as _td
+    cfg = read_config()
+    if event_id in set(cfg.get("exclude_events", [])):
+        return []
+    ev = con.execute("SELECT event_name, event_date FROM events WHERE event_id = ?", [event_id]).fetchone()
+    if ev is None or not ev["event_date"]:
+        return []
+    responded = {r[0] for r in con.execute(
+        "SELECT DISTINCT email FROM surveys WHERE event_id = ? AND email IS NOT NULL AND response_date <= ?",
+        [event_id, t.isoformat()])}
+    people = con.execute(
+        "SELECT p.email, c.name, c.company, c.title, c.consent FROM participation p"
+        " JOIN customers c ON c.email = p.email"
+        " WHERE p.event_id = ? AND p.attended = 'Y' AND p.is_test = 0 ORDER BY p.email", [event_id]).fetchall()
+    settings = merged_settings(con, event_id)
+    days_after, by_time = int(cfg.get("send_by_days_after", 1)), cfg.get("send_by_time", "12:00")
+    send_by = f"{(date.fromisoformat(ev['event_date']) + _td(days=days_after)).isoformat()} {by_time}"
+    sender = (cfg.get("sender") or "").strip()
+    from backend.db.conn import body_hash
+    rows = []
+    for p in people:
+        include = p["email"] not in responded
+        subject, body = render_with_settings(settings, name=p["name"], title=p["title"], event_name=ev["event_name"],
+                                             event_date=ev["event_date"], include_survey=include)
+        extra = {"survey_included": "Y" if include else "N", "consent": p["consent"]}
+        rows.append({"draft_id": f"thanks:{event_id}:{p['email']}", "mail_type": "thanks", "event_id": event_id,
+                     "email": p["email"], "name": p["name"], "company": p["company"], "title": p["title"],
+                     "sender": sender, "subject": subject, "body": body, "send_by": send_by,
+                     "body_hash": body_hash(subject, body), "extra": json.dumps(extra, ensure_ascii=False),
+                     "created_at": created_at})
+    return rows
 
 
 def lint(text):

@@ -3,7 +3,7 @@
   "send_by_days_after": 1,
   "send_by_time": "12:00",
   "exclude_events": ["E07"],
-  "initial_uploads": {"attendance": ["E01", "E02", "E03", "E04", "E05"]},
+  "initial_uploads": {"attendance": ["E01", "E02", "E03", "E04", "E05"], "survey_until": "2026-09-17"},
   "links": {
     "E01": {"slides": "https://example.com/slides/E01", "survey": "https://example.com/survey/E01"},
     "E02": {"slides": "https://example.com/slides/E02", "survey": "https://example.com/survey/E02"},

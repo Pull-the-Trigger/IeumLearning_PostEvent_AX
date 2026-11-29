@@ -1,0 +1,182 @@
+"""행사 데이터 반영 공통 함수 (참석 명단 업로드 · 설문 응답 가져오기 · load.py 가 같이 씀).
+
+- replace_event_participation  그 행사 참석 명단 교체 + 사람(customers)·회사(companies) 갱신
+- update_event_counts          events 신청·참석 인원을 participation 에서 다시 계산
+- refresh_survey_matched       surveys.matched (이메일이 참가자 명단에 있는지) 다시 계산
+- insert_new_surveys           아직 없는 설문 응답만 추가 (중복 판정 = survey_key)
+- sync_thanks_drafts           그 행사 감사 메일 초안을 DB 기준으로 다시 맞춤 (바뀐 사람만 승인 무효)
+
+정제·정규화는 backend/data/build_profile.py 함수를 그대로 씁니다. 트랜잭션은 부르는 쪽이 관리합니다.
+"""
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[2]
+for p in (ROOT, ROOT / "backend" / "data"):  # build_profile 이 classify_industry 를 바로 import 함
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+import build_profile as bp  # noqa: E402
+from backend.thanks_mail import build_thanks as bt  # noqa: E402
+
+PART_COLS = bp.PARTICIPATION_COLS
+CUSTOMER_COLS = ["email", "name", "company", "company_key", "title", "consent", "first_event_id", "last_event_id"]
+SURVEY_COLS = ["survey_id", "event_id", "response_date", "q1_satisfaction", "q2_helpfulness", "q3_recommend",
+               "q4_helpful_content", "q5_wanted_topic", "q6_adoption", "q7_contact_wish", "email", "matched"]
+KEY_COLS = SURVEY_COLS[1:11]  # survey_id·matched 를 뺀 응답 내용
+
+
+def _events_df(con):
+    return pd.DataFrame([dict(r) for r in con.execute("SELECT event_id, event_date FROM events")],
+                        columns=["event_id", "event_date"])
+
+
+def _nan_to_none(v):
+    return None if bp.is_blank(v) else v
+
+
+# ---- 참석 명단 ----
+
+def replace_event_participation(con, event_id, rows):
+    """그 행사 participation 을 rows 로 교체. rows 사람과 원래 있던 사람의 customers 를 최근 행사 기준으로 다시 계산,
+    없는 회사는 companies 에 추가 (산업군은 확정 사전·지난 LLM 결과만, 새로 LLM 호출 안 함)."""
+    old = {r[0] for r in con.execute("SELECT email FROM participation WHERE event_id = ?", [event_id])}
+    new = [{c: r.get(c) for c in PART_COLS} for r in rows]
+    emails = old | {r["email"] for r in new}
+    marks = ",".join("?" * len(emails)) or "''"
+    others = [dict(r) for r in con.execute(
+        f"SELECT {', '.join(PART_COLS)} FROM participation WHERE event_id != ? AND is_test = 0 AND email IN ({marks})",
+        [event_id, *emails])]
+    combined = pd.DataFrame(others + [r for r in new if not r["is_test"]], columns=PART_COLS)
+    if len(combined):
+        cust = bp.build_customers(combined, _events_df(con))
+        have = {r[0] for r in con.execute("SELECT company_key FROM companies")}
+        need = cust[cust["company_key"].notna() & ~cust["company_key"].isin(have)]
+        if len(need):
+            start = len(bp.errors)
+            comp = bp.build_companies(combined, need, bp.ci.load_ksic(), classify=False)
+            bp.take_errors(start)
+            for r in bp.records(comp):
+                con.execute("INSERT OR IGNORE INTO companies (company_key, company_name, domain, industry_major,"
+                            " industry_mid, industry_source) VALUES (?, ?, ?, ?, ?, ?)",
+                            [r["company_key"], r["company_name"], r["domain"], r["industry_major"],
+                             r["industry_mid"], r["industry_source"]])
+        for r in bp.records(cust):
+            con.execute(
+                f"INSERT INTO customers ({', '.join(CUSTOMER_COLS)}) VALUES ({', '.join('?' * len(CUSTOMER_COLS))})"
+                " ON CONFLICT(email) DO UPDATE SET name = excluded.name, company = excluded.company,"
+                " company_key = excluded.company_key, title = excluded.title, consent = excluded.consent,"
+                " first_event_id = excluded.first_event_id, last_event_id = excluded.last_event_id",
+                [_nan_to_none(r[c]) for c in CUSTOMER_COLS])
+    con.execute("DELETE FROM participation WHERE event_id = ?", [event_id])
+    con.executemany(f"INSERT INTO participation ({', '.join(PART_COLS)}) VALUES ({', '.join('?' * len(PART_COLS))})",
+                    [[int(r[c]) if c == "is_test" else r[c] for c in PART_COLS] for r in new])
+
+
+def update_event_counts(con, event_id):
+    con.execute("UPDATE events SET applied_count = (SELECT COUNT(*) FROM participation WHERE event_id = ?),"
+                " attended_count = (SELECT COUNT(*) FROM participation WHERE event_id = ? AND attended = 'Y')"
+                " WHERE event_id = ?", [event_id, event_id, event_id])
+
+
+# ---- 설문 응답 ----
+
+def refresh_survey_matched(con):
+    """build_profile 과 같은 규칙: 이메일이 (테스트 아닌) 참가자 명단에 있으면 Y."""
+    con.execute("UPDATE surveys SET matched = CASE WHEN email IN"
+                " (SELECT email FROM participation WHERE is_test = 0) THEN 'Y' ELSE 'N' END")
+
+
+def survey_key(r):
+    """같은 응답 판정 키 (행사·응답일·Q1~Q7·이메일). 시뮬레이션 원본과 파일 업로드에 같이 씀."""
+    raw = json.dumps([r.get(c) for c in KEY_COLS], ensure_ascii=False)
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()
+
+
+def existing_survey_keys(con, event_id=None):
+    sql = f"SELECT {', '.join(KEY_COLS)} FROM surveys"
+    args = []
+    if event_id:
+        sql += " WHERE event_id = ?"
+        args.append(event_id)
+    return {survey_key(dict(r)) for r in con.execute(sql, args)}
+
+
+def prepare_surveys(con, rows):
+    """파싱한 응답 → 저장할 모양. customers 에 없는 이메일은 연결할 수 없어 비움(외래 키). (행 목록, 비운 수)."""
+    known = {r[0] for r in con.execute("SELECT email FROM customers")}
+    out, unknown = [], 0
+    for r in rows:
+        r = {c: r.get(c) for c in KEY_COLS}
+        if r["email"] and r["email"] not in known:
+            r["email"], unknown = None, unknown + 1
+        out.append(r)
+    return out, unknown
+
+
+def insert_new_surveys(con, rows):
+    """prepare_surveys 결과 중 아직 없는 응답만 추가. 돌려주는 값: 새로 넣은 행 목록."""
+    have = existing_survey_keys(con)
+    added = []
+    for r in rows:
+        k = survey_key(r)
+        if k in have:
+            continue
+        have.add(k)
+        con.execute(f"INSERT INTO surveys ({', '.join(SURVEY_COLS)}) VALUES ({', '.join('?' * len(SURVEY_COLS))})",
+                    [f"R{k[:10]}", *[r[c] for c in KEY_COLS], "N"])
+        added.append(r)
+    return added
+
+
+# ---- 감사 메일 초안 ----
+
+def sync_thanks_drafts(con, event_id, t, now):
+    """그 행사 감사 메일 초안을 DB 기준(build_thanks.db_draft_rows)으로 맞춤.
+
+    - 발송 완료(원본 기록 포함) 행사에 초안이 이미 있으면 손대지 않음 (frozen)
+    - 참석 명단 업로드 기록이 없는 행사는 초안을 두지 않음
+    - 같은 draft_id 는 바뀐 경우만 UPDATE, 새 사람 INSERT, 빠진 사람 DELETE. 승인 기록은 그대로 두므로
+      body_hash 가 바뀐 사람만 승인 무효 (기존 규칙)
+    """
+    from backend.app import mail_approvals as ma
+    from backend.app import thanks as th
+
+    out = {"created": 0, "updated": 0, "removed": 0, "askRemoved": 0, "invalidated": 0, "frozen": False}
+    ev = con.execute(f"SELECT {th.EVENT_COLS} FROM events WHERE event_id = ?", [event_id]).fetchone()
+    if ev is None:
+        return out
+    rows = ma.load_rows(con, "thanks", event_id)
+    upload = th.load_uploads(con).get(event_id)
+    st = th.event_status(dict(ev), rows, upload, t, now)
+    if st["status"] == "sent" and rows:
+        out["frozen"] = True
+        return out
+    desired = bt.db_draft_rows(con, event_id, t, now) if upload is not None else []
+    existing = {r["draft_id"]: r for r in rows}
+    want = {d["draft_id"] for d in desired}
+    for draft_id in set(existing) - want:
+        con.execute("DELETE FROM mail_drafts WHERE draft_id = ?", [draft_id])
+        out["removed"] += 1
+    cols = ["name", "company", "title", "sender", "subject", "body", "send_by", "body_hash", "extra"]
+    for d in desired:
+        old = existing.get(d["draft_id"])
+        if old is None:
+            con.execute(f"INSERT INTO mail_drafts ({', '.join(d)}) VALUES ({', '.join('?' * len(d))})", list(d.values()))
+            out["created"] += 1
+            continue
+        if all(old[c] == d[c] for c in cols):
+            continue
+        con.execute(f"UPDATE mail_drafts SET {', '.join(c + ' = ?' for c in cols)} WHERE draft_id = ?",
+                    [d[c] for c in cols] + [d["draft_id"]])
+        out["updated"] += 1
+        before = json.loads(old["extra"] or "{}").get("survey_included")
+        if before == "Y" and json.loads(d["extra"])["survey_included"] == "N":
+            out["askRemoved"] += 1
+        if old.get("a_status") and old["a_body_hash"] == old["body_hash"] and d["body_hash"] != old["body_hash"]:
+            out["invalidated"] += 1
+    return out

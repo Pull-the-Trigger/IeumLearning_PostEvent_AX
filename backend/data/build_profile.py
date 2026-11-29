@@ -196,48 +196,73 @@ def to_int(v):
 
 
 # ---------------------------------------------------------------- 표 변환
+PARTICIPATION_COLS = ["event_id", "email", "name", "company", "company_raw", "title", "pre_question",
+                      "attended", "consent", "note", "source_file", "source_row", "is_test"]
+
+
+def file_event_id(fname):
+    """파일 이름의 행사 ID (01_참가자명단_E06_… → 'E06'). 없으면 None."""
+    m = re.search(r"_(E\d+)_", fname)
+    return m.group(1) if m else None
+
+
+def parse_participation_file(src, fname, event_id):
+    """참가자 명단 파일 하나 → (행 목록, 열 변환 단계, 이메일 열이 있는지). src = 경로 또는 파일 객체.
+    오류는 전역 errors 에 쌓임 (API 에서는 take_errors 로 꺼냄)."""
+    df = pd.read_excel(src, dtype=object)
+    mapping, steps = map_columns(df, "participation", fname)
+    if "email" not in mapping.values():
+        err(fname, "이메일 열을 찾지 못함 → 통합 프로필에 넣을 수 없음")
+        return [], steps, False
+    inv = {v: k for k, v in mapping.items()}
+    rows = []
+    for i, r in df.iterrows():
+        excel_row = i + 2  # 머리글이 1행
+        get = lambda f: r[inv[f]] if f in inv else None
+        rec = {
+            "event_id": event_id,
+            "email": norm_email(get("email")),
+            "name": clean(get("name")),
+            "company": norm_company(get("company")),
+            "company_raw": clean(get("company")),
+            "title": clean(get("title")),
+            "pre_question": clean(get("pre_question")),
+            "attended": convert_value(get("attended"), "attended", fname, excel_row, inv.get("attended")),
+            "consent": convert_value(get("consent"), "consent", fname, excel_row, inv.get("consent")),
+            "note": clean(get("note")),
+            "source_file": unicodedata.normalize("NFC", fname),  # Mac 파일 이름의 한글 자모 분리(NFD) 정리
+            "source_row": excel_row,
+            "is_test": event_id in MAP["test_events"],
+        }
+        for f in MAP["required"]["participation"]:
+            if rec[f] is None:
+                err(fname, f"필수값 누락: {f}", row=excel_row, column=inv.get(f, f))
+        rows.append(rec)
+    return rows, steps, True
+
+
+def take_errors(start):
+    """errors[start:] 를 꺼내고 전역 목록에서 지움 (API 한 번 호출 분량만 돌려줌)."""
+    out = errors[start:]
+    del errors[start:]
+    return out
+
+
 def load_participation(raw_dir):
     rows, steps_by_file, no_email = [], {}, []
     for path in sorted(glob.glob(os.path.join(raw_dir, "01_*.xlsx"))):
         fname = os.path.basename(path)
-        m = re.search(r"_(E\d+)_", fname)
-        if not m:
+        event_id = file_event_id(fname)
+        if not event_id:
             err(fname, "파일 이름에서 행사 ID(E00)를 찾지 못함")
             continue
-        event_id = m.group(1)
-        df = pd.read_excel(path, dtype=object)
-        mapping, steps = map_columns(df, "participation", fname)
+        recs, steps, has_email = parse_participation_file(path, fname, event_id)
         steps_by_file[fname] = steps
-        if "email" not in mapping.values():
-            err(fname, "이메일 열을 찾지 못함 → 통합 프로필에 넣을 수 없음")
+        if not has_email:
             no_email.append(fname)
             continue
-        inv = {v: k for k, v in mapping.items()}
-        for i, r in df.iterrows():
-            excel_row = i + 2  # 머리글이 1행
-            get = lambda f: r[inv[f]] if f in inv else None
-            rec = {
-                "event_id": event_id,
-                "email": norm_email(get("email")),
-                "name": clean(get("name")),
-                "company": norm_company(get("company")),
-                "company_raw": clean(get("company")),
-                "title": clean(get("title")),
-                "pre_question": clean(get("pre_question")),
-                "attended": convert_value(get("attended"), "attended", fname, excel_row, inv.get("attended")),
-                "consent": convert_value(get("consent"), "consent", fname, excel_row, inv.get("consent")),
-                "note": clean(get("note")),
-                "source_file": unicodedata.normalize("NFC", fname),  # Mac 파일 이름의 한글 자모 분리(NFD) 정리
-                "source_row": excel_row,
-                "is_test": event_id in MAP["test_events"],
-            }
-            for f in MAP["required"]["participation"]:
-                if rec[f] is None:
-                    err(fname, f"필수값 누락: {f}", row=excel_row, column=inv.get(f, f))
-            rows.append(rec)
-    cols = ["event_id", "email", "name", "company", "company_raw", "title", "pre_question",
-            "attended", "consent", "note", "source_file", "source_row", "is_test"]
-    return pd.DataFrame(rows, columns=cols), steps_by_file, no_email
+        rows += recs
+    return pd.DataFrame(rows, columns=PARTICIPATION_COLS), steps_by_file, no_email
 
 
 def load_events(raw_dir):
@@ -255,7 +280,14 @@ def load_events(raw_dir):
 
 def load_surveys(raw_dir):
     path = glob.glob(os.path.join(raw_dir, "02_*.xlsx"))[0]
-    df, fname = read_table(path, "survey", sheet="응답")
+    return pd.DataFrame(parse_surveys_file(path, os.path.basename(path)))
+
+
+def parse_surveys_file(src, fname):
+    """만족도 설문 파일('응답' 시트) → 응답 목록 (survey_id 는 파일 안 순서 S001~). src = 경로 또는 파일 객체."""
+    df = pd.read_excel(src, sheet_name="응답", dtype=object)
+    mapping, _ = map_columns(df, "survey", fname)
+    df = df[list(mapping)].rename(columns=mapping)
     out = []
     for i, r in df.iterrows():
         row = i + 2
@@ -272,7 +304,7 @@ def load_surveys(raw_dir):
             "q7_contact_wish": convert_value(r.get("q7_contact_wish"), "yes_no", fname, row, "Q7 연락 희망"),
             "email": norm_email(r.get("email")),
         })
-    return pd.DataFrame(out)
+    return out
 
 
 def load_interactions(raw_dir, part):

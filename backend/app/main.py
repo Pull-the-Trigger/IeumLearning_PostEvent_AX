@@ -15,6 +15,7 @@ from backend.app.dashboard import router as dashboard_router
 from backend.app.personal_content import router as personal_content_router
 from backend.app.personal_mail import router as personal_mail_router
 from backend.app.thanks import router as thanks_router
+from backend.app.uploads import router as uploads_router
 from backend.db.conn import connect, demo_today, read_env, today
 
 DEFAULT_CORS_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
@@ -35,6 +36,7 @@ app.add_middleware(CORSMiddleware, allow_origins=cors_origins(), allow_methods=[
 app.include_router(personal_mail_router)  # 개인 맞춤 메일 화면 (backend/app/personal_mail.py)
 app.include_router(personal_content_router)  # 개인 맞춤 콘텐츠 화면 (backend/app/personal_content.py)
 app.include_router(thanks_router)  # 감사 메일 승인 (backend/app/thanks.py)
+app.include_router(uploads_router)  # 참석 명단·설문 응답 업로드, 설문 응답 가져오기 (backend/app/uploads.py)
 app.include_router(dashboard_router)  # 홈 화면 집계 (backend/app/dashboard.py)
 
 

@@ -4,7 +4,8 @@
 -- - 여러 번 실행해도 됩니다 (CREATE ... IF NOT EXISTS).
 -- - 외래 키는 SQLite 연결마다 켜야 합니다:  PRAGMA foreign_keys = ON;
 -- - 데이터 넣는 순서: events → companies → customers → participation → surveys → interactions, contents → mail_drafts
--- - load.py 가 비우지 않는 표: mail_approvals, thanks_settings, event_uploads, event_mail_settings
+-- - load.py 가 비우지 않는 표: mail_approvals, thanks_settings, event_uploads, event_mail_settings, survey_connections,
+--   surveys(처음 한 번만 초기 적재), 화면에서 올린 행사의 participation(그대로 다시 넣음)
 -- - 날짜는 TEXT 'YYYY-MM-DD', Y/N 값은 TEXT 'Y' / 'N' (빈 값은 NULL)
 
 -- 행사 (00_행사목록)
@@ -61,7 +62,8 @@ CREATE TABLE IF NOT EXISTS participation (
     PRIMARY KEY (event_id, email)
 );
 
--- 만족도 설문 응답 (02_만족도설문, 응답 시트)
+-- 만족도 설문 응답 (02_만족도설문, 응답 시트). load.py 는 처음 한 번만 초기 적재(응답일 <= config survey_until),
+-- 그 뒤엔 화면의 가져오기·파일 업로드로만 추가. 새로 들어온 응답의 survey_id = 'R' + 내용 해시 10자리
 CREATE TABLE IF NOT EXISTS surveys (
     survey_id          TEXT PRIMARY KEY,                                    -- S001~
     event_id           TEXT REFERENCES events (event_id),
@@ -169,6 +171,18 @@ CREATE TABLE IF NOT EXISTS event_mail_settings (
     unshared_reason TEXT CHECK (unshared_reason IN ('instructor', 'other')),  -- 강사 요청 / 기타. 공유(Y)면 NULL
     updated_at      TEXT NOT NULL,                                          -- 'YYYY-MM-DD HH:MM:SS'
     CHECK ((slides_shared = 'Y' AND unshared_reason IS NULL) OR (slides_shared = 'N' AND unshared_reason IS NOT NULL))
+);
+
+-- 행사별 설문 응답 시트 연결 (구글 응답 시트 시뮬레이션). 행사당 1행. load.py 는 이 표를 절대 비우지 않음, 외래 키 없음
+-- 가져오기는 실제 구글 대신 원본 data/raw/02_만족도설문_문항과응답.xlsx 에서 그 행사·기준일까지의 응답을 읽음
+CREATE TABLE IF NOT EXISTS survey_connections (
+    event_id       TEXT PRIMARY KEY,
+    connected      TEXT NOT NULL CHECK (connected IN ('Y', 'N')),
+    sheet_url      TEXT,                                                    -- 응답 시트 주소 (http/https, '@' 없음)
+    connected_at   TEXT,                                                    -- 'YYYY-MM-DD HH:MM:SS'
+    last_synced_at TEXT,                                                    -- 마지막으로 가져온 시각
+    last_new_count INTEGER,                                                 -- 마지막 가져오기의 새 응답 수
+    updated_at     TEXT NOT NULL
 );
 
 -- 조회용 인덱스

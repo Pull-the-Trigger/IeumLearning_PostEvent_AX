@@ -30,7 +30,7 @@ python backend/data/build_profile.py --no-classify  # LLM 산업군 분류 없�
 python backend/data/build_profile.py --make-test    # 테스트 명단(E07)을 다시 만들 때
 python backend/data/make_ksic.py                    # KSIC 엑셀이 바뀌었을 때만 (backend/data/ksic.json 재생성)
 python backend/db/load.py                           # build_profile.py 다음에: data/processed/*.csv → SQLite (data/processed/ieum.db)
-                                                    # out/thanks_mails.csv 가 있으면 감사 메일 초안도 넣음 (없으면 안내만, 2번 뒤 다시 실행)
+                                                    # 감사 메일 초안도 DB 기준으로 맞춤 (아래 "load.py 가 지키는 데이터")
 ```
 
 ### API 서버 (데이터 관리·감사 메일 승인·개인 맞춤 메일·개인 맞춤 콘텐츠 화면용): `backend/app/` ← `data/processed/ieum.db`, `out/custom_mails.csv`
@@ -42,7 +42,8 @@ python backend/db/load.py              # DB가 없거나 CSV가 바뀌었으면 
 python backend/custom_mail/build_mails.py --include-drafts  # /personal-mail 용 맞춤 메일 초안 (out/custom_mails.csv)
 uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지: /docs)
 ```
-조회는 GET, 감사 메일 승인·취소·문안 저장만 POST입니다. 응답 필드는 화면 타입과 같은 camelCase입니다.
+조회는 GET, 감사 메일 승인·취소·문안 저장·파일 업로드·가져오기는 POST입니다. 응답 필드는 화면 타입과 같은 camelCase입니다.
+파일 업로드는 `multipart/form-data`의 `file` 칸으로 보냅니다 (`python-multipart` 필요, `pip install -r backend/requirements.txt`).
 
 | 주소 | 내용 |
 |---|---|
@@ -62,6 +63,13 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 | `POST /thanks/{event_id}/template/reset` | 저장된 문안만 삭제 → 기본 문안으로 다시 만들기 (자료·설문 설정은 그대로). 응답 형식 같음. 발송 완료 409 |
 | `GET /thanks/{event_id}/settings` | 그 행사 자료·설문 설정: `eventId`, `surveyUrl`, `slidesUrl`, `slidesShared`(bool), `unsharedReason`(`instructor` 강사 요청 / `other` 기타 / null), `updatedAt`(DB에 행이 있으면) |
 | `POST /thanks/{event_id}/settings` | 본문 `{surveyUrl, slidesUrl?, slidesShared, unsharedReason?}`. `event_mail_settings`에 저장 → 그 행사 초안 전체 다시 만들기(제목·본문이 바뀐 사람만 승인 무효). 응답 = 위 내용 + `status`, `invalidatedCount`, `warnings`. 설문 링크 없음·공유인데 자료 링크 없음·미공유인데 사유 없음·http/https 아닌 링크 400, 발송 완료(원본 기록 포함) 409 |
+| `POST /thanks/{event_id}/attendance/preview` | 참석 명단 엑셀(01_참가자명단 형식, 행사마다 열 이름이 달라도 됨) 미리보기, 저장 안 함: `fileName`, `fileEventId`(파일 이름의 E0x), `rowCount`, `validRows`, `attendedCount`, `consentCount`, `newPeople`(처음 보는 이메일 수), `columns`(원본 열 → 표준 열), `errors`, `warnings`, `canSave`. 오류: 다른 행사 파일·이메일/이름/출석 열 없음·저장할 행 없음·테스트/제외 행사·행사 전. 경고: 빈 칸 행·중복 이메일·값 사전에 없는 값·쓰지 않는 열 |
+| `POST /thanks/{event_id}/attendance` | 같은 파일로 저장: 그 행사 `participation` 교체, `customers`·`companies` 갱신, `events` 신청·참석 인원 다시 계산, `event_uploads` 1행(source `upload`), 감사 메일 초안 DB 기준으로 맞춤(바뀐 사람만 승인 무효). 응답 = 미리보기 + `uploadId`, `uploadedAt`, `drafts`(`created`·`updated`·`removed`·`surveyAskRemoved`·`invalidated`·`frozen`), `status`, `draftCount`, `phase`. 행사 전 409, 오류 400. 발송 완료 행사는 명단만 저장(초안 그대로) |
+| `POST /thanks/{event_id}/surveys/preview` | 설문 응답 엑셀(02_만족도설문 형식, '응답' 시트) 미리보기 — 구글 연결이 안 될 때 쓰는 예비 경로: `rowCount`, `eventRows`, `otherEventRows`, `futureRows`(응답일 > 기준일), `duplicateRows`(이미 있음), `newRows`, `unknownEmailRows`, `linkedAttendees`, `errors`, `warnings`, `canSave` |
+| `POST /thanks/{event_id}/surveys` | 같은 파일로 저장: 새 응답만 `surveys`에 추가, `event_uploads`(kind `survey`, source `upload`), 초안 맞춤. 응답 = 미리보기 + `newResponses`, `surveyAskRemoved`, `invalidatedCount`, `drafts`, `responseCount`, `status`. 같은 파일 두 번 = 새 0건. 행사 전 409 |
+| `GET /thanks/{event_id}/survey-sync` | 설문 응답 시트 연결 상태(시뮬레이션): `connected`, `sheetUrl`, `connectedAt`, `lastSyncedAt`, `lastNewCount`, `responseCount`(기준일까지), `source: "simulation"` |
+| `POST /thanks/{event_id}/survey-sync` | 본문 `{connected, sheetUrl?}`. 연결이면 `sheetUrl` 필수(http/https, 공백·`@` 없음) |
+| `POST /thanks/{event_id}/survey-sync/pull` | 응답 새로 가져오기: 원본 `data/raw/02_만족도설문_문항과응답.xlsx`에서 그 행사·응답일 ≤ 기준일 중 아직 없는 응답만 추가 → 초안 맞춤. 응답 `newResponses`, `linkedAttendees`(새 응답 중 그 행사 참석자 이메일), `surveyAskRemoved`, `invalidatedCount`, `draftsFrozen`, `lastSyncedAt`, `responseCount`, `status`. 연결 안 됨·행사 전 409 |
 | `/personal-mail` | 개인 맞춤 메일 화면: 행사별 받는 사람(맞춤 메일 대상만), AI 초안, 갈래·약속·승인 방식. DB가 아니라 `out/custom_mails.csv`를 읽음 (`backend/app/personal_mail.py`) |
 | `/personal-content` | 개인 맞춤 콘텐츠 화면: 발행 글마다 추천 고객. R01 질문·R04 교류·R02 관심 주제·R06 불참 신청자 후기는 마케팅 발송, R03 도입 검토는 영업 담당 전달, R05 직무는 글 고를 때만. 수신 동의자만, 맞춤 메일에서 보낸 글 제외, 2주에 1편은 화면에서 보낼 때 막음 (`backend/app/personal_content.py`) |
 | `/dashboard` | 홈 화면 집계 (읽기만 함, `backend/app/dashboard.py`). `today`, `tasks`(처리 대기 카드: `key`, `href`, `team`?, `count`, `unit`, `tone`, `ready`, `reason`?, 맞춤 메일만 `done`·`total` = 끝난 행사 받는 사람 중 완료·전체), `events`(`total` + 행사별 후속 진행 최대 3개: 감사 메일·설문 `응답 수 / 참석 인원`·맞춤 메일 상태), `schedules`(감사 메일 기한·맞춤 메일 기한·맞춤 콘텐츠 회차·행사 개최). 아래 "홈 집계 규칙" 참고 |
@@ -70,6 +78,7 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 - `draft` 초안 없음 / `review` 초안은 있고 유효한 승인 없음 / `scheduled` 예약 시각 전 / `sent` 지금 발송했거나 예약 시각이 지남 (`mail_approvals.py` `event_state`)
 - 원본 기록(`events.thanks_mail_sent='Y'`이고 `thanks_mail_date <= 기준일`)도 `sent` (`sentSource: "record"`, `sentAt` = 원본 발송일). 시스템 승인이 있으면 그쪽이 우선(`"approval"`)
 - 참석 명단 업로드 기록(`event_uploads`, kind=`attendance`)이 없는 행사는 DB에 초안이 있어도 무시 → `draft`, 초안 0건, 받는 사람 없음
+- 초안(받는 사람·설문 응답 여부·문안)은 DB 기준으로 계산합니다 (`backend/db/event_data.py` `sync_thanks_drafts`). 설문 응답 여부 = 그 행사·이메일 응답이 `surveys`에 있고 응답일 ≤ 기준일. 명단 업로드·설문 업로드·가져오기·`load.py` 때 다시 맞추며, 발송 완료 행사(원본 기록 포함)의 초안은 바꾸지 않습니다
 - `phase`: 행사일 > 기준일이면 `before`, 아니면 `after`
 - 승인 당시 `body_hash`(제목+본문)가 지금 초안과 다르면 승인 무효(`approvalInvalid`) → 발송 전이면 행사는 `review`. 이미 발송된 행사는 `sent` 유지
 - 시간은 Asia/Seoul, 저장 형식 `YYYY-MM-DD HH:MM:SS`. **실제 메일은 보내지 않고 상태만 기록합니다.**
@@ -96,17 +105,21 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 - `DEMO_TODAY`: 시연용 기준일(`YYYY-MM-DD`, 예: `2026-07-09`). 비우면 실제 오늘(Asia/Seoul). 날짜만 바뀌고 시·분·초는 실제 현재 시각이며, 마감 지남·예약 시각 검사에 쓰입니다. 형식이 틀리면 서버가 시작되지 않습니다. `/health`의 `today`·`demo`로 확인.
 - 다른 코드에서 기준일·현재 시각 쓰기: `from backend.db.conn import today, now`
 
-### 2. 감사 메일: `backend/thanks_mail/` → `out/thanks_mails.csv`
+### 2. 감사 메일: `backend/thanks_mail/` → `out/thanks_mails.csv` (검토용), DB 초안은 `load.py`
 ```bash
-python backend/thanks_mail/build_thanks.py
-python backend/db/load.py                    # 감사 메일 초안을 DB(mail_drafts, mail_type='thanks')에 넣기
+python backend/thanks_mail/build_thanks.py   # 검토용 CSV (load.py 는 이 CSV 를 읽지 않음)
+python backend/db/load.py                    # 감사 메일 초안을 DB 기준으로 맞춤 (mail_drafts, mail_type='thanks')
 ```
 옵션: `--config`, `--template`, `--signature`, `--out` (다른 설정·문안으로 시험할 때)
 
-`load.py`는 `mail_drafts`의 thanks 행만 지우고 다시 넣습니다. 승인 기록(`mail_approvals`), 화면에서 고친 문안(`thanks_settings`), 행사별 자료·설문 설정(`event_mail_settings`), 참석 명단·설문 업로드 기록(`event_uploads`)은 지우지 않습니다.
-- 처음 한 번만 넣는 값: `event_uploads`에 `config.json` `initial_uploads` 행사(E01~E05)의 참석 명단 기록(`source='initial_load'`, 파일 이름·행 수는 `participation`에서), `event_mail_settings`에 행이 없는 행사의 `config.json` `links`(자료 공유 `Y`). 이미 있으면 그대로 둡니다.
-- 초안 제목·본문은 CSV 원문이 아니라 DB 설정(문안 + 자료·설문 설정, 없으면 기본값)으로 모두 다시 만들어 넣습니다(화면 저장과 같은 함수).
-- 다른 위치의 CSV는 `--thanks-csv`로 지정합니다.
+#### load.py 가 지키는 데이터
+| 표 | load.py 동작 |
+|---|---|
+| `events`, `companies`, `customers`, `participation`, `interactions`, `contents` | CSV로 비우고 다시 넣음. 단 **화면에서 참석 명단을 올린 행사**(`event_uploads` attendance source `upload`)는 DB에 있던 명단을 그대로 다시 넣고, 그 사람들의 `customers`·`companies`와 그 행사 신청·참석 인원을 명단 기준으로 다시 계산 |
+| `surveys` | **비우지 않음.** 처음 한 번(`event_uploads`에 survey `initial_load` 기록이 없을 때)만 CSV 중 응답일 ≤ `config.json` `initial_uploads.survey_until`(2026-09-17)인 응답을 넣고 행사별 survey `initial_load` 기록. 그 뒤로는 화면의 가져오기·파일 업로드로만 늘어남 |
+| `mail_drafts` (thanks) | CSV를 읽지 않고 행사마다 DB 기준으로 맞춤(`event_data.sync_thanks_drafts`). 바뀐 사람만 승인 무효, 발송 완료 행사는 그대로, 명단 기록 없는 행사는 초안 없음. custom·content 초안은 건드리지 않음 |
+| `mail_approvals`, `thanks_settings`, `event_mail_settings`, `event_uploads`, `survey_connections` | 비우지 않음 |
+- 처음 한 번만 넣는 값: `event_uploads`에 `config.json` `initial_uploads.attendance` 행사(E01~E05)의 참석 명단 기록(`source='initial_load'`), `event_mail_settings`에 행이 없는 행사의 `config.json` `links`(자료 공유 `Y`).
 
 ### 3. 출석자별 후속 연락 계획: `backend/pre_question/` → `out/followup_plan.csv`
 ```bash
