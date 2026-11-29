@@ -15,7 +15,7 @@
 문안 수정 (/thanks/{event_id}/template): 제목·본문·설문 요청 문단 → thanks_settings
 발송 대상 제외 (PUT /thanks/{event_id}/exclusions): [적용] 때 thanks_exclusions 에 저장, 승인 때 이 목록을 씀.
   명단을 수정해도 지우지 않고, 읽을 때 지금 초안에 있는 사람만 씀. 발송 예정·완료 행사는 고칠 수 없음(409).
-승인자: mail_approvals.approved_by = backend/app/users.py current_user_name() (원본 기록 발송은 없음).
+승인자: mail_approvals.approved_by = backend/app/users.py current_user_name() (사람 이름만, 원본 기록 발송은 없음).
 자료·설문 설정 (/thanks/{event_id}/settings): 설문 링크·발표 자료 링크·공유 여부·미공유 사유 → event_mail_settings
 저장하면 그 행사 초안 전체를 backend/thanks_mail/build_thanks.py 의 render_with_settings 로 다시 만듭니다.
 제목·본문이 바뀐 사람만 body_hash 가 달라져 승인이 무효가 됩니다. 발송 완료 행사(원본 기록 포함)는 고칠 수 없습니다(409).
@@ -29,7 +29,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from backend.app import mail_approvals as ma
-from backend.app.users import current_user_name
+from backend.app.users import current_user_display, current_user_name
 from backend.db.conn import body_hash, today
 from backend.thanks_mail import build_thanks as bt
 
@@ -334,8 +334,8 @@ def _settings_out(con, event_id):
 
 
 def approver_name():
-    """승인자 표시 이름 = 현재 사용자 (backend/app/users.py)."""
-    return current_user_name()
+    """승인자 표시 (회사·직함 포함) = 현재 사용자 발신자 표시 (backend/app/users.py current_user_display)."""
+    return current_user_display()
 
 
 def _template_out(con, event_id):

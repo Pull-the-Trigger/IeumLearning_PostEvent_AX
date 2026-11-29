@@ -133,7 +133,7 @@ CREATE TABLE IF NOT EXISTS mail_approvals (
     approved_at  TEXT,
     scheduled_at TEXT,
     sent_at      TEXT,
-    approved_by  TEXT                                                       -- 승인한 사람 (backend/app/users.py current_user_name). 예전 기록은 NULL
+    approved_by  TEXT                                                       -- 승인한 사람 이름 (backend/app/users.py current_user_name). 예전 기록은 NULL
 );
 
 -- 감사 메일 발송 대상 제외 (화면 [적용] 때 저장, 행사·이메일당 1행). 승인 때 이 목록을 씀

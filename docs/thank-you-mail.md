@@ -140,7 +140,7 @@
    - `mode: "now"`: 지금 발송으로 기록 (`sent`, 발송 시각 = 지금)
    - `mode: "scheduled"` + `scheduledAt: "YYYY-MM-DD HH:MM"`: 예약 (`scheduled`)
    - 제외 대상: 화면 [적용] 때 `PUT /thanks/{event_id}/exclusions`로 저장한 목록(`thanks_exclusions`)을 씀. 승인 때 `excluded`로 기록. 새로고침·승인 취소·명단 수정 뒤에도 남음(명단에서 빠진 사람은 자동으로 빠짐)
-   - 승인한 사람은 `mail_approvals.approved_by`에 기록(`backend/app/users.py` `current_user_name`, 지금은 데모용 한 명). 원본 기록 발송은 없음
+   - 승인한 사람은 `mail_approvals.approved_by`에 기록(`backend/app/users.py` `current_user_name`, 사람 이름만 · 지금은 데모용 한 명). 원본 기록 발송은 없음
    - 예약 시각이 지금보다 과거면 거절(400), 발송 기한(`send_by`)보다 늦으면 저장하고 `warnings`로 알려 줍니다.
    - 발송 예정 상태에서 다시 승인하면 새 승인으로 덮어씁니다(예약 시각·제외 대상 변경). 이미 발송된 행사는 다시 승인할 수 없습니다(409).
    - 승인할 때 초안마다 그 시점의 `body_hash`(제목+본문)를 같이 저장합니다.
