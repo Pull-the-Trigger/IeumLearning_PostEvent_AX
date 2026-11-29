@@ -18,6 +18,7 @@
 - 구분별: UI 문구 122 · 프론트 예시 데이터 46 · 백엔드 데이터 값 4 (+ API 필드명 4건, 5장)
 - **해결(4단계, 공통 페이지 머리)**: 줄 단위 23건 중 완전 해결 19건 · 일부 해결 4건 (옛 메뉴 11 · 용어 11 · 요청 1), 영어 문구 9건. 남은 항목 153건(일부 해결 4건 포함) · 영어 문구 24건. 줄 번호는 4단계 이전 기준
 - **해결(5단계, 홈 화면 API 연결)**: 줄 단위 9건, 영어 문구 1건 (`dashboard-home.tsx`·`dashboard-data.ts`를 다시 쓰고 `event-followup-card.tsx`·`schedule-item.tsx`·`task-summary-card.tsx`를 삭제)
+- **해결(영업 관리 화면 삭제, 2026-11-30)**: `sales-pipeline-page.tsx` 줄 단위 12건(일부 해결 1건 포함), 영어 문구 5건. 팀 결정으로 `/sales/pipeline` 화면과 파일을 지워서 해당 없음
 - **해결(6-3단계, 감사 메일 화면 재배치)**: `thank-you-mail-page.tsx` 줄 단위 5건(영어 `RECIPIENTS` 포함), "설문 요청" 6건은 유지로 정리. 줄 번호는 6-3 이전 기준. `survey-management-modal.tsx` 항목은 6-4에서 해결
 - **해결(6-4단계, 만족도 설문 관리 창)**: `survey-management-modal.tsx` 줄 단위 2건("만족도 조사 관리" → "만족도 설문 관리", "전체 참석자" → "참석한 참가자"), 영어 문구 2건(`SURVEY MANAGEMENT`·`SURVEY RESPONSE` 삭제). 응답 엑셀 파일 이름도 `만족도설문_응답`으로. 감사 메일 관련 남은 항목 없음 (`lib/thank-you-mail-data.ts` 4건은 맞춤 메일·행사 성과 화면이 쓰는 예시 데이터라 남음)
 - **정리(6-5단계, 감사 메일 마무리)**: 6-1~6-4f 에서 감사 메일 화면이 정한 이름을 6장에 모았다. DESIGN_RULES 용어표·버튼 규칙과 어긋나는 곳은 6-2에 적었다 (화면은 고치지 않음). 홈에는 "감사 메일 작성 대기" 줄을 더했다 (`dashboard-home.tsx`)
@@ -120,15 +121,15 @@
 | `components/request-modals.tsx:71` | 고객 | 참가자 | 1 | 고객명 * | UI 문구 |
 | `components/request-modals.tsx:88` | 협업 요청 | 부서 요청 | 1 | 협업 요청 | UI 문구 |
 | `components/request-modals.tsx:93` | 협업 요청 | 부서 요청 | 2 | 부서 협업 요청 | UI 문구 |
-| `components/sales-pipeline-page.tsx:15` | 고객 | 참가자 | 3 | 고객 상세 정보 | UI 문구 |
-| `components/sales-pipeline-page.tsx:21` | 고객 | 참가자 | 1 | 고객 문의 | UI 문구 |
-| `components/sales-pipeline-page.tsx:28` | 고객 | 참가자 | 1 | 고객 관심사 및 요구사항이 확인되지 않았습니다. | UI 문구 |
-| `components/sales-pipeline-page.tsx:29` | 고객 | 참가자 | 3 | 1. 고객 기본 정보 | UI 문구 |
-| `components/sales-pipeline-page.tsx:37` | 고객 | 참가자 | 1 | — | UI 문구 |
-| `components/sales-pipeline-page.tsx:47` | 고객 질문 | 문의 | 1 | 고객 질문 및 요청 원문 | UI 문구 |
-| `components/sales-pipeline-page.tsx:47` | 고객 | 참가자 | 10 | 고객 기본 정보 | UI 문구 |
-| `components/sales-pipeline-page.tsx:53` | 고객 | 참가자 | 3 | 실제 근거가 있는 고객만 검토 대상으로 등록합니다. | UI 문구 |
-| `components/sales-pipeline-page.tsx:59` | 고객 | 참가자 | 3 | 영업 후보를 발굴하고 고객 정보를 검토하여 영업팀에 전달합니다. | UI 문구 · **일부 해결(4단계: 머리 설명만, 같은 줄 본문은 남음)** |
+| `components/sales-pipeline-page.tsx:15` | 고객 | 참가자 | 3 | 고객 상세 정보 | UI 문구 · **해결(영업 관리 화면 삭제)** |
+| `components/sales-pipeline-page.tsx:21` | 고객 | 참가자 | 1 | 고객 문의 | UI 문구 · **해결(영업 관리 화면 삭제)** |
+| `components/sales-pipeline-page.tsx:28` | 고객 | 참가자 | 1 | 고객 관심사 및 요구사항이 확인되지 않았습니다. | UI 문구 · **해결(영업 관리 화면 삭제)** |
+| `components/sales-pipeline-page.tsx:29` | 고객 | 참가자 | 3 | 1. 고객 기본 정보 | UI 문구 · **해결(영업 관리 화면 삭제)** |
+| `components/sales-pipeline-page.tsx:37` | 고객 | 참가자 | 1 | — | UI 문구 · **해결(영업 관리 화면 삭제)** |
+| `components/sales-pipeline-page.tsx:47` | 고객 질문 | 문의 | 1 | 고객 질문 및 요청 원문 | UI 문구 · **해결(영업 관리 화면 삭제)** |
+| `components/sales-pipeline-page.tsx:47` | 고객 | 참가자 | 10 | 고객 기본 정보 | UI 문구 · **해결(영업 관리 화면 삭제)** |
+| `components/sales-pipeline-page.tsx:53` | 고객 | 참가자 | 3 | 실제 근거가 있는 고객만 검토 대상으로 등록합니다. | UI 문구 · **해결(영업 관리 화면 삭제)** |
+| `components/sales-pipeline-page.tsx:59` | 고객 | 참가자 | 3 | 영업 후보를 발굴하고 고객 정보를 검토하여 영업팀에 전달합니다. | UI 문구 · **해결(영업 관리 화면 삭제)** |
 | `components/survey-form.tsx:54` | 만족도 조사 | 만족도 설문 | 1 | 이음러닝 \| 행사 만족도 조사 | UI 문구 |
 | `components/survey-management-modal.tsx:127` | 만족도 조사 | 만족도 설문 | 1 | 만족도 조사 관리 | UI 문구 · **해결(6-4)** |
 | `components/survey-management-modal.tsx:127` | 참석자 | 참가자 | 1 | 전체 참석자 | UI 문구 · **해결(6-4)** |
@@ -183,9 +184,9 @@
 | `components/request-modals.tsx:26` | 요청 | 문의 (확인 필요) | 2 | 요청 대기 | UI 문구 |
 | `components/request-modals.tsx:57` | 요청 | 문의 (확인 필요) | 2 | 질문 및 요청 유형 | UI 문구 |
 | `components/request-modals.tsx:93` | 요청 | 문의 (확인 필요) | 1 | 부서별 요청 내용 | UI 문구 |
-| `components/sales-pipeline-page.tsx:29` | 요청 | 문의 (확인 필요) | 2 | 6. 미처리 요청 사항 | UI 문구 |
-| `components/sales-pipeline-page.tsx:47` | 요청 | 문의 (확인 필요) | 1 | 고객 질문 및 요청 원문 | UI 문구 |
-| `components/sales-pipeline-page.tsx:53` | 요청 | 문의 (확인 필요) | 1 | 고객의 실제 문의 또는 요청 내용을 입력하세요. | UI 문구 |
+| `components/sales-pipeline-page.tsx:29` | 요청 | 문의 (확인 필요) | 2 | 6. 미처리 요청 사항 | UI 문구 · **해결(영업 관리 화면 삭제)** |
+| `components/sales-pipeline-page.tsx:47` | 요청 | 문의 (확인 필요) | 1 | 고객 질문 및 요청 원문 | UI 문구 · **해결(영업 관리 화면 삭제)** |
+| `components/sales-pipeline-page.tsx:53` | 요청 | 문의 (확인 필요) | 1 | 고객의 실제 문의 또는 요청 내용을 입력하세요. | UI 문구 · **해결(영업 관리 화면 삭제)** |
 | `components/thank-you-mail-page.tsx:210` | 요청 | 문의 (확인 필요) | 1 | 설문 요청 포함 | UI 문구 · **유지(6-3): "설문 요청"은 만족도 설문 요청이라 문의가 아님** |
 | `components/thank-you-mail-page.tsx:212` | 요청 | 문의 (확인 필요) | 3 | 설문 요청 포함 | UI 문구 · **유지(6-3): "설문 요청"은 만족도 설문 요청이라 문의가 아님** |
 | `components/thank-you-mail-page.tsx:218` | 요청 | 문의 (확인 필요) | 1 | 설문 요청 포함 대상 | UI 문구 · **유지(6-3): "설문 요청"은 만족도 설문 요청이라 문의가 아님** |
@@ -235,11 +236,11 @@
 | `components/request-modals.tsx:47` | `INQUIRY DETAIL` |
 | `components/request-modals.tsx:71` | `NEW INQUIRY` |
 | `components/request-modals.tsx:93` | `TEAM COLLABORATION` |
-| `components/sales-pipeline-page.tsx:15` | `CUSTOMER PROFILE` |
-| `components/sales-pipeline-page.tsx:37` | `REPORT PREVIEW · INTERNAL` |
-| `components/sales-pipeline-page.tsx:47` | `SALES CANDIDATE DETAIL` |
-| `components/sales-pipeline-page.tsx:47` | `CONFIRMATION` |
-| `components/sales-pipeline-page.tsx:53` | `DIRECT REGISTRATION` |
+| `components/sales-pipeline-page.tsx:15` | `CUSTOMER PROFILE` · **해결(영업 관리 화면 삭제)** |
+| `components/sales-pipeline-page.tsx:37` | `REPORT PREVIEW · INTERNAL` · **해결(영업 관리 화면 삭제)** |
+| `components/sales-pipeline-page.tsx:47` | `SALES CANDIDATE DETAIL` · **해결(영업 관리 화면 삭제)** |
+| `components/sales-pipeline-page.tsx:47` | `CONFIRMATION` · **해결(영업 관리 화면 삭제)** |
+| `components/sales-pipeline-page.tsx:53` | `DIRECT REGISTRATION` · **해결(영업 관리 화면 삭제)** |
 | `components/sales-pipeline-page.tsx:59` | `SALES PIPELINE` · **해결(4단계)** |
 | `components/survey-management-modal.tsx:127` | `SURVEY MANAGEMENT` · **해결(6-4)** |
 | `components/survey-management-modal.tsx:138` | `SURVEY RESPONSE` · **해결(6-4)** |

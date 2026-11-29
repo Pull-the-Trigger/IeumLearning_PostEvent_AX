@@ -69,7 +69,7 @@
 - 아이콘은 홈, 큰 제목, 설정에 표시한다. 큰 제목 아래 소제목(데이터 관리 항목 포함)에는 표시하지 않는다 (`NavigationItem.icon` 값은 남겨두되 넓은 화면에서는 그리지 않고, 아이콘만 보이는 좁은 화면에서만 쓴다).
 - 큰 제목 아이콘(lucide-react): 행사 후속 연락 `Mails` · 콘텐츠 발송 `Newspaper` · 문의 처리 `MessagesSquare` · 성과 `TrendingUp` · 데이터 관리 `Database`. 홈 `Home`, 설정 `Settings`.
 - 부서별 요청함은 기존 부서 협업 관리 화면(`/requests/collaboration`)에 연결하고, 부서 회신 모아보기는 화면이 만들어지기 전까지 준비 중 화면(`placeholder-page`)으로 연결한다.
-- "영업 관리" 메뉴는 사이드바에서 숨긴다. 파일 삭제는 팀이 확인한 뒤에 한다.
+- "영업 관리" 화면(`/sales/pipeline`)은 팀 결정으로 삭제했다 (2026-11-30). 영업 성과는 행사 성과의 06 영업 성과 패널과 영업 성과 상세 화면(`/sales/event-performance/{행사 ID}`)에서 본다.
 
 ## 3. 색상
 
