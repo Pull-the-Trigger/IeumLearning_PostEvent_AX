@@ -1,0 +1,123 @@
+"use client";
+
+/**
+ * 문의 처리 세 화면(문의 답변 · 부서별 요청함 · 부서 회신 모아보기)이 같이 쓰는 예시 데이터 상태.
+ * app/requests/layout.tsx 가 감싸므로 화면을 옮겨 다녀도 이어진다. 새로고침하면 처음 예시 데이터로 돌아간다.
+ * 실제 메일·사내 알림·저장은 하지 않는다.
+ */
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import {
+  INQUIRY_TODAY, REQUESTER, STAFF, directNote, exampleClosedCases, exampleInquiries, examplePersonalMailCases, exampleRequests, finalDraft, activeRequests,
+  type CaseSubject, type DepartmentName, type DepartmentReply, type DepartmentRequest, type Inquiry, type InquiryCategory, type InquiryChannel,
+} from "@/lib/inquiry-data";
+
+export type NewInquiryInput = { name: string; company: string; title: string; email: string; channel: InquiryChannel; category: InquiryCategory; receivedAt: string; body: string; eventId?: string; eventName?: string; preQuestion?: string; consent?: boolean };
+
+type Flow = {
+  today: string;
+  inquiries: Inquiry[];
+  requests: DepartmentRequest[];
+  closedCases: string[];
+  /** 부서별 요청함 사용자 (STAFF 인덱스) */
+  userIndex: number;
+  setUserIndex: (index: number) => void;
+  subjectOf: (caseId: string) => CaseSubject | undefined;
+  inquiryOf: (caseId: string) => Inquiry | undefined;
+  requestsOf: (caseId: string) => DepartmentRequest[];
+  registerInquiry: (input: NewInquiryInput) => string;
+  sendDepartmentRequest: (caseId: string, items: { department: DepartmentName; ask: string }[], dueDate: string) => void;
+  openRequest: (id: string) => void;
+  replyRequest: (id: string, reply: DepartmentReply) => void;
+  transferRequest: (id: string, to: DepartmentName, reason: string) => void;
+  sendInterim: (inquiryId: string, text: string) => void;
+  reflectCase: (caseId: string) => void;
+  closeCase: (caseId: string) => void;
+  markNoReply: (inquiryId: string) => void;
+  saveDraft: (inquiryId: string, text: string) => void;
+  sendAnswer: (inquiryId: string, text: string) => void;
+};
+
+const FlowContext = createContext<Flow | null>(null);
+
+export function useInquiryFlow() {
+  const flow = useContext(FlowContext);
+  if (!flow) throw new Error("useInquiryFlow 는 InquiryFlowProvider 안에서만 씁니다");
+  return flow;
+}
+
+function nowAt() { return `${INQUIRY_TODAY} ${new Date().toTimeString().slice(0, 5)}`; }
+
+export function InquiryFlowProvider({ children }: { children: React.ReactNode }) {
+  const [inquiries, setInquiries] = useState<Inquiry[]>(exampleInquiries);
+  const [requests, setRequests] = useState<DepartmentRequest[]>(exampleRequests);
+  const [closedCases, setClosedCases] = useState<string[]>(exampleClosedCases);
+  const [userIndex, setUserIndex] = useState(() => STAFF.findIndex((item) => item.department === "영업"));
+  const seq = useRef(0);
+  const nextId = (prefix: string) => { seq.current += 1; return `${prefix}${String(seq.current).padStart(3, "0")}`; };
+
+  const patchInquiry = useCallback((id: string, patch: (item: Inquiry) => Inquiry) => setInquiries((list) => list.map((item) => item.id === id ? patch(item) : item)), []);
+
+  const subjectOf = useCallback((caseId: string): CaseSubject | undefined => inquiries.find((item) => item.id === caseId) ?? examplePersonalMailCases.find((item) => item.id === caseId), [inquiries]);
+  const inquiryOf = useCallback((caseId: string) => inquiries.find((item) => item.id === caseId), [inquiries]);
+  const requestsOf = useCallback((caseId: string) => requests.filter((item) => item.caseId === caseId), [requests]);
+
+  const value = useMemo<Flow>(() => ({
+    today: INQUIRY_TODAY, inquiries, requests, closedCases, userIndex, setUserIndex, subjectOf, inquiryOf, requestsOf,
+
+    registerInquiry: (input) => {
+      const id = nextId("N");
+      const subject = `${input.channel === "기타" ? "" : "RE: "}${input.body.split("\n")[0].slice(0, 30)}`;
+      const inquiry: Inquiry = {
+        id, name: input.name, title: input.title, company: input.company, email: input.email, consent: input.consent,
+        eventId: input.eventId, eventName: input.eventName, preQuestion: input.preQuestion, channel: input.channel,
+        sentContacts: input.channel === "기타" ? [] : [input.channel], body: input.body,
+        category: input.category, receivedAt: input.receivedAt, subject, status: "answer_pending",
+        messages: [{ id: `${id}-in`, at: `${input.receivedAt} 00:00`, direction: "inbound", kind: "문의", subject, body: input.body }],
+        aiTodo: ["직접 등록한 문의 — 담당자 확인 후 답변"], recommendedDepartment: input.category === "영업 문의" ? "영업" : "마케팅",
+        draft: `${input.name}${input.title ? ` ${input.title}` : ""}님, 문의 주셔서 감사합니다.\n\n\n\n이음러닝 마케팅본부장 드림`,
+      };
+      setInquiries((list) => [inquiry, ...list]);
+      return id;
+    },
+
+    sendDepartmentRequest: (caseId, items, dueDate) => {
+      const created = items.map((item): DepartmentRequest => ({ id: nextId("Q"), caseId, origin: inquiries.some((inq) => inq.id === caseId) ? "문의 답변" : "맞춤 메일", requester: REQUESTER, department: item.department, ask: item.ask.trim(), dueDate, sentAt: INQUIRY_TODAY, status: "checking", unread: true }));
+      setRequests((list) => [...list, ...created]);
+      setClosedCases((list) => list.filter((id) => id !== caseId));
+      patchInquiry(caseId, (item) => ({ ...item, status: "department" }));
+    },
+
+    openRequest: (id) => setRequests((list) => list.map((item) => item.id === id && item.unread ? { ...item, unread: false } : item)),
+
+    replyRequest: (id, reply) => setRequests((list) => list.map((item) => item.id === id ? { ...item, status: "replied", reply, repliedAt: INQUIRY_TODAY, unread: false } : item)),
+
+    transferRequest: (id, to, reason) => setRequests((list) => {
+      const source = list.find((item) => item.id === id);
+      if (!source || source.status !== "checking") return list;
+      const moved: DepartmentRequest = { ...source, id: nextId("Q"), department: to, status: "checking", unread: true, transferredFrom: source.department, transferReason: reason.trim(), transferredTo: undefined, sentAt: INQUIRY_TODAY };
+      return [...list.map((item) => item.id === id ? { ...item, status: "transferred" as const, transferredTo: to, transferReason: reason.trim(), unread: false } : item), moved];
+    }),
+
+    sendInterim: (inquiryId, text) => patchInquiry(inquiryId, (item) => item.interimSentAt ? item : { ...item, interimSentAt: INQUIRY_TODAY, messages: [...item.messages, { id: `${item.id}-interim`, at: nowAt(), direction: "outbound", kind: "중간 답변", body: text }] }),
+
+    reflectCase: (caseId) => {
+      const caseRequests = requests.filter((item) => item.caseId === caseId);
+      const notes = activeRequests(caseRequests).flatMap((item) => item.reply?.mode === "direct" ? [directNote(item.department, item.reply)] : []);
+      patchInquiry(caseId, (item) => ({ ...item, status: "review", draft: finalDraft(item, caseRequests), directNotes: notes.length ? notes : undefined }));
+      setClosedCases((list) => list.includes(caseId) ? list : [...list, caseId]);
+    },
+
+    closeCase: (caseId) => {
+      patchInquiry(caseId, (item) => ({ ...item, status: "answered" }));
+      setClosedCases((list) => list.includes(caseId) ? list : [...list, caseId]);
+    },
+
+    markNoReply: (inquiryId) => patchInquiry(inquiryId, (item) => ({ ...item, status: "no_reply" })),
+
+    saveDraft: (inquiryId, text) => patchInquiry(inquiryId, (item) => ({ ...item, draft: text })),
+
+    sendAnswer: (inquiryId, text) => patchInquiry(inquiryId, (item) => ({ ...item, draft: text, status: "answered", messages: [...item.messages, { id: `${item.id}-out-${item.messages.length}`, at: nowAt(), direction: "outbound", kind: "답변", subject: item.subject.startsWith("RE:") ? item.subject : `RE: ${item.subject}`, body: text }] })),
+  }), [inquiries, requests, closedCases, userIndex, subjectOf, inquiryOf, requestsOf, patchInquiry]);
+
+  return <FlowContext.Provider value={value}>{children}</FlowContext.Provider>;
+}

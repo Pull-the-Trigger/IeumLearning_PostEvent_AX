@@ -1,2 +1,2 @@
-import { InquiryRepliesPage } from "@/components/inquiry-replies-page";
-export default function Page() { return <InquiryRepliesPage />; }
+import { PlaceholderPage } from "@/components/placeholder-page";
+export default function Page() { return <PlaceholderPage path="/requests/replies" />; }

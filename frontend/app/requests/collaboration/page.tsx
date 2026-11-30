@@ -1,2 +1,2 @@
-import { CollaborationPage } from "@/components/collaboration-page";
-export default function Page() { return <CollaborationPage />; }
+import { PlaceholderPage } from "@/components/placeholder-page";
+export default function Page() { return <PlaceholderPage path="/requests/collaboration" />; }

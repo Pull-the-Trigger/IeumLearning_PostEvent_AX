@@ -28,6 +28,13 @@
     }
   ],
   "default_department": "마케팅",
+  "deadline": {
+    "_설명": "문의 처리 기한 규칙. 영업일 = 주말·holidays 제외. 프론트 frontend/lib/inquiry-data.ts 에 같은 값을 상수로 둠",
+    "inquiry_late_business_days": 3,
+    "inquiry_overdue_business_days": 7,
+    "department_reply": "요청할 때 직접 고름 (필수, 기본값 없음)",
+    "holidays": []
+  },
   "roles": [
     {
       "name": "경영진",

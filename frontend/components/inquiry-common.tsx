@@ -1,0 +1,89 @@
+"use client";
+
+/** 문의 처리 세 화면(문의 답변 · 부서별 요청함 · 부서 회신 모아보기) 공통 부품 */
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, Search } from "lucide-react";
+import { evidenceRows, isImportant, type CaseSubject, type InquiryDeadline } from "@/lib/inquiry-data";
+
+export const SEARCH_PLACEHOLDER = "고객, 회사, 내용 검색";
+
+/** 검색: 고객(이름·직함·이메일), 회사, 내용 */
+export function matchesQuery(query: string, ...fields: (string | undefined)[]) {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return fields.some((field) => field?.toLowerCase().includes(q));
+}
+
+// ---- 필터 줄: 상태 칩 → (extra) → 검색창 → 기한 지남만 보기 ----
+
+export type ChipOption<K extends string> = { key: K; label: string; count: number };
+
+export function InquiryFilterBar<K extends string>({ chips, active, onChip, extra, query, onQuery, overdueOnly, onOverdueOnly, overdueCount }: {
+  chips: ChipOption<K>[]; active: K; onChip: (key: K) => void;
+  extra?: React.ReactNode;
+  query: string; onQuery: (value: string) => void;
+  overdueOnly: boolean; onOverdueOnly: (value: boolean) => void; overdueCount: number;
+}) {
+  return <div className="inquiry-filter-bar">
+    <div className="inquiry-chips" role="group" aria-label="상태">
+      {chips.map((chip) => <button key={chip.key} type="button" className={active === chip.key ? "active" : ""} aria-pressed={active === chip.key} onClick={() => onChip(chip.key)}>{chip.label} <span>{chip.count}</span></button>)}
+    </div>
+    <div className="inquiry-filter-row">
+      {extra}
+      <label className="search-input inquiry-search"><Search size={16} aria-hidden="true" /><input value={query} onChange={(event) => onQuery(event.target.value)} placeholder={SEARCH_PLACEHOLDER} aria-label={SEARCH_PLACEHOLDER} /></label>
+      <label className="inquiry-overdue-check"><input type="checkbox" checked={overdueOnly} onChange={(event) => onOverdueOnly(event.target.checked)} /> 기한 지남만 보기 <b className={overdueCount ? "" : "is-zero"}>{overdueCount}</b></label>
+    </div>
+  </div>;
+}
+
+/** 체크박스 목록 드롭다운. 누르면 바로 적용 */
+export function CheckDropdown<T extends string>({ label, options, selected, onChange }: { label: string; options: readonly T[]; selected: T[]; onChange: (next: T[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: MouseEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.isComposing) { event.preventDefault(); setOpen(false); } };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey, true);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey, true); };
+  }, [open]);
+  const toggle = (option: T) => onChange(selected.includes(option) ? selected.filter((item) => item !== option) : [...selected, option]);
+  return <div className="inquiry-dropdown" ref={ref}>
+    <button type="button" className={`inquiry-dropdown-trigger ${selected.length ? "has-value" : ""}`} aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((value) => !value)}>{label}{selected.length > 0 && <span>{selected.length}</span>}<ChevronDown size={14} aria-hidden="true" /></button>
+    {open && <div className="inquiry-dropdown-menu" role="group" aria-label={label}>
+      {options.map((option) => <label key={option}><input type="checkbox" checked={selected.includes(option)} onChange={() => toggle(option)} /> {option}</label>)}
+    </div>}
+  </div>;
+}
+
+// ---- 숫자 박스: 흰 박스 4개 ----
+
+export type CountBoxItem = { label: string; count: number; tone?: "default" | "pending" | "complete" | "danger"; newDot?: boolean };
+export function CountBoxes({ items }: { items: CountBoxItem[] }) {
+  return <div className="inquiry-count-boxes">{items.map((item) => <div key={item.label} className={`inquiry-count-box tone-${item.tone ?? "default"} ${item.count === 0 ? "is-zero" : ""}`}>
+    <span>{item.newDot && <NewDot />}{item.label}</span>
+    <strong>{item.count}<small>건</small></strong>
+  </div>)}</div>;
+}
+
+// ---- 작은 표시 ----
+
+/** 기한 뱃지 (테두리). 문의: 답변 늦음 / 기한 지남, 요청: 기한 지남 */
+export function DeadlineBadge({ kind }: { kind: InquiryDeadline }) {
+  if (!kind) return null;
+  return <span className={`status-text status-outline ${kind === "overdue" ? "status-danger" : "status-warning"}`}>{kind === "overdue" ? "기한 지남" : "답변 늦음"}</span>;
+}
+
+/** 안 열어본 요청 표시 (빨간 N 동그라미) */
+export function NewDot() { return <span className="inquiry-new-dot" aria-label="새 요청" title="새 요청">N</span>; }
+
+/** 대표·임원 직함이면 ★ */
+export function StarName({ name, title }: { name: string; title?: string }) {
+  return <>{isImportant(title) && <span className="inquiry-star" title="대표·임원" aria-label="대표·임원">★</span>}{name}</>;
+}
+
+/** 고객 근거 표 (라벨/값) */
+export function CustomerEvidence({ subject, compact }: { subject: CaseSubject; compact?: boolean }) {
+  return <dl className={`inquiry-evidence ${compact ? "is-compact" : ""}`}>{evidenceRows(subject).map((row) => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}</dl>;
+}
