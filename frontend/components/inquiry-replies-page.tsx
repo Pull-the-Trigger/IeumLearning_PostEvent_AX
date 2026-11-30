@@ -13,8 +13,8 @@ import { ConfirmDialog, DatePicker } from "@/components/mail-common";
 import { PageHeader } from "@/components/page-header";
 import { SimulationBadge, StatusText } from "@/components/status-text";
 import {
-  DEPARTMENTS, INQUIRY_CATEGORIES, INQUIRY_TODAY, INQUIRY_CHANNELS, INQUIRY_STATUS_LABEL, INQUIRY_STATUS_ORDER, INQUIRY_STATUS_TONE, activeRequests, addBusinessDays, inquiryDeadline, interimText, md, requestOverdue,
-  type CaseSubject, type DepartmentName, type DepartmentRequest, type Inquiry, type InquiryCategory, type InquiryChannel, type InquiryStatus,
+  DEPARTMENTS, INQUIRY_CATEGORIES, INQUIRY_TODAY, INQUIRY_CHANNELS, INQUIRY_STATUS_LABEL, INQUIRY_STATUS_ORDER, INQUIRY_STATUS_TONE, REPLY_MODE_LABEL, activeRequests, addBusinessDays, caseStatus, exampleExtraAttendances, inquiryDeadline, interimText, md, requestOverdue,
+  type Attendance, type CaseSubject, type DepartmentName, type DepartmentRequest, type Inquiry, type InquiryCategory, type InquiryChannel, type InquiryStatus,
 } from "@/lib/inquiry-data";
 import { useModalClose } from "@/lib/use-modal-close";
 
@@ -46,7 +46,8 @@ export function InquiryRepliesPage() {
     && (!categories.length || categories.includes(item.category))
     && (!channels.length || channels.includes(item.channel))
     && (!deadlines.length || deadlines.includes(deadlineOption(item) as DeadlineOption))
-    && matchesQuery(query, item.name, item.title, item.email, item.company, item.subject, item.body));
+    && matchesQuery(query, item.name, item.title, item.email, item.company, item.subject, item.body))
+    .sort((x, y) => y.receivedAtTime.localeCompare(x.receivedAtTime)); // 접수 일시 최신순
   const selected = filtered.find((item) => item.id === selectedId) ?? filtered[0];
   const hasDropdownFilter = categories.length + channels.length + deadlines.length > 0;
 
@@ -97,9 +98,7 @@ export function InquiryRepliesPage() {
 
 function InquiryDetail({ inquiry, onRequest }: { inquiry: Inquiry; onRequest: () => void }) {
   const flow = useInquiryFlow();
-  const requests = flow.requestsOf(inquiry.id);
-  const handles = DEPARTMENTS.find((item) => item.name === inquiry.recommendedDepartment)?.handles.join(" · ");
-  const canRequest = inquiry.status === "answer_pending" || inquiry.status === "review";
+  const closure = flow.closures[inquiry.id];
   return <section className="inquiry-detail" aria-label="문의 상세">
     <div className="mail-card inquiry-head-card">
       <div className="inquiry-head-who">
@@ -115,39 +114,104 @@ function InquiryDetail({ inquiry, onRequest }: { inquiry: Inquiry; onRequest: ()
     </div>
 
     <div className="mail-card">
-      <div className="card-heading"><h2>주고받은 내용</h2></div>
-      <ol className="inquiry-thread">{inquiry.messages.map((message) => <li key={message.id} className={message.direction}>
-        <div className="inquiry-thread-head"><strong>{message.direction === "inbound" ? `${inquiry.name} → 이음러닝` : `이음러닝 → ${inquiry.name}`}</strong><span>{message.kind} · {md(message.at)} {message.at.slice(11, 16)}</span></div>
-        {message.subject && <p className="inquiry-thread-subject">{message.subject}</p>}
-        <p>{message.body}</p>
-      </li>)}</ol>
+      <div className="card-heading"><h2>고객 문의 원문</h2><span className="inquiry-note">받은 일시 {dateTime(inquiry.receivedAtTime)}</span></div>
+      <p className="inquiry-original-subject">{inquiry.subject}</p>
+      <p className="inquiry-original-body">{inquiry.body}</p>
     </div>
 
-    <div className="mail-card">
-      <div className="card-heading"><h2>AI 분류와 할 일</h2><StatusText tone="muted">{inquiry.category}</StatusText></div>
-      <ul className="inquiry-todo">{inquiry.aiTodo.map((line) => <li key={line}>{line}</li>)}</ul>
-      <div className="inquiry-recommend">
-        <span>추천 부서 <strong>{inquiry.recommendedDepartment}</strong>{handles && <small> · {handles}</small>}</span>
-        {canRequest && <button type="button" className="secondary-button" onClick={onRequest}>부서 확인 요청</button>}
-      </div>
-    </div>
+    <AiCard inquiry={inquiry} onRequest={onRequest} />
 
-    {requests.length > 0 && <RequestSummaryCard caseId={inquiry.id} requests={requests} />}
+    {(inquiry.status === "answer_pending" || inquiry.status === "review") && <DraftCard inquiry={inquiry} reflected={closure?.kind === "reflected"} />}
+    {inquiry.status === "department" && <InterimCard inquiry={inquiry} />}
+    {inquiry.status === "answered" && (closure?.kind === "direct" ? <DirectContactCard requests={flow.requestsOf(inquiry.id)} /> : <SentAnswerCard inquiry={inquiry} />)}
 
-    {inquiry.status === "department" ? <InterimCard inquiry={inquiry} /> : <DraftCard inquiry={inquiry} />}
+    {inquiry.status === "answered"
+      ? <div className="mail-card"><div className="card-heading"><h2>주고받은 내용</h2><span className="inquiry-note">{inquiry.messages.length}건</span></div><Thread inquiry={inquiry} /></div>
+      : <details className="mail-card inquiry-thread-fold"><summary>주고받은 내용 {inquiry.messages.length}건 ›</summary><Thread inquiry={inquiry} /></details>}
   </section>;
 }
 
-function RequestSummaryCard({ caseId, requests }: { caseId: string; requests: DepartmentRequest[] }) {
+function dateTime(value: string) { return `${value.slice(0, 10).replaceAll("-", ".")}${value.length > 10 ? ` ${value.slice(11, 16)}` : ""}`; }
+
+/** 주고받은 내용 (시간순) */
+function Thread({ inquiry }: { inquiry: Inquiry }) {
+  const messages = [...inquiry.messages].sort((x, y) => x.at.localeCompare(y.at));
+  return <ol className="inquiry-thread">{messages.map((message) => <li key={message.id} className={message.direction}>
+    <div className="inquiry-thread-head"><strong>{message.direction === "inbound" ? `${inquiry.name} → 이음러닝` : `이음러닝 → ${inquiry.name}`}</strong><span>{message.kind} · {md(message.at)} {message.at.slice(11, 16)}</span></div>
+    {message.subject && <p className="inquiry-thread-subject">{message.subject}</p>}
+    <p>{message.body}</p>
+  </li>)}</ol>;
+}
+
+/** AI 분류와 할 일 (라벨-값 표) + 아래 띠: 추천 부서 또는 요청 현황 */
+function AiCard({ inquiry, onRequest }: { inquiry: Inquiry; onRequest: () => void }) {
+  const flow = useInquiryFlow();
+  const requests = flow.requestsOf(inquiry.id);
+  const canRequest = inquiry.status === "answer_pending" || inquiry.status === "review";
+  const rows: { label: string; value: React.ReactNode }[] = [
+    { label: "분류", value: inquiry.category },
+    ...(inquiry.aiTodo.length ? [{ label: "할 일", value: <ul>{inquiry.aiTodo.map((line) => <li key={line}>{line}</li>)}</ul> }] : []),
+    ...(inquiry.salesCount ? [{ label: "영업 집계", value: inquiry.salesCount }] : []),
+    ...(inquiry.checks.length ? [{ label: "확인", value: <ul>{inquiry.checks.map((line) => <li key={line}>{line}</li>)}</ul> }] : []),
+  ];
   return <div className="mail-card">
-    <div className="card-heading"><h2>부서 확인 요청</h2><Link className="text-button" href={`/requests/department-replies?case=${encodeURIComponent(caseId)}`}>모아보기에서 보기 ›</Link></div>
-    <ul className="inquiry-request-rows">{activeRequests(requests).map((item) => <li key={item.id}>
-      <strong>{item.department}</strong>
-      <span>{item.ask}</span>
-      {item.status === "replied" ? <em className="is-complete">회신 완료 {md(item.repliedAt)}</em>
-        : requestOverdue(item) ? <em className="is-danger">기한 지남</em>
-          : <em className="is-muted">확인중 · 기한 {md(item.dueDate)}</em>}
-    </li>)}</ul>
+    <div className="card-heading"><h2>AI 분류와 할 일</h2></div>
+    <dl className="inquiry-evidence inquiry-ai-table">{rows.map((row) => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}</dl>
+    {requests.length === 0
+      ? <div className="inquiry-recommend">
+        <span>추천 부서: <strong>{inquiry.recommendedDepartment}</strong></span>
+        {canRequest && <button type="button" className="secondary-button" onClick={onRequest}>부서 확인 요청</button>}
+      </div>
+      : <RequestStatus caseId={inquiry.id} requests={requests} />}
+  </div>;
+}
+
+function requestState(item: DepartmentRequest): { text: string; tone: "is-complete" | "is-danger" | "is-muted" } {
+  if (item.status === "transferred") return { text: `이관됨 → ${item.transferredTo}`, tone: "is-muted" };
+  if (item.status === "replied") return { text: "회신 완료", tone: "is-complete" };
+  if (requestOverdue(item)) return { text: "기한 지남", tone: "is-danger" };
+  return { text: "확인중", tone: "is-muted" };
+}
+
+function RequestStatus({ caseId, requests }: { caseId: string; requests: DepartmentRequest[] }) {
+  const flow = useInquiryFlow();
+  const closure = flow.closures[caseId];
+  const status = caseStatus(requests, Boolean(closure));
+  const hasMarketingReply = activeRequests(requests).some((item) => item.reply?.mode === "marketing");
+  return <div className="inquiry-request-status">
+    <div className="inquiry-request-status-head"><strong>요청 현황</strong><Link className="text-button" href={`/requests/department-replies?case=${encodeURIComponent(caseId)}`}>모아보기에서 보기 ›</Link></div>
+    <ul className="inquiry-req-list">{requests.map((item) => {
+      const state = requestState(item);
+      return <li key={item.id}>
+        <div className="inquiry-req-line"><strong>{item.department}</strong><span>요청 {md(item.sentAt)} · 기한 {md(item.dueDate)}</span><em className={`inquiry-req-state ${state.tone}`}>{state.text}</em></div>
+        {item.reply && <p className="inquiry-req-reply">{REPLY_MODE_LABEL[item.reply.mode]} · {item.reply.mode === "marketing" ? item.reply.text : [`${md(item.reply.contactedAt)} 연락`, item.reply.result, item.reply.memo].filter(Boolean).join(" · ")}</p>}
+      </li>;
+    })}</ul>
+    {closure ? <p className="inquiry-request-status-foot"><span className="inquiry-req-state is-complete">{closure.kind === "reflected" ? "답변 초안에 반영함" : "부서 직접 연락"} {md(closure.at)}</span></p>
+      : status === "reflect" && <p className="inquiry-request-status-foot">{hasMarketingReply
+        ? <button type="button" className="secondary-button" onClick={() => flow.reflectCase(caseId)}>답변에 반영</button>
+        : <button type="button" className="secondary-button" onClick={() => flow.closeCase(caseId)}>답변 완료</button>}</p>}
+  </div>;
+}
+
+function SentAnswerCard({ inquiry }: { inquiry: Inquiry }) {
+  const sent = [...inquiry.messages].reverse().find((message) => message.kind === "답변");
+  return <div className="mail-card">
+    <div className="card-heading"><h2>보낸 답변</h2>{sent && <span className="inquiry-note">보낸 일시 {dateTime(sent.at)}</span>}</div>
+    {sent ? <p className="inquiry-original-body">{sent.body}</p> : <p className="inquiry-note">보낸 답변 기록이 없어요.</p>}
+  </div>;
+}
+
+function DirectContactCard({ requests }: { requests: DepartmentRequest[] }) {
+  const direct = activeRequests(requests).flatMap((item) => item.reply?.mode === "direct" ? [{ department: item.department, reply: item.reply }] : []);
+  return <div className="mail-card">
+    <div className="card-heading"><h2>부서 직접 연락</h2></div>
+    <div className="inquiry-direct-list">{direct.map(({ department, reply }) => <dl key={department} className="inquiry-evidence">
+      <div><dt>부서</dt><dd>{department}</dd></div>
+      <div><dt>연락한 날</dt><dd>{reply.contactedAt.replaceAll("-", ".")}</dd></div>
+      <div><dt>결과</dt><dd>{reply.result}</dd></div>
+      {reply.memo && <div><dt>메모</dt><dd>{reply.memo}</dd></div>}
+    </dl>)}</div>
   </div>;
 }
 
@@ -166,15 +230,13 @@ function InterimCard({ inquiry }: { inquiry: Inquiry }) {
   </div>;
 }
 
-function DraftCard({ inquiry }: { inquiry: Inquiry }) {
+function DraftCard({ inquiry, reflected }: { inquiry: Inquiry; reflected: boolean }) {
   const flow = useInquiryFlow();
   const [text, setText] = useState(inquiry.draft);
   const [confirm, setConfirm] = useState(false);
-  const editable = inquiry.status === "answer_pending" || inquiry.status === "review";
   const dirty = text !== inquiry.draft;
-  if (!editable) return <div className="mail-card"><div className="card-heading"><h2>답변 초안</h2></div><p className="inquiry-note">{inquiry.status === "answered" ? "답변을 보냈어요. 보낸 답변은 주고받은 내용에 있어요." : "답변 불필요로 닫은 문의예요."}</p></div>;
   return <div className="mail-card inquiry-compose">
-    <div className="card-heading"><div className="inquiry-card-title"><h2>답변 초안</h2>{dirty && <StatusText tone="warning">저장 안 됨</StatusText>}</div><SimulationBadge label="발송 시뮬레이션" tip="실제 메일은 발송되지 않아요" /></div>
+    <div className="card-heading"><div className="inquiry-card-title"><h2>답변 초안</h2>{dirty && <StatusText tone="warning">저장 안 됨</StatusText>}</div><div className="inquiry-card-title">{reflected && <StatusText tone="muted">부서 회신 반영</StatusText>}<SimulationBadge label="발송 시뮬레이션" tip="실제 메일은 발송되지 않아요" /></div></div>
     <textarea value={text} onChange={(event) => setText(event.target.value)} rows={10} aria-label="답변 초안" />
     {inquiry.directNotes?.length ? <div className="inquiry-direct-notes"><strong>참고 · 부서가 고객에게 직접 연락한 결과</strong><ul>{inquiry.directNotes.map((line) => <li key={line}>{line}</li>)}</ul></div> : null}
     <div className="inquiry-compose-actions">
@@ -228,7 +290,7 @@ function DepartmentRequestModal({ subject, recommended, onClose, onSend }: { sub
 // 문의 등록 창
 // ---------------------------------------------------------------------------
 
-type Person = Pick<Inquiry, "name" | "title" | "company" | "email" | "consent" | "eventId" | "eventName" | "preQuestion">;
+type Person = Attendance;
 
 function RegisterInquiryModal({ people, onClose, onSave }: { people: Inquiry[]; onClose: () => void; onSave: (input: NewInquiryInput) => void }) {
   useModalClose({ onClose });
@@ -240,8 +302,13 @@ function RegisterInquiryModal({ people, onClose, onSave }: { people: Inquiry[]; 
   const [category, setCategory] = useState<InquiryCategory>("영업 문의");
   const [receivedAt, setReceivedAt] = useState(flow.today);
   const [body, setBody] = useState("");
-  const directory = useMemo(() => { const seen = new Set<string>(); return people.filter((item) => item.email && !seen.has(item.email) && seen.add(item.email)); }, [people]);
-  const matches = search.trim() ? directory.filter((item) => matchesQuery(search, item.name, item.company, item.email, item.title)).slice(0, 6) : [];
+  // 기존 참석자 = 사람 + 행사 한 줄씩 (같은 사람이 여러 행사에 참석했으면 행사마다 한 줄)
+  const directory = useMemo(() => {
+    const seen = new Set<string>();
+    const rows: Attendance[] = [...people.map((item): Attendance => ({ name: item.name, title: item.title, company: item.company, email: item.email, consent: item.consent, eventId: item.eventId, eventName: item.eventName, preQuestion: item.preQuestion })), ...exampleExtraAttendances];
+    return rows.filter((item) => { const key = `${item.email || item.name}|${item.eventId ?? ""}`; if (!item.eventId || seen.has(key)) return false; seen.add(key); return true; });
+  }, [people]);
+  const matches = search.trim() ? directory.filter((item) => matchesQuery(search, item.name, item.company, item.email, item.title, item.eventName)).slice(0, 8) : [];
   const setField = (field: "name" | "title" | "company" | "email", value: string) => { setPerson((current) => ({ ...current, [field]: value })); setLinked(false); };
   const ready = person.name.trim() && receivedAt && body.trim();
   if (typeof document === "undefined") return null;
@@ -250,7 +317,7 @@ function RegisterInquiryModal({ people, onClose, onSave }: { people: Inquiry[]; 
     <div className="inquiry-modal-body">
       <section><h3>고객 <small>기존 참석자에서 찾거나 직접 입력해요</small></h3>
         <label className="search-input inquiry-search"><Search size={16} aria-hidden="true" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="기존 참석자 이름, 회사, 이메일 검색" aria-label="기존 참석자 검색" /></label>
-        {matches.length > 0 && <ul className="inquiry-person-matches">{matches.map((item) => <li key={item.email}><button type="button" onClick={() => { setPerson({ name: item.name, title: item.title, company: item.company, email: item.email, consent: item.consent, eventId: item.eventId, eventName: item.eventName, preQuestion: item.preQuestion }); setLinked(true); setSearch(""); }}><strong>{item.name}</strong> {[item.title, item.company, item.email].filter(Boolean).join(" · ")}</button></li>)}</ul>}
+        {matches.length > 0 && <ul className="inquiry-person-matches">{matches.map((item) => <li key={`${item.email}|${item.eventId}`}><button type="button" onClick={() => { setPerson({ ...item }); setLinked(true); setSearch(""); }}><strong>{item.name}</strong> · {[item.title, item.company, item.eventName].filter(Boolean).join(" · ")}</button></li>)}</ul>}
         {search.trim() && matches.length === 0 && <p className="inquiry-note">찾는 참석자가 없어요. 아래에 직접 입력해 주세요.</p>}
         <div className="inquiry-form-grid">
           <label><span>이름 <b className="inquiry-required">*</b></span><input value={person.name} onChange={(event) => setField("name", event.target.value)} /></label>
@@ -258,7 +325,7 @@ function RegisterInquiryModal({ people, onClose, onSave }: { people: Inquiry[]; 
           <label><span>직함</span><input value={person.title} onChange={(event) => setField("title", event.target.value)} /></label>
           <label><span>이메일</span><input type="email" value={person.email} onChange={(event) => setField("email", event.target.value)} /></label>
         </div>
-        {linked && <p className="inquiry-note">기존 참석자와 연결했어요{person.eventName ? ` · ${person.eventName}` : ""}</p>}
+        {linked && <p className="inquiry-note">기존 참석자와 연결했어요{person.eventName ? ` · ${person.eventName}` : ""}{person.preQuestion ? ` · 사전 질문: ${person.preQuestion}` : ""}</p>}
       </section>
       <section className="inquiry-form-grid">
         <label><span>접수 경로</span><select value={channel} onChange={(event) => setChannel(event.target.value as InquiryChannel)}>{INQUIRY_CHANNELS.map((item) => <option key={item}>{item}</option>)}</select></label>

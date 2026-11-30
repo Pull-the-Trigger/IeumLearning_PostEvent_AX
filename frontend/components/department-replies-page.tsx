@@ -35,7 +35,7 @@ export function DepartmentRepliesPage() {
   const cards: CaseCard[] = caseIds.map((id) => {
     const requests = flow.requestsOf(id);
     const active = activeRequests(requests);
-    const cardStatus = caseStatus(requests, flow.closedCases.includes(id));
+    const cardStatus = caseStatus(requests, Boolean(flow.closures[id]));
     return { id, subject: flow.subjectOf(id), requests, active, status: cardStatus, overdue: cardStatus !== "done" && active.some((item) => requestOverdue(item)), isInquiry: Boolean(flow.inquiryOf(id)), lastSent: requests.reduce((max, item) => item.sentAt > max ? item.sentAt : max, "") };
   }).sort((a, b) => b.lastSent.localeCompare(a.lastSent));
   const count = (key: CaseStatus) => cards.filter((card) => card.status === key).length;
@@ -73,7 +73,7 @@ function CaseCardView({ card, focused, focusRef }: { card: CaseCard; focused: bo
         <p className="inquiry-case-who"><strong>{subject ? <StarName name={subject.name} title={subject.title} /> : "—"}</strong><span>{[subject?.company, subject?.channel].filter(Boolean).join(" · ")}</span></p>
         <p className="inquiry-case-text">{subject ? firstLine(subject.body) : ""}</p>
       </div>
-      {card.status === "done" ? <span className="inquiry-req-state is-complete">완료</span> : <span className="inquiry-req-state is-muted">회신 {replied}/{card.active.length}</span>}
+      {card.status === "done" ? <span className="inquiry-req-state is-complete">{flow.closures[card.id]?.kind === "direct" ? "부서 직접 연락" : "답변에 반영함"} {md(flow.closures[card.id]?.at)}</span> : <span className="inquiry-req-state is-muted">회신 {replied}/{card.active.length}</span>}
     </header>
     <ul className="inquiry-case-rows">{card.active.map((item) => <li key={item.id}>
       <strong>{item.department}</strong>
@@ -85,7 +85,7 @@ function CaseCardView({ card, focused, focusRef }: { card: CaseCard; focused: bo
     {card.status === "reflect" && <div className="inquiry-case-actions">
       {hasMarketingReply
         ? <button type="button" className="secondary-button" onClick={() => flow.reflectCase(card.id)}>답변에 반영</button>
-        : <button type="button" className="secondary-button" onClick={() => flow.closeCase(card.id)}>완료로 닫기</button>}
+        : <button type="button" className="secondary-button" onClick={() => flow.closeCase(card.id)}>답변 완료</button>}
     </div>}
     {card.status === "done" && card.isInquiry && <div className="inquiry-case-actions"><Link className="text-button" href={`/requests/replies?inquiry=${encodeURIComponent(card.id)}`}>문의 답변에서 보기 ›</Link></div>}
   </article>;
