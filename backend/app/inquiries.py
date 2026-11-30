@@ -12,6 +12,7 @@
   review --[수정 요청]--> answer_pending (+ 메모)
   answer_pending·review --[부서 확인 요청]--> department 부서 확인중 (--[중간 답변 보내기] 한 번만)
   answer_pending·review --[답변 불필요]--> no_reply
+  department --(모든 부서 회신)--> [답변에 반영] review (정식 초안) / [답변 완료] answered (부서 직접 연락, 메일 안 보냄)
 """
 import json
 import re
@@ -24,6 +25,7 @@ from pydantic import BaseModel, Field
 from backend.app.users import current_user_name
 from backend.config import org
 from backend.db.conn import connect, now, today
+from backend.inquiry import department_requests as dept_rules
 from backend.inquiry import rules
 
 router = APIRouter()
@@ -221,6 +223,9 @@ def _inquiry_out(row, messages, requests, ctx, t, dl):
         if label and m["sent_at"] <= received and label not in sent:
             sent.append(label)
     consent = ctx["consent"].get(row["email"])
+    closure = dept_rules.closure_of(requests)
+    notes = [dept_rules.direct_note(r) for r in dept_rules.active(requests) if r["reply_mode"] == "direct"] \
+        if closure and closure["kind"] == "reflected" else []
     return _drop_none({
         "id": row["inquiry_id"], "name": row["name"] or "", "title": row["title"] or "", "company": row["company"] or "",
         "email": row["email"], "consent": None if consent is None else consent == "Y",
@@ -238,6 +243,8 @@ def _inquiry_out(row, messages, requests, ctx, t, dl):
         "answeredAt": row["answered_at"], "answeredBy": row["answered_by"],
         "deadline": rules.deadline_of(date.fromisoformat(received[:10]), t, row["status"], dl),
         "requests": [_request_out(r) for r in requests],
+        "closure": closure,
+        "directNotes": notes or None,
     })
 
 
@@ -385,6 +392,54 @@ def send_interim(inquiry_id: str, body: InterimBody):
             raise HTTPException(409, "중간 답변은 이미 보냈어요.")
         at = _add_message(con, inquiry_id, "out", "interim", None, body.text.strip(), _attachments(body.attachments))
         con.execute("UPDATE inquiries SET interim_sent_at = ?, updated_at = ? WHERE inquiry_id = ?", [at, at, inquiry_id])
+    return _write(inquiry_id, fn)
+
+
+def _case_requests(con, inquiry_id):
+    """[답변에 반영]·[답변 완료] 공통 검사: 부서 확인중 + 모든 활성 요청 회신 완료 + 아직 안 끝냄. 활성 요청들을 돌려줌."""
+    rows = con.execute("SELECT * FROM department_requests WHERE inquiry_id = ? ORDER BY requested_at, request_id",
+                       [inquiry_id]).fetchall()
+    if dept_rules.closure_of(rows):
+        raise HTTPException(409, "이미 처리한 문의예요.")
+    if not dept_rules.all_replied(rows):
+        raise HTTPException(409, "모든 부서가 회신한 뒤에 처리할 수 있어요.")
+    return rows
+
+
+def _close_requests(con, rows, kind, at):
+    for r in dept_rules.active(rows):
+        con.execute("UPDATE department_requests SET closure_kind = ?, closed_at = ?, updated_at = ? WHERE request_id = ?",
+                    [kind, at, at, r["request_id"]])
+
+
+@router.post("/inquiries/{inquiry_id}/reflect")
+def reflect_replies(inquiry_id: str):
+    """[답변에 반영] 부서 회신(마케팅 팀에 회신·연락 안 닿음)으로 정식 답변 초안 → 검토 대기."""
+    def fn(con, row):
+        _guard(row, ("department",), "부서 확인중인 문의만 답변에 반영할 수 있어요.")
+        rows = _case_requests(con, inquiry_id)
+        if not dept_rules.needs_mail_answer(rows):
+            raise HTTPException(409, "모든 부서가 고객에게 직접 연락했어요. [답변 완료]로 처리해 주세요.")
+        at = _now()
+        draft = dept_rules.final_draft(row["name"] or "", row["title"] or "", rows, _signature())
+        con.execute("UPDATE inquiries SET status = 'review', draft_body = ?, updated_at = ? WHERE inquiry_id = ?",
+                    [draft, at, inquiry_id])
+        _close_requests(con, rows, "reflected", at)
+    return _write(inquiry_id, fn)
+
+
+@router.post("/inquiries/{inquiry_id}/close-direct")
+def close_direct(inquiry_id: str):
+    """[답변 완료] 모든 부서가 고객에게 직접 연락(안내 완료·추가 진행 예정) → 답변 완료. 고객에게 메일은 안 보냄
+    (answered_at 은 발송 시각 칸이라 비워 둠. 끝낸 날은 요청의 closed_at → 응답 closure.at)."""
+    def fn(con, row):
+        _guard(row, ("department",), "부서 확인중인 문의만 답변 완료로 바꿀 수 있어요.")
+        rows = _case_requests(con, inquiry_id)
+        if dept_rules.needs_mail_answer(rows):
+            raise HTTPException(409, "메일로 답변해야 하는 회신이 있어요. [답변에 반영]으로 처리해 주세요.")
+        at = _now()
+        con.execute("UPDATE inquiries SET status = 'answered', updated_at = ? WHERE inquiry_id = ?", [at, inquiry_id])
+        _close_requests(con, rows, "direct", at)
     return _write(inquiry_id, fn)
 
 
