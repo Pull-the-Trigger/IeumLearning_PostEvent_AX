@@ -43,9 +43,9 @@ type ReplyFlow = {
   /** [수정 요청]: 그때 보던 초안도 같이 저장 */
   requestRevision: (inquiryId: string, note: string, text: string, attachments: Attachment[]) => Promise<boolean>;
   sendAnswer: (inquiryId: string, text: string, attachments: Attachment[]) => Promise<boolean>;
-  /** 부서 회신 뒤 동작 (예시 모드만. API 모드는 다음 단계) */
-  reflectCase: (caseId: string) => void;
-  closeCase: (caseId: string) => void;
+  /** 부서 회신 뒤 동작: [답변에 반영] / [답변 완료](모두 고객에게 직접 연락) */
+  reflectCase: (caseId: string) => Promise<boolean>;
+  closeCase: (caseId: string) => Promise<boolean>;
 };
 
 const ReplyFlowContext = createContext<ReplyFlow | null>(null);
@@ -102,7 +102,8 @@ export function ReplyFlowProvider({ children }: { children: React.ReactNode }) {
     if (mode === "api" && data) {
       return {
         ...common,
-        today: data.today, holidays: data.holidays, signature: data.signature, inquiries: data.inquiries, closures: {},
+        today: data.today, holidays: data.holidays, signature: data.signature, inquiries: data.inquiries,
+        closures: Object.fromEntries(data.inquiries.flatMap((item) => item.closure ? [[item.id, item.closure]] : [])),
         requestsOf: (caseId) => data.inquiries.find((item) => item.id === caseId)?.requests ?? [],
         deadlineOf: (inquiry) => inquiry.deadline ?? null,
         loadAttendees: loadApiAttendees,
@@ -114,8 +115,8 @@ export function ReplyFlowProvider({ children }: { children: React.ReactNode }) {
         requestReview: async (id, text, attachments) => Boolean(await run(() => api.requestInquiryReview(id, text, attachments))),
         requestRevision: async (id, note, text, attachments) => Boolean(await run(() => api.requestInquiryRevision(id, note, text, attachments))),
         sendAnswer: async (id, text, attachments) => Boolean(await run(() => api.sendInquiryAnswer(id, text, attachments))),
-        reflectCase: () => undefined,
-        closeCase: () => undefined,
+        reflectCase: async (id) => Boolean(await run(() => api.reflectInquiry(id))),
+        closeCase: async (id) => Boolean(await run(() => api.closeInquiryDirect(id))),
       };
     }
     return {
@@ -132,8 +133,8 @@ export function ReplyFlowProvider({ children }: { children: React.ReactNode }) {
       requestReview: async (id, text, attachments) => { sample.requestReview(id, text, attachments); return true; },
       requestRevision: async (id, note, text, attachments) => { sample.saveDraft(id, text, attachments); sample.requestRevision(id, note); return true; },
       sendAnswer: async (id, text, attachments) => { sample.sendAnswer(id, text, attachments); return true; },
-      reflectCase: sample.reflectCase,
-      closeCase: sample.closeCase,
+      reflectCase: async (id) => { sample.reflectCase(id); return true; },
+      closeCase: async (id) => { sample.closeCase(id); return true; },
     };
   }, [mode, loadError, reload, busy, actionError, data, run, sample, loadApiAttendees, loadSampleAttendees]);
 

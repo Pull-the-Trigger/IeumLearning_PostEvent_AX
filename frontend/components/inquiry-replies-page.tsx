@@ -212,8 +212,8 @@ function RequestStatus({ caseId, requests }: { caseId: string; requests: Departm
     })}</ul>
     {closure ? <p className="inquiry-request-status-foot"><span className="inquiry-req-state is-complete">{closure.kind === "reflected" ? "답변 초안에 반영함" : "부서 직접 연락"} {md(closure.at)}</span></p>
       : status === "reflect" && <p className="inquiry-request-status-foot">{mailAnswer
-        ? <button type="button" className="secondary-button" onClick={() => flow.reflectCase(caseId)}>답변에 반영</button>
-        : <button type="button" className="secondary-button" onClick={() => flow.closeCase(caseId)}>답변 완료</button>}</p>}
+        ? <button type="button" className="secondary-button" disabled={flow.busy} onClick={() => flow.reflectCase(caseId)}>답변에 반영</button>
+        : <button type="button" className="secondary-button" disabled={flow.busy} onClick={() => flow.closeCase(caseId)}>답변 완료</button>}</p>}
   </div>;
 }
 
