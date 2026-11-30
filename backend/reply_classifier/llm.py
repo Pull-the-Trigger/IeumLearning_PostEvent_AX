@@ -1,12 +1,14 @@
 """규칙으로 판단이 안 된 회신만 OpenAI Structured Outputs로 분류한다.
 
 OPENAI_API_KEY가 없으면 호출하지 않고 None을 돌려준다 → 담당자 확인으로 넘어간다.
-키는 레포 루트의 .env에 넣는다 (.gitignore에 포함됨, 절대 커밋하지 말 것).
+키·모델은 backend/db/conn.py read_env 로 읽는다 (환경변수 → 레포 루트 .env 순서).
+.env는 .gitignore에 포함됨, 절대 커밋하지 말 것.
 """
 import json
-import os
 
-MODEL = os.getenv("OPENAI_MODEL", "gpt-5.4-mini")
+from backend.db.conn import read_env
+
+DEFAULT_MODEL = "gpt-5.4-mini"
 CATEGORIES = ["SALES", "MATERIAL", "FACT", "STAFF", "UNSUBSCRIBE", "AUTO_REPLY", "THANKS_ONLY"]
 
 SYSTEM = """너는 B2B 기업교육 회사 이음러닝의 행사 후속 메일 회신을 분류한다.
@@ -35,12 +37,13 @@ SCHEMA = {
 
 
 def classify_by_llm(subject: str, body: str, profile_summary: str):
-    if not os.getenv("OPENAI_API_KEY"):
+    api_key = read_env("OPENAI_API_KEY")
+    if not api_key:
         return None
     from openai import OpenAI  # pip install openai
-    client = OpenAI()
+    client = OpenAI(api_key=api_key)
     resp = client.chat.completions.create(
-        model=MODEL,
+        model=read_env("OPENAI_MODEL") or DEFAULT_MODEL,
         messages=[
             {"role": "system", "content": SYSTEM},
             {"role": "user", "content": f"[보낸 사람]\n{profile_summary}\n\n[제목]\n{subject}\n\n[본문]\n{body}"},
