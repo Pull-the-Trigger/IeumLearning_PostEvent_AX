@@ -1,7 +1,8 @@
 """부서 확인 요청 규칙: 회신 결과·기한 지남·답변에 반영/답변 완료 판단·정식 답변 초안. DB 는 모름 (행은 sqlite3.Row 또는 dict).
 
 화면 규칙과 같게 맞춤 (frontend/lib/inquiry-data.ts activeRequests · needsMailAnswer · caseStatus · finalDraft · directNote).
-API: backend/app/department_requests.py (부서별 요청함), backend/app/inquiries.py (답변에 반영·답변 완료).
+API: backend/app/department_requests.py (부서별 요청함), backend/app/department_replies.py (부서 회신 모아보기),
+     backend/app/inquiries.py (답변에 반영·답변 완료).
 """
 from datetime import date
 
@@ -74,3 +75,22 @@ def final_draft(name: str, title: str, rows, signature: str) -> str:
     blocks += [(r["reply_text"] or "").strip() for r in live if r["reply_mode"] == "marketing"]
     honorific = f"{name}{f' {title}' if title else ''}님"
     return f"{honorific}, 문의 주셔서 감사합니다.\n\n" + "\n\n".join(blocks) + f"\n\n더 궁금하신 점이 있으면 편하게 회신 주세요.\n\n{signature}"
+
+
+def case_status(rows) -> str:
+    """부서 회신 모아보기 카드 상태 (frontend caseStatus): done 완료(끝냄) / reflect 반영 필요(모두 회신) / waiting 회신 대기."""
+    if closure_of(rows):
+        return "done"
+    return "reflect" if all_replied(rows) else "waiting"
+
+
+def case_action(rows):
+    """반영 필요 카드의 버튼: 'reflect' [답변에 반영] / 'close' [답변 완료]. 반영 필요가 아니면 None."""
+    if case_status(rows) != "reflect":
+        return None
+    return "reflect" if needs_mail_answer(rows) else "close"
+
+
+def case_overdue(rows, today: date) -> bool:
+    """끝내지 않은 카드에서 살아 있는 요청 중 하나라도 기한 지남."""
+    return case_status(rows) != "done" and any(overdue(r, today) for r in active(rows))
