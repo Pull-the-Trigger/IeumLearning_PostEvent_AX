@@ -1433,7 +1433,7 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .inquiry-dropdowns { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .inquiry-reset:disabled { color: var(--icon-muted); background: transparent; cursor: default; }
 /* 기간 필터 팝오버 (문의 처리 세 화면 공통) */
-.inquiry-period-menu { gap: 12px; min-width: 0; width: max-content; padding: 12px; }
+.inquiry-period-menu { right: 0; left: auto; gap: 12px; min-width: 0; width: max-content; padding: 12px; }
 .inquiry-period-basis { color: var(--muted); font-size: 12px; }
 .inquiry-period-range { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .inquiry-period-range .date-picker { width: 140px; }

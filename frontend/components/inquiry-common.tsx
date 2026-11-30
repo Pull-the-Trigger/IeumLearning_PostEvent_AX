@@ -1,7 +1,7 @@
 "use client";
 
 /** 문의 처리 세 화면(문의 답변 · 부서별 요청함 · 부서 회신 모아보기) 공통 부품 */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CalendarDays, ChevronDown, FileText, Paperclip, RotateCcw, Search, X } from "lucide-react";
 import { DatePicker } from "@/components/mail-common";
 import { evidenceRows, isImportant, isPeriodSet, md, recentPeriod, type Attachment, type CaseSubject, type InquiryDeadline, type Period } from "@/lib/inquiry-data";
@@ -56,6 +56,57 @@ function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLE
   }, [open, close, ref]);
 }
 
+/** 팝오버가 보일 수 있는 영역: 본문 스크롤 영역(.main-content, 헤더·사이드바 제외)과 창이 겹치는 곳 */
+function visibleBounds(from: HTMLElement) {
+  const area = from.closest(".main-content")?.getBoundingClientRect();
+  return { left: Math.max(area?.left ?? 0, 0), top: Math.max(area?.top ?? 0, 0), right: Math.min(area?.right ?? window.innerWidth, window.innerWidth), bottom: Math.min(area?.bottom ?? window.innerHeight, window.innerHeight) };
+}
+const EDGE = 8;
+
+/**
+ * 기간 팝오버 위치 맞추기. 기본은 버튼 오른쪽 끝 기준(right: 0)으로 왼쪽으로 펼침(CSS).
+ * 왼쪽이 잘리면 안쪽으로 밀고, 아래 공간이 모자라고 위가 더 넓으면 버튼 위로 펼침.
+ * 안의 날짜 선택기 달력(.date-picker-popover)도 열릴 때마다 같은 방식으로 맞춤.
+ * React 가 style 을 쓰지 않는 요소라 style 을 직접 고친다.
+ */
+function usePopoverFit(open: boolean, menuRef: React.RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!open || !menu) return;
+    const fitMenu = () => {
+      Object.assign(menu.style, { left: "", right: "", top: "", bottom: "" });
+      const anchor = menu.parentElement!.getBoundingClientRect();
+      const rect = menu.getBoundingClientRect();
+      const b = visibleBounds(menu);
+      if (rect.left < b.left + EDGE) { menu.style.right = "auto"; menu.style.left = `${b.left + EDGE - anchor.left}px`; }
+      else if (rect.right > b.right - EDGE) { menu.style.right = `${rect.right - (b.right - EDGE) + (anchor.right - rect.right)}px`; }
+      const below = b.bottom - anchor.bottom, above = anchor.top - b.top;
+      if (rect.height + EDGE > below && above > below) { menu.style.top = "auto"; menu.style.bottom = "calc(100% + 4px)"; }
+    };
+    const fitCalendar = () => {
+      const pop = menu.querySelector<HTMLElement>(".date-picker-popover");
+      if (!pop) return;
+      Object.assign(pop.style, { transform: "", top: "", bottom: "" });
+      const rect = pop.getBoundingClientRect();
+      const b = visibleBounds(menu);
+      let dx = 0;
+      if (rect.right > b.right - EDGE) dx = b.right - EDGE - rect.right;
+      if (rect.left + dx < b.left + EDGE) dx = b.left + EDGE - rect.left;
+      if (dx) pop.style.transform = `translateX(${dx}px)`;
+      const trigger = pop.parentElement!.getBoundingClientRect();
+      const below = b.bottom - trigger.bottom, above = trigger.top - b.top;
+      if (rect.bottom > b.bottom - EDGE && above > below) { pop.style.top = "auto"; pop.style.bottom = "calc(100% + 8px)"; }
+    };
+    const fit = () => { fitMenu(); fitCalendar(); };
+    fit();
+    // 달력을 열고 닫거나 달을 넘길 때
+    const observer = new MutationObserver(fitCalendar);
+    observer.observe(menu, { childList: true, subtree: true });
+    window.addEventListener("resize", fit);
+    return () => { observer.disconnect(); window.removeEventListener("resize", fit); };
+  }, [open, menuRef]);
+}
+
 function periodText(period: Period) { return `${period.from ? md(period.from) : ""} ~ ${period.to ? md(period.to) : ""}`.trim(); }
 
 /** [기간] 버튼 + 팝오버: 최근 7일·30일 / 시작일 ~ 종료일(하나만 골라도 됨) / [적용]. 기간 풀기는 필터 줄 ↺ */
@@ -63,8 +114,10 @@ export function PeriodFilter({ value, onChange, basis }: { value: Period; onChan
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Period>(value);
   const ref = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, close, ref);
+  usePopoverFit(open, menuRef);
   const active = isPeriodSet(value);
   const invalid = Boolean(draft.from && draft.to && draft.from > draft.to);
   const quick = [{ label: "최근 7일", period: recentPeriod(7) }, { label: "최근 30일", period: recentPeriod(30) }];
@@ -72,7 +125,7 @@ export function PeriodFilter({ value, onChange, basis }: { value: Period; onChan
     <button type="button" className={`inquiry-dropdown-trigger ${active ? "has-value" : ""}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => { if (!open) setDraft(value); setOpen((current) => !current); }}>
       <CalendarDays size={14} aria-hidden="true" />{active ? `기간 · ${periodText(value)}` : "기간"}<ChevronDown size={14} aria-hidden="true" />
     </button>
-    {open && <div className="inquiry-dropdown-menu inquiry-period-menu" role="dialog" aria-label="기간">
+    {open && <div ref={menuRef} className="inquiry-dropdown-menu inquiry-period-menu" role="dialog" aria-label="기간">
       <small className="inquiry-period-basis">{basis}</small>
       <div className="inquiry-chips" role="group" aria-label="빠른 선택">{quick.map((item) => {
         const on = draft.from === item.period.from && draft.to === item.period.to;
