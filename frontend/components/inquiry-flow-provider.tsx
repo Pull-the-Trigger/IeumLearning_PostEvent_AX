@@ -1,8 +1,10 @@
 "use client";
 
 /**
- * 문의 처리 세 화면(문의 답변 · 부서별 요청함 · 부서 회신 모아보기)이 같이 쓰는 예시 데이터 상태.
- * app/requests/layout.tsx 가 감싸므로 화면을 옮겨 다녀도 이어진다. 새로고침하면 처음 예시 데이터로 돌아간다.
+ * 문의 처리 세 화면(문의 답변 · 부서별 요청함 · 부서 회신 모아보기)의 예시 데이터 상태. API 가 안 될 때만 쓴다.
+ * 세 화면은 모두 백엔드 API 를 먼저 부르고(components/inquiry-reply-flow.tsx · department-inbox-flow.tsx · department-replies-flow.tsx),
+ * 불러오기에 실패하면 이 상태로 보여 준다 ("예시 데이터" 배지).
+ * app/requests/layout.tsx 가 감싸므로 예시 모드에서는 화면을 옮겨 다녀도 이어진다. 새로고침하면 처음 예시 데이터로 돌아간다.
  * 실제 메일·사내 알림·저장은 하지 않는다.
  */
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";

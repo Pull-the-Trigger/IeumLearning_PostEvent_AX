@@ -4,7 +4,7 @@
  * 문의 답변 화면(/requests/replies)이 쓰는 데이터·동작.
  * - 백엔드(GET /inquiries)가 되면 API 모드: 목록·기준일·서명·기한을 API 값으로, 동작은 API 호출 후 돌려받은 문의로 바꿈.
  * - 백엔드가 안 되면 예시 모드: components/inquiry-flow-provider.tsx 예시 상태를 그대로 씀 ("예시 데이터" 배지).
- * 부서별 요청함은 components/department-inbox-flow.tsx (같은 API DB), 모아보기는 계속 예시 상태만 씀.
+ * 부서별 요청함은 components/department-inbox-flow.tsx, 모아보기는 components/department-replies-flow.tsx (같은 API DB).
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useInquiryFlow, type NewInquiryInput } from "@/components/inquiry-flow-provider";

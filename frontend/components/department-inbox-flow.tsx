@@ -4,7 +4,7 @@
  * 부서별 요청함 화면(/requests/collaboration)이 쓰는 데이터·동작.
  * - 백엔드(GET /department-requests)가 되면 API 모드: 요청·문의 요약·기준일을 API 값으로, 동작은 API 호출 후 돌려받은 요청으로 바꿈.
  * - 백엔드가 안 되면 예시 모드: components/inquiry-flow-provider.tsx 예시 상태를 그대로 씀 ("예시 데이터" 배지).
- * 부서 회신 모아보기는 계속 예시 상태만 씀 (다음 단계).
+ * 부서 회신 모아보기는 components/department-replies-flow.tsx.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useInquiryFlow } from "@/components/inquiry-flow-provider";
