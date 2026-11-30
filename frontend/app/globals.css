@@ -1454,15 +1454,6 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .inquiry-head-facts > div { display: flex; align-items: center; gap: 8px; }
 .inquiry-head-facts dt { color: var(--muted); font-size: 13px; }
 .inquiry-head-facts dd { display: inline-flex; align-items: center; gap: 8px; margin: 0; color: var(--text); font-size: 13px; font-weight: 500; }
-.inquiry-thread { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.inquiry-thread li { padding: 12px 14px; background: var(--bg-subtle); border-left: 3px solid var(--border); border-radius: 6px; }
-.inquiry-thread li.inbound { border-left-color: var(--accent); }
-.inquiry-thread li.outbound { border-left-color: var(--complete); }
-.inquiry-thread-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 13px; }
-.inquiry-thread-head strong { color: var(--heading); }
-.inquiry-thread-head span { color: var(--muted); }
-.inquiry-thread p { margin: 6px 0 0; color: var(--text); font-size: 14px; line-height: 1.65; white-space: pre-wrap; }
-.inquiry-thread p.inquiry-thread-subject { color: var(--text-secondary); font-size: 13px; }
 .inquiry-recommend { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border-subtle); color: var(--text); font-size: 14px; }
 .inquiry-recommend small { color: var(--muted); font-size: 13px; }
 .is-complete.inquiry-req-state { color: var(--complete); }
@@ -1566,8 +1557,6 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 @media (max-width: 680px) { .inquiry-case-rows li { grid-template-columns: 1fr; gap: 4px; } }
 
 /* 문의 답변 상세: 원문 카드, AI 표, 요청 현황, 접힌 주고받은 내용 */
-.inquiry-original-subject { margin: 0 0 8px; color: var(--heading); font-size: 14px; font-weight: 600; }
-.inquiry-original-body { margin: 0; color: var(--text); font-size: 14px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .inquiry-ai-table dd ul { margin: 0; padding-left: 16px; }
 .inquiry-request-status { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
 .inquiry-request-status-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; color: var(--heading); font-size: 14px; }
@@ -1585,3 +1574,37 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .inquiry-thread-fold summary::-webkit-details-marker { display: none; }
 .inquiry-thread-fold[open] summary { margin-bottom: 12px; }
 @media (max-width: 680px) { .inquiry-req-line { grid-template-columns: 1fr; gap: 2px; }.inquiry-req-reply { margin-left: 0; } }
+
+/* 문의 답변: AI 표 정돈 (고객 근거 표에는 안 걸리게 .inquiry-ai-table 만) */
+.inquiry-ai-table > div { grid-template-columns: 96px minmax(0, 1fr); align-items: stretch; }
+.inquiry-ai-table dt, .inquiry-ai-table dd { padding: 10px 12px; line-height: 1.6; }
+.inquiry-ai-table dd { white-space: normal; }
+.inquiry-ai-table dd ul { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+/* 원문·보낸 답변 본문 */
+.inquiry-mail-subject { margin: 0 0 8px; color: var(--heading); font-size: 14px; font-weight: 700; }
+.inquiry-mail-body { margin: 0; padding: 12px 14px; color: var(--text); border: 1px solid transparent; border-radius: var(--radius); font-size: 14px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.inquiry-mail-body.is-received { background: var(--bg-subtle); }
+.inquiry-mail-body.is-sent { background: var(--bg-card); border-color: var(--border); }
+/* 주고받은 내용 (시간순 목록) */
+.inquiry-timeline { margin: 0; padding: 0; list-style: none; }
+.inquiry-timeline li { display: flex; flex-direction: column; gap: 4px; padding: 12px 0; border-top: 1px solid var(--border-subtle); }
+.inquiry-timeline li:first-child { border-top: 0; padding-top: 0; }
+.inquiry-timeline-top { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 13px; }
+.inquiry-timeline-top time { margin-left: auto; color: var(--muted); }
+.inquiry-timeline-subject { margin: 0; color: var(--heading); font-size: 14px; font-weight: 600; }
+.inquiry-timeline-body { display: block; width: 100%; padding: 0; color: var(--text); text-align: left; background: transparent; border: 0; cursor: pointer; font: inherit; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.inquiry-timeline-body.is-clamped { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* 첨부파일 */
+.inquiry-attach-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.inquiry-attach-label { color: var(--muted); font-size: 13px; }
+.inquiry-attach-row label.secondary-button { cursor: pointer; }
+.inquiry-attach-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.inquiry-attach-row .inquiry-attach-chips { margin: 0; }
+.inquiry-attach-chips li { display: inline-flex; max-width: 100%; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; color: var(--text); background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 999px; font-size: 13px; }
+.inquiry-attach-chips li svg { flex: 0 0 auto; color: var(--muted); }
+.inquiry-attach-chips li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inquiry-attach-chips li small { color: var(--muted); font-size: 12px; }
+.inquiry-attach-chips .icon-button { width: 22px; height: 22px; }
+.inquiry-revision-note { margin: 0 0 12px; }
+.send-confirm-modal .inquiry-revision-input { width: 100%; padding: 10px 12px; color: var(--text); background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); outline: none; font: inherit; font-size: 14px; }
+.send-confirm-modal .inquiry-revision-input:focus { border-color: var(--accent); }

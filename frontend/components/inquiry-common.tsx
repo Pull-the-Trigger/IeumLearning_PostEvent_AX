@@ -2,8 +2,8 @@
 
 /** 문의 처리 세 화면(문의 답변 · 부서별 요청함 · 부서 회신 모아보기) 공통 부품 */
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Search } from "lucide-react";
-import { evidenceRows, isImportant, type CaseSubject, type InquiryDeadline } from "@/lib/inquiry-data";
+import { ChevronDown, FileText, Paperclip, Search, X } from "lucide-react";
+import { evidenceRows, isImportant, type Attachment, type CaseSubject, type InquiryDeadline } from "@/lib/inquiry-data";
 
 export const SEARCH_PLACEHOLDER = "고객, 회사, 내용 검색";
 
@@ -87,4 +87,37 @@ export function StarName({ name, title }: { name: string; title?: string }) {
 /** 고객 근거 표 (라벨/값) */
 export function CustomerEvidence({ subject, compact }: { subject: CaseSubject; compact?: boolean }) {
   return <dl className={`inquiry-evidence ${compact ? "is-compact" : ""}`}>{evidenceRows(subject).map((row) => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}</dl>;
+}
+
+// ---- 첨부파일 (예시 단계: 실제 업로드 없이 고른 파일의 이름·크기만 상태에 둠) ----
+// 파일 고르기 방식은 뉴스레터 첨부(components/newsletter-page.tsx AttachmentBox)와 같음: 숨긴 file input + 같은 이름·크기 중복 제외
+
+function fileSize(size?: number) {
+  if (!size) return "";
+  return size >= 1024 * 1024 ? `${(size / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(size / 1024))} KB`;
+}
+
+/** 파일 이름 칩. onRemove 가 있으면 × 로 빼기 */
+export function AttachmentChips({ files, onRemove }: { files: Attachment[]; onRemove?: (id: string) => void }) {
+  if (!files.length) return null;
+  return <ul className="inquiry-attach-chips">{files.map((file) => <li key={file.id} title={file.name}>
+    <FileText size={14} aria-hidden="true" /><span>{file.name}</span>{file.size ? <small>{fileSize(file.size)}</small> : null}
+    {onRemove && <button type="button" className="icon-button" onClick={() => onRemove(file.id)} aria-label={`${file.name} 빼기`}><X size={13} /></button>}
+  </li>)}</ul>;
+}
+
+/** "첨부파일" 줄: [파일 첨부] + 칩 */
+export function AttachmentPicker({ files, onChange }: { files: Attachment[]; onChange: (files: Attachment[]) => void }) {
+  const add = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = [...(event.target.files ?? [])]
+      .filter((file) => !files.some((item) => item.name === file.name && item.size === file.size))
+      .map((file, index) => ({ id: `file-${Date.now()}-${index}-${file.name}`, name: file.name, size: file.size }));
+    onChange([...files, ...picked]);
+    event.currentTarget.value = "";
+  };
+  return <div className="inquiry-attach-row">
+    <span className="inquiry-attach-label">첨부파일</span>
+    <label className="secondary-button"><Paperclip size={14} aria-hidden="true" /> 파일 첨부<input hidden type="file" multiple onChange={add} /></label>
+    <AttachmentChips files={files} onRemove={(id) => onChange(files.filter((file) => file.id !== id))} />
+  </div>;
 }

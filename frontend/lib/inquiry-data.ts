@@ -61,7 +61,9 @@ export const INQUIRY_CHANNELS = ["감사 메일", "맞춤 메일", "뉴스레터
 export type InquiryChannel = (typeof INQUIRY_CHANNELS)[number];
 
 export type MessageKind = "보낸 메일" | "문의" | "답변" | "중간 답변";
-export type InquiryMessage = { id: string; at: string; direction: "inbound" | "outbound"; kind: MessageKind; subject?: string; body: string };
+/** 첨부파일 (예시 단계: 실제 업로드 없이 이름·크기만) */
+export type Attachment = { id: string; name: string; size?: number };
+export type InquiryMessage = { id: string; at: string; direction: "inbound" | "outbound"; kind: MessageKind; subject?: string; body: string; attachments?: Attachment[] };
 
 /** 고객 한 명 + 문의 한 건의 근거. 문의 답변의 문의와 맞춤 메일 담당자 연결 건이 같이 씀 */
 export type CaseSubject = {
@@ -91,6 +93,9 @@ export type Inquiry = CaseSubject & {
   recommendedDepartment: DepartmentName;
   /** 답변 초안 (검토 대기면 정식 초안) */
   draft: string;
+  draftAttachments: Attachment[];
+  /** 검토 대기에서 [수정 요청]한 메모. 다시 [검토 요청]하면 지움 */
+  revisionNote?: { note: string; at: string };
   /** 부서가 고객에게 직접 연락한 결과 — 정식 초안 아래 참고로 보여 줌 */
   directNotes?: string[];
   interimSentAt?: string;
@@ -227,7 +232,9 @@ type Row = {
   id: string; ev: string; via: Via; name: string; title: string; company: string; email: string; consent: boolean;
   pq?: string; subject: string; body: string; cat: keyof typeof CATEGORY_OF;
   at: string; status: InquiryStatus; dept: DepartmentName; extraTodo?: string[];
-  reply?: { at: string; body: string }; interimAt?: string; draft?: string; directNotes?: string[];
+  reply?: { at: string; body: string; attachments?: Attachment[] }; interimAt?: string; draft?: string; directNotes?: string[];
+  /** 답변 초안에 미리 넣어 둔 첨부 */
+  attachments?: Attachment[];
   /** reply_results.csv needs_human / flags, test_replies.json expected.count_as_inquiry */
   human?: true; flags?: string[]; counted?: true;
 };
@@ -243,9 +250,9 @@ const ROWS: Row[] = [
   { id: "R05", ev: "E04", via: "periodic", name: "곽정훈", title: "전무", company: "일신에너지", email: "user194@co26energy.example", consent: true, pq: "어느 부서부터 시작하는 것이 좋을까요?", subject: "RE: 이번 주 추천 글", body: "글 재밌게 봤습니다. 저희도 도입을 진지하게 고민하고 있어서요, 진행 절차가 어떻게 되는지 궁금합니다.", cat: "SALES", at: "2026-11-25 11:20", status: "department", dept: "영업" },
   { id: "R06", ev: "E02", via: "custom_followup", name: "노혜원", title: "인사팀장", company: "성진바이오", email: "user127@co17bio.example", consent: true, pq: "부서별 수준 차이를 어떻게 비교하나요?", subject: "RE: 문의 관련 안내", body: "답변 감사합니다. 저희 쪽에서 맞춤형으로 진단부터 교육까지 묶어서 진행하는 게 가능한지요? 가능하면 제안서를 받아보고 싶습니다.", cat: "SALES", at: "2026-11-27 09:50", status: "answered", dept: "영업" },
   { id: "R07", ev: "E02", via: "thank_you", name: "윤수아", title: "HRD 파트장", company: "보광물산", email: "user103@co18corp.example", consent: true, subject: "RE: 참석해 주셔서 감사합니다", body: "메일에 있는 발표 자료 링크가 열리지 않네요. 다시 보내주실 수 있을까요?", cat: "MATERIAL", at: "2026-11-30 13:15", status: "review", dept: "마케팅", flags: [FLAG_BROCHURE] },
-  { id: "R08", ev: "E04", via: "custom_followup", name: "김현우", title: "대표", company: "신화건설", email: "user199@co08const.example", consent: true, pq: "경영진 보고용 지표가 있나요?", subject: "RE: 질문 주신 내용 안내", body: "내부 공유용으로 회사 소개서 PDF 한 부 부탁드립니다.", cat: "MATERIAL", at: "2026-11-24 10:02", status: "answered", dept: "마케팅", reply: { at: "2026-11-24 15:30", body: "김현우 대표님, 요청하신 회사 소개서 PDF를 첨부해 드립니다.\n\n이음러닝 마케팅본부장 드림" }, flags: [FLAG_BROCHURE] },
+  { id: "R08", ev: "E04", via: "custom_followup", name: "김현우", title: "대표", company: "신화건설", email: "user199@co08const.example", consent: true, pq: "경영진 보고용 지표가 있나요?", subject: "RE: 질문 주신 내용 안내", body: "내부 공유용으로 회사 소개서 PDF 한 부 부탁드립니다.", cat: "MATERIAL", at: "2026-11-24 10:02", status: "answered", dept: "마케팅", reply: { at: "2026-11-24 15:30", body: "김현우 대표님, 요청하신 회사 소개서 PDF를 첨부해 드립니다.\n\n이음러닝 마케팅본부장 드림", attachments: [{ id: "R08-a1", name: "이음러닝_회사소개서.pdf", size: 3_150_000 }] }, flags: [FLAG_BROCHURE] },
   { id: "R09", ev: "E06", via: "thank_you", name: "류영호", title: "교육 담당 과장", company: "유림기공", email: "user223@co16eng.example", consent: false, subject: "RE: 참석해 주셔서 감사합니다", body: "두 번째 발표하신 분 자료만 따로 받을 수 있을까요? 팀원들에게 공유하려고 합니다.", cat: "MATERIAL", at: "2026-11-19 17:44", status: "answer_pending", dept: "마케팅", flags: [FLAG_BROCHURE, FLAG_NO_CONSENT] },
-  { id: "R10", ev: "E01", via: "periodic", name: "장시우", title: "상무", company: "보광물산", email: "user076@co18corp.example", consent: true, pq: "반복 보고서 작성을 줄인 사례가 있나요?", subject: "RE: 이번 주 추천 글", body: "글에 나온 사례 보고서 원문도 볼 수 있나요?", cat: "MATERIAL", at: "2026-11-26 08:58", status: "answer_pending", dept: "마케팅", flags: [FLAG_BROCHURE] },
+  { id: "R10", ev: "E01", via: "periodic", name: "장시우", title: "상무", company: "보광물산", email: "user076@co18corp.example", consent: true, pq: "반복 보고서 작성을 줄인 사례가 있나요?", subject: "RE: 이번 주 추천 글", body: "글에 나온 사례 보고서 원문도 볼 수 있나요?", cat: "MATERIAL", at: "2026-11-26 08:58", status: "answer_pending", dept: "마케팅", flags: [FLAG_BROCHURE], attachments: [{ id: "R10-a1", name: "발표자료_CEO인사이트특강.pdf", size: 2_480_000 }] },
   { id: "R11", ev: "E01", via: "thank_you", name: "하지우", title: "경영기획실장", company: "동명메디칼", email: "user061@co01med.example", consent: true, subject: "RE: 참석해 주셔서 감사합니다", body: "다음 세미나는 언제쯤 열리나요? 일정 나오면 미리 알고 싶어요.", cat: "FACT", at: "2026-11-27 11:31", status: "review", dept: "마케팅" },
   { id: "R12", ev: "E04", via: "thank_you", name: "안경민", title: "공장장", company: "누리모빌리티", email: "user200@co10mob.example", consent: false, subject: "RE: 참석해 주셔서 감사합니다", body: "다음 행사 일정도 알려주실 수 있나요?", cat: "FACT", at: "2026-11-20 09:12", status: "answered", dept: "마케팅", reply: { at: "2026-11-20 16:10", body: "안경민 공장장님, 문의 주셔서 감사합니다.\n다음 행사 일정이 정해지면 바로 안내드리겠습니다.\n\n이음러닝 마케팅본부장 드림" }, flags: [FLAG_NO_CONSENT] },
   { id: "R13", ev: "E02", via: "thank_you", name: "류보람", title: "대표이사", company: "영진전자", email: "user007@co22elec.example", consent: true, subject: "RE: 참석해 주셔서 감사합니다", body: "설문 링크를 어디서 찾을 수 있을까요? 메일에서 못 찾겠어요.", cat: "FACT", at: "2026-11-24 14:26", status: "review", dept: "마케팅" },
@@ -280,7 +287,7 @@ function toInquiry(row: Row): Inquiry {
     { id: `${row.id}-in`, at: row.at, direction: "inbound", kind: "문의", subject: row.subject, body: row.body },
   ];
   if (row.interimAt) messages.push({ id: `${row.id}-interim`, at: row.interimAt, direction: "outbound", kind: "중간 답변", body: interimText(row) });
-  if (row.reply) messages.push({ id: `${row.id}-out`, at: row.reply.at, direction: "outbound", kind: "답변", subject: row.subject.startsWith("RE:") ? row.subject : `RE: ${row.subject}`, body: row.reply.body });
+  if (row.reply) messages.push({ id: `${row.id}-out`, at: row.reply.at, direction: "outbound", kind: "답변", subject: row.subject.startsWith("RE:") ? row.subject : `RE: ${row.subject}`, body: row.reply.body, attachments: row.reply.attachments });
   messages.sort((x, y) => x.at.localeCompare(y.at));
   const replies = !["UNSUBSCRIBE", "AUTO_REPLY", "THANKS_ONLY"].includes(row.cat);
   const checks = [
@@ -293,7 +300,7 @@ function toInquiry(row: Row): Inquiry {
     eventId: row.ev, eventName: EVENTS[row.ev], preQuestion: row.pq, channel, sentContacts: SENT_OF[row.via], body: row.body,
     category: CATEGORY_OF[row.cat], receivedAt: row.at.slice(0, 10), receivedAtTime: row.at, subject: row.subject, status: row.status, messages,
     aiTodo: [...TODO_OF[row.cat], ...(row.extraTodo ?? [])], salesCount: row.counted ? "영업 문의 1건 (견적 요청)" : undefined, checks, recommendedDepartment: row.dept,
-    draft: row.id === "R03" ? R03_FINAL : row.draft ?? aiDraft(row.cat, row.name, row.title),
+    draft: row.id === "R03" ? R03_FINAL : row.draft ?? aiDraft(row.cat, row.name, row.title), draftAttachments: row.attachments ?? [],
     directNotes: row.directNotes, interimSentAt: row.interimAt?.slice(0, 10),
   };
 }

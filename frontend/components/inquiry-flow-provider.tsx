@@ -8,7 +8,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import {
   INQUIRY_TODAY, REQUESTER, STAFF, directNote, exampleClosures, exampleInquiries, examplePersonalMailCases, exampleRequests, finalDraft, activeRequests,
-  type CaseClosure, type CaseSubject, type DepartmentName, type DepartmentReply, type DepartmentRequest, type Inquiry, type InquiryCategory, type InquiryChannel,
+  type Attachment, type CaseClosure, type CaseSubject, type DepartmentName, type DepartmentReply, type DepartmentRequest, type Inquiry, type InquiryCategory, type InquiryChannel,
 } from "@/lib/inquiry-data";
 
 export type NewInquiryInput = { name: string; company: string; title: string; email: string; channel: InquiryChannel; category: InquiryCategory; receivedAt: string; body: string; eventId?: string; eventName?: string; preQuestion?: string; consent?: boolean };
@@ -30,12 +30,16 @@ type Flow = {
   openRequest: (id: string) => void;
   replyRequest: (id: string, reply: DepartmentReply) => void;
   transferRequest: (id: string, to: DepartmentName, reason: string) => void;
-  sendInterim: (inquiryId: string, text: string) => void;
+  sendInterim: (inquiryId: string, text: string, attachments: Attachment[]) => void;
   reflectCase: (caseId: string) => void;
   closeCase: (caseId: string) => void;
   markNoReply: (inquiryId: string) => void;
-  saveDraft: (inquiryId: string, text: string) => void;
-  sendAnswer: (inquiryId: string, text: string) => void;
+  saveDraft: (inquiryId: string, text: string, attachments: Attachment[]) => void;
+  /** [검토 요청] 답변 대기 → 검토 대기 (수정 요청 메모는 지움) */
+  requestReview: (inquiryId: string, text: string, attachments: Attachment[]) => void;
+  /** [수정 요청] 검토 대기 → 답변 대기 + 메모 */
+  requestRevision: (inquiryId: string, note: string) => void;
+  sendAnswer: (inquiryId: string, text: string, attachments: Attachment[]) => void;
 };
 
 const FlowContext = createContext<Flow | null>(null);
@@ -76,7 +80,7 @@ export function InquiryFlowProvider({ children }: { children: React.ReactNode })
         sentContacts: input.channel === "기타" ? [] : [input.channel], body: input.body,
         category: input.category, receivedAt: input.receivedAt, receivedAtTime: at, subject, status: "answer_pending",
         messages: [{ id: `${id}-in`, at, direction: "inbound", kind: "문의", subject, body: input.body }],
-        aiTodo: ["직접 등록한 문의 — 담당자 확인 후 답변"], checks: [], recommendedDepartment: input.category === "영업 문의" ? "영업" : "마케팅",
+        aiTodo: ["직접 등록한 문의 — 담당자 확인 후 답변"], checks: [], draftAttachments: [], recommendedDepartment: input.category === "영업 문의" ? "영업" : "마케팅",
         draft: `${input.name}${input.title ? ` ${input.title}` : ""}님, 문의 주셔서 감사합니다.\n\n\n\n이음러닝 마케팅본부장 드림`,
       };
       setInquiries((list) => [inquiry, ...list]);
@@ -101,7 +105,7 @@ export function InquiryFlowProvider({ children }: { children: React.ReactNode })
       return [...list.map((item) => item.id === id ? { ...item, status: "transferred" as const, transferredTo: to, transferReason: reason.trim(), unread: false } : item), moved];
     }),
 
-    sendInterim: (inquiryId, text) => patchInquiry(inquiryId, (item) => item.interimSentAt ? item : { ...item, interimSentAt: INQUIRY_TODAY, messages: [...item.messages, { id: `${item.id}-interim`, at: nowAt(), direction: "outbound", kind: "중간 답변", body: text }] }),
+    sendInterim: (inquiryId, text, attachments) => patchInquiry(inquiryId, (item) => item.interimSentAt ? item : { ...item, interimSentAt: INQUIRY_TODAY, messages: [...item.messages, { id: `${item.id}-interim`, at: nowAt(), direction: "outbound", kind: "중간 답변", body: text, attachments: attachments.length ? attachments : undefined }] }),
 
     reflectCase: (caseId) => {
       const caseRequests = requests.filter((item) => item.caseId === caseId);
@@ -118,9 +122,13 @@ export function InquiryFlowProvider({ children }: { children: React.ReactNode })
 
     markNoReply: (inquiryId) => patchInquiry(inquiryId, (item) => ({ ...item, status: "no_reply" })),
 
-    saveDraft: (inquiryId, text) => patchInquiry(inquiryId, (item) => ({ ...item, draft: text })),
+    saveDraft: (inquiryId, text, attachments) => patchInquiry(inquiryId, (item) => ({ ...item, draft: text, draftAttachments: attachments })),
 
-    sendAnswer: (inquiryId, text) => patchInquiry(inquiryId, (item) => ({ ...item, draft: text, status: "answered", messages: [...item.messages, { id: `${item.id}-out-${item.messages.length}`, at: nowAt(), direction: "outbound", kind: "답변", subject: item.subject.startsWith("RE:") ? item.subject : `RE: ${item.subject}`, body: text }] })),
+    requestReview: (inquiryId, text, attachments) => patchInquiry(inquiryId, (item) => ({ ...item, draft: text, draftAttachments: attachments, status: "review", revisionNote: undefined })),
+
+    requestRevision: (inquiryId, note) => patchInquiry(inquiryId, (item) => ({ ...item, status: "answer_pending", revisionNote: { note: note.trim(), at: INQUIRY_TODAY } })),
+
+    sendAnswer: (inquiryId, text, attachments) => patchInquiry(inquiryId, (item) => ({ ...item, draft: text, draftAttachments: attachments, status: "answered", revisionNote: undefined, messages: [...item.messages, { id: `${item.id}-out-${item.messages.length}`, at: nowAt(), direction: "outbound", kind: "답변", subject: item.subject.startsWith("RE:") ? item.subject : `RE: ${item.subject}`, body: text, attachments: attachments.length ? attachments : undefined }] })),
   }), [inquiries, requests, closures, userIndex, subjectOf, inquiryOf, requestsOf, patchInquiry]);
 
   return <FlowContext.Provider value={value}>{children}</FlowContext.Provider>;
