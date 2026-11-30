@@ -18,12 +18,11 @@ import {
 } from "@/lib/inquiry-data";
 import { useModalClose } from "@/lib/use-modal-close";
 
-const DEADLINE_OPTIONS = ["기한 전", "답변 늦음", "기한 지남"] as const;
+const DEADLINE_OPTIONS = ["답변 늦음", "기한 지남"] as const;
 type DeadlineOption = (typeof DEADLINE_OPTIONS)[number];
 function deadlineOption(inquiry: Inquiry): DeadlineOption | null {
-  if (inquiry.status === "answered" || inquiry.status === "no_reply") return null;
   const kind = inquiryDeadline(inquiry);
-  return kind === "overdue" ? "기한 지남" : kind === "late" ? "답변 늦음" : "기한 전";
+  return kind === "overdue" ? "기한 지남" : kind === "late" ? "답변 늦음" : null;
 }
 function firstLine(text: string) { return text.split("\n").find((line) => line.trim()) ?? ""; }
 
@@ -36,7 +35,6 @@ export function InquiryRepliesPage() {
   const [channels, setChannels] = useState<InquiryChannel[]>([]);
   const [deadlines, setDeadlines] = useState<DeadlineOption[]>([]);
   const [query, setQuery] = useState("");
-  const [overdueOnly, setOverdueOnly] = useState(false);
   const [registerOpen, setRegisterOpen] = useState(false);
   const [requestOpen, setRequestOpen] = useState(false);
 
@@ -48,7 +46,6 @@ export function InquiryRepliesPage() {
     && (!categories.length || categories.includes(item.category))
     && (!channels.length || channels.includes(item.channel))
     && (!deadlines.length || deadlines.includes(deadlineOption(item) as DeadlineOption))
-    && (!overdueOnly || overdue(item))
     && matchesQuery(query, item.name, item.title, item.email, item.company, item.subject, item.body));
   const selected = filtered.find((item) => item.id === selectedId) ?? filtered[0];
   const hasDropdownFilter = categories.length + channels.length + deadlines.length > 0;
@@ -58,7 +55,7 @@ export function InquiryRepliesPage() {
     <CountBoxes items={[
       { label: "답변 대기", count: counts.answer_pending },
       { label: "검토 대기", count: counts.review },
-      { label: "부서 확인중", count: counts.department },
+      { label: "부서 확인중", count: counts.department, tone: "pending" },
       { label: "기한 지남", count: overdueCount, tone: "danger" },
     ]} />
     <InquiryFilterBar
@@ -70,7 +67,7 @@ export function InquiryRepliesPage() {
         <CheckDropdown label="기한" options={DEADLINE_OPTIONS} selected={deadlines} onChange={setDeadlines} />
         <button type="button" className="inquiry-reset" onClick={() => { setCategories([]); setChannels([]); setDeadlines([]); }} disabled={!hasDropdownFilter} aria-label="분류·접수 경로·기한 초기화" title="초기화"><RotateCcw size={15} /></button>
       </div>}
-      query={query} onQuery={setQuery} overdueOnly={overdueOnly} onOverdueOnly={setOverdueOnly} overdueCount={overdueCount} />
+      query={query} onQuery={setQuery} />
 
     <div className="inquiry-work">
       <section className="mail-card inquiry-list-card" aria-label="문의 목록">

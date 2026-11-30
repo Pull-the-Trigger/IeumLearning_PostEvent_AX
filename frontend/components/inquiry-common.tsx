@@ -18,11 +18,12 @@ export function matchesQuery(query: string, ...fields: (string | undefined)[]) {
 
 export type ChipOption<K extends string> = { key: K; label: string; count: number };
 
-export function InquiryFilterBar<K extends string>({ chips, active, onChip, extra, query, onQuery, overdueOnly, onOverdueOnly, overdueCount }: {
+/** onOverdueOnly 를 안 넘기면 "기한 지남만 보기"를 그리지 않음 (문의 답변은 기한 드롭다운으로 대신함) */
+export function InquiryFilterBar<K extends string>({ chips, active, onChip, extra, query, onQuery, overdueOnly = false, onOverdueOnly, overdueCount = 0 }: {
   chips: ChipOption<K>[]; active: K; onChip: (key: K) => void;
   extra?: React.ReactNode;
   query: string; onQuery: (value: string) => void;
-  overdueOnly: boolean; onOverdueOnly: (value: boolean) => void; overdueCount: number;
+  overdueOnly?: boolean; onOverdueOnly?: (value: boolean) => void; overdueCount?: number;
 }) {
   return <div className="inquiry-filter-bar">
     <div className="inquiry-chips" role="group" aria-label="상태">
@@ -31,7 +32,7 @@ export function InquiryFilterBar<K extends string>({ chips, active, onChip, extr
     <div className="inquiry-filter-row">
       {extra}
       <label className="search-input inquiry-search"><Search size={16} aria-hidden="true" /><input value={query} onChange={(event) => onQuery(event.target.value)} placeholder={SEARCH_PLACEHOLDER} aria-label={SEARCH_PLACEHOLDER} /></label>
-      <label className="inquiry-overdue-check"><input type="checkbox" checked={overdueOnly} onChange={(event) => onOverdueOnly(event.target.checked)} /> 기한 지남만 보기 <b className={overdueCount ? "" : "is-zero"}>{overdueCount}</b></label>
+      {onOverdueOnly && <label className="inquiry-overdue-check"><input type="checkbox" checked={overdueOnly} onChange={(event) => onOverdueOnly(event.target.checked)} /> 기한 지남만 보기 <b className={overdueCount ? "" : "is-zero"}>{overdueCount}</b></label>}
     </div>
   </div>;
 }
