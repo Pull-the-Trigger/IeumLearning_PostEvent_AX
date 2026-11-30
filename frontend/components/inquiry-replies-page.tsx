@@ -13,8 +13,8 @@ import { ConfirmDialog, DatePicker } from "@/components/mail-common";
 import { PageHeader } from "@/components/page-header";
 import { SimulationBadge, StatusText } from "@/components/status-text";
 import {
-  DEPARTMENTS, INQUIRY_CATEGORIES, INQUIRY_TODAY, INQUIRY_CHANNELS, INQUIRY_STATUS_LABEL, INQUIRY_STATUS_ORDER, INQUIRY_STATUS_TONE, REPLY_MODE_LABEL, activeRequests, addBusinessDays, caseStatus, directSummary, needsMailAnswer, exampleExtraAttendances, inquiryDeadline, interimText, md, requestOverdue,
-  type Attachment, type Attendance, type CaseSubject, type DepartmentName, type DepartmentRequest, type Inquiry, type InquiryCategory, type InquiryMessage, type InquiryChannel, type InquiryStatus,
+  DEPARTMENTS, INQUIRY_CATEGORIES, INQUIRY_TODAY, INQUIRY_CHANNELS, INQUIRY_STATUS_LABEL, INQUIRY_STATUS_ORDER, INQUIRY_STATUS_TONE, EMPTY_PERIOD, REPLY_MODE_LABEL, activeRequests, inPeriod, isPeriodSet, addBusinessDays, caseStatus, directSummary, needsMailAnswer, exampleExtraAttendances, inquiryDeadline, interimText, md, requestOverdue,
+  type Attachment, type Attendance, type CaseSubject, type DepartmentName, type DepartmentRequest, type Inquiry, type InquiryCategory, type InquiryMessage, type InquiryChannel, type InquiryStatus, type Period,
 } from "@/lib/inquiry-data";
 import { useModalClose } from "@/lib/use-modal-close";
 
@@ -29,12 +29,14 @@ function firstLine(text: string) { return text.split("\n").find((line) => line.t
 export function InquiryRepliesPage() {
   const flow = useInquiryFlow();
   const params = useSearchParams();
-  const [selectedId, setSelectedId] = useState<string | null>(() => params.get("inquiry"));
+  // ?id= (모아보기 [문의 보기]) 또는 예전 ?inquiry= 로 들어오면 그 문의를 선택
+  const [selectedId, setSelectedId] = useState<string | null>(() => params.get("id") ?? params.get("inquiry"));
   const [status, setStatus] = useState<InquiryStatus | "all">("all");
   const [categories, setCategories] = useState<InquiryCategory[]>([]);
   const [channels, setChannels] = useState<InquiryChannel[]>([]);
   const [deadlines, setDeadlines] = useState<DeadlineOption[]>([]);
   const [query, setQuery] = useState("");
+  const [period, setPeriod] = useState<Period>(EMPTY_PERIOD);
   const [registerOpen, setRegisterOpen] = useState(false);
   const [requestOpen, setRequestOpen] = useState(false);
 
@@ -46,10 +48,11 @@ export function InquiryRepliesPage() {
     && (!categories.length || categories.includes(item.category))
     && (!channels.length || channels.includes(item.channel))
     && (!deadlines.length || deadlines.includes(deadlineOption(item) as DeadlineOption))
+    && inPeriod(item.receivedAt, period)
     && matchesQuery(query, item.name, item.title, item.email, item.company, item.subject, item.body))
     .sort((x, y) => y.receivedAtTime.localeCompare(x.receivedAtTime)); // 접수 일시 최신순
   const selected = filtered.find((item) => item.id === selectedId) ?? filtered[0];
-  const hasDropdownFilter = categories.length + channels.length + deadlines.length > 0;
+  const hasDropdownFilter = categories.length + channels.length + deadlines.length > 0 || isPeriodSet(period);
 
   return <div className="mail-page inquiry-page inquiry-replies-page">
     <PageHeader href="/requests/replies" badge="예시 데이터" actions={<button type="button" className="primary-button" onClick={() => setRegisterOpen(true)}><Plus size={15} /> 문의 등록</button>} />
@@ -66,9 +69,9 @@ export function InquiryRepliesPage() {
         <CheckDropdown label="분류" options={INQUIRY_CATEGORIES} selected={categories} onChange={setCategories} />
         <CheckDropdown label="접수 경로" options={INQUIRY_CHANNELS} selected={channels} onChange={setChannels} />
         <CheckDropdown label="기한" options={DEADLINE_OPTIONS} selected={deadlines} onChange={setDeadlines} />
-        <button type="button" className="inquiry-reset" onClick={() => { setCategories([]); setChannels([]); setDeadlines([]); }} disabled={!hasDropdownFilter} aria-label="분류·접수 경로·기한 초기화" title="초기화"><RotateCcw size={15} /></button>
+        <button type="button" className="inquiry-reset" onClick={() => { setCategories([]); setChannels([]); setDeadlines([]); setPeriod(EMPTY_PERIOD); }} disabled={!hasDropdownFilter} aria-label="분류·접수 경로·기한·기간 초기화" title="초기화"><RotateCcw size={15} /></button>
       </div>}
-      query={query} onQuery={setQuery} />
+      query={query} onQuery={setQuery} period={period} onPeriod={setPeriod} periodBasis="접수일 기준" />
 
     <div className="inquiry-work">
       <section className="mail-card inquiry-list-card" aria-label="문의 목록">

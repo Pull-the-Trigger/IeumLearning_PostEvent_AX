@@ -9,12 +9,12 @@ import { CountBoxes, InquiryFilterBar, StarName, matchesQuery } from "@/componen
 import { useInquiryFlow } from "@/components/inquiry-flow-provider";
 import { PageHeader } from "@/components/page-header";
 import {
-  CASE_STATUS_LABEL, REPLY_MODE_LABEL, activeRequests, caseStatus, directSummary, md, needsMailAnswer, requestOverdue,
-  type CaseStatus, type CaseSubject, type DepartmentRequest,
+  CASE_STATUS_LABEL, EMPTY_PERIOD, REPLY_MODE_LABEL, activeRequests, inPeriod, caseStatus, directSummary, md, needsMailAnswer, requestOverdue,
+  type CaseStatus, type CaseSubject, type DepartmentRequest, type Period,
 } from "@/lib/inquiry-data";
 
 const STATUS_CHIPS: CaseStatus[] = ["waiting", "reflect", "done"];
-type CaseCard = { id: string; subject?: CaseSubject; requests: DepartmentRequest[]; active: DepartmentRequest[]; status: CaseStatus; overdue: boolean; isInquiry: boolean; lastSent: string };
+type CaseCard = { id: string; subject?: CaseSubject; requests: DepartmentRequest[]; active: DepartmentRequest[]; status: CaseStatus; overdue: boolean; isInquiry: boolean; lastSent: string; firstSent: string };
 
 function firstLine(text: string) { return text.split("\n").find((line) => line.trim()) ?? ""; }
 function replyText(request: DepartmentRequest) {
@@ -29,6 +29,7 @@ export function DepartmentRepliesPage() {
   const [status, setStatus] = useState<CaseStatus | "all">("all");
   const [query, setQuery] = useState("");
   const [overdueOnly, setOverdueOnly] = useState(false);
+  const [period, setPeriod] = useState<Period>(EMPTY_PERIOD);
   const focusRef = useRef<HTMLElement>(null);
 
   const caseIds = [...new Set(flow.requests.map((item) => item.caseId))];
@@ -36,11 +37,11 @@ export function DepartmentRepliesPage() {
     const requests = flow.requestsOf(id);
     const active = activeRequests(requests);
     const cardStatus = caseStatus(requests, Boolean(flow.closures[id]));
-    return { id, subject: flow.subjectOf(id), requests, active, status: cardStatus, overdue: cardStatus !== "done" && active.some((item) => requestOverdue(item)), isInquiry: Boolean(flow.inquiryOf(id)), lastSent: requests.reduce((max, item) => item.sentAt > max ? item.sentAt : max, "") };
+    return { id, subject: flow.subjectOf(id), requests, active, status: cardStatus, overdue: cardStatus !== "done" && active.some((item) => requestOverdue(item)), isInquiry: Boolean(flow.inquiryOf(id)), lastSent: requests.reduce((max, item) => item.sentAt > max ? item.sentAt : max, ""), firstSent: requests.reduce((min, item) => !min || item.sentAt < min ? item.sentAt : min, "") };
   }).sort((a, b) => b.lastSent.localeCompare(a.lastSent));
   const count = (key: CaseStatus) => cards.filter((card) => card.status === key).length;
   const overdueCount = cards.filter((card) => card.overdue).length;
-  const filtered = cards.filter((card) => (status === "all" || card.status === status) && (!overdueOnly || card.overdue)
+  const filtered = cards.filter((card) => (status === "all" || card.status === status) && (!overdueOnly || card.overdue) && inPeriod(card.firstSent, period)
     && matchesQuery(query, card.subject?.name, card.subject?.title, card.subject?.email, card.subject?.company, card.subject?.body, ...card.active.map((item) => `${item.ask} ${replyText(item)}`)));
 
   useEffect(() => { focusRef.current?.scrollIntoView({ block: "center" }); }, []);
@@ -55,7 +56,7 @@ export function DepartmentRepliesPage() {
     ]} />
     <InquiryFilterBar
       chips={[{ key: "all" as const, label: "전체", count: cards.length }, ...STATUS_CHIPS.map((key) => ({ key, label: CASE_STATUS_LABEL[key], count: count(key) }))]}
-      active={status} onChip={setStatus} query={query} onQuery={setQuery} overdueOnly={overdueOnly} onOverdueOnly={setOverdueOnly} overdueCount={overdueCount} />
+      active={status} onChip={setStatus} query={query} onQuery={setQuery} period={period} onPeriod={setPeriod} periodBasis="요청일 기준 (처음 요청을 보낸 날)" overdueOnly={overdueOnly} onOverdueOnly={setOverdueOnly} overdueCount={overdueCount} />
 
     {filtered.length === 0 ? <section className="mail-card"><EmptyState message={cards.length ? "조건에 맞는 문의가 없어요. 필터를 바꿔 보세요." : "부서 확인 요청을 보낸 문의가 없어요. 문의 답변에서 [부서 확인 요청]을 보내면 여기에 모여요."} /></section>
       : <div className="inquiry-case-list">{filtered.map((card) => <CaseCardView key={card.id} card={card} focused={card.id === focusId} focusRef={card.id === focusId ? focusRef : undefined} />)}</div>}

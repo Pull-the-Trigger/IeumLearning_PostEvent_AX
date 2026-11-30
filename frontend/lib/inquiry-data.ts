@@ -157,6 +157,18 @@ export function addBusinessDays(value: string, n: number) {
 /** "MM.DD" */
 export function md(value?: string) { return value ? `${value.slice(5, 7)}.${value.slice(8, 10)}` : "—"; }
 
+/** 기간 필터 (YYYY-MM-DD, 빈 값이면 그쪽 끝 없음). 시작일 00:00 ~ 종료일 23:59 포함 */
+export type Period = { from: string; to: string };
+export const EMPTY_PERIOD: Period = { from: "", to: "" };
+export function addDays(value: string, n: number) { const date = toUtc(value); date.setUTCDate(date.getUTCDate() + n); return fromUtc(date); }
+/** 최근 N일: 오늘 포함 N일 (INQUIRY_TODAY 기준) */
+export function recentPeriod(days: number, today = INQUIRY_TODAY): Period { return { from: addDays(today, -(days - 1)), to: today }; }
+export function inPeriod(value: string, period: Period) {
+  const day = value.slice(0, 10);
+  return (!period.from || day >= period.from) && (!period.to || day <= period.to);
+}
+export function isPeriodSet(period: Period) { return Boolean(period.from || period.to); }
+
 export type InquiryDeadline = "late" | "overdue" | null;
 /** 접수 후 3영업일이 지나면 답변 늦음, 7영업일이 지나면 기한 지남. 답변 완료·답변 불필요면 없음 */
 export function inquiryDeadline(inquiry: Pick<Inquiry, "receivedAt" | "status">, today = INQUIRY_TODAY): InquiryDeadline {

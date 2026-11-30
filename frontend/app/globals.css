@@ -1402,7 +1402,7 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .inquiry-chips button.active { color: var(--accent); background: var(--active); border-color: var(--accent); }
 .inquiry-chips button.active span { color: var(--accent); }
 .inquiry-filter-row { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; }
-.inquiry-filter-row .inquiry-search { flex: 1 1 220px; min-width: 180px; height: 36px; background: var(--bg-card); border-radius: var(--radius); }
+.inquiry-filter-row .inquiry-search { flex: 0 1 240px; min-width: 160px; height: 36px; background: var(--bg-card); border-radius: var(--radius); }
 .inquiry-filter-row .inquiry-search input { font-size: 13px; }
 .inquiry-overdue-check { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-size: 13px; white-space: nowrap; cursor: pointer; }
 .inquiry-overdue-check input { accent-color: var(--danger); }
@@ -1432,6 +1432,13 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 /* ===== 문의 처리 목록·상세·창 (문의 답변에서 시작, 부서별 요청함도 같이 씀) ===== */
 .inquiry-dropdowns { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .inquiry-reset:disabled { color: var(--icon-muted); background: transparent; cursor: default; }
+/* 기간 필터 팝오버 (문의 처리 세 화면 공통) */
+.inquiry-period-menu { gap: 12px; min-width: 0; width: max-content; padding: 12px; }
+.inquiry-period-basis { color: var(--muted); font-size: 12px; }
+.inquiry-period-range { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.inquiry-period-range .date-picker { width: 140px; }
+.inquiry-period-error { margin: 0; color: var(--danger); font-size: 13px; }
+.inquiry-period-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .inquiry-work { display: grid; grid-template-columns: 380px minmax(0, 1fr); align-items: start; gap: 16px; }
 .inquiry-list-card { position: sticky; top: 16px; display: flex; max-height: calc(100vh - 112px); flex-direction: column; padding: 0; overflow: hidden; }
 .inquiry-list { min-height: 0; flex: 1; overflow-y: auto; margin: 0; padding: 0; list-style: none; }

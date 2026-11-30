@@ -1,9 +1,10 @@
 "use client";
 
 /** 문의 처리 세 화면(문의 답변 · 부서별 요청함 · 부서 회신 모아보기) 공통 부품 */
-import { useEffect, useRef, useState } from "react";
-import { ChevronDown, FileText, Paperclip, Search, X } from "lucide-react";
-import { evidenceRows, isImportant, type Attachment, type CaseSubject, type InquiryDeadline } from "@/lib/inquiry-data";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CalendarDays, ChevronDown, FileText, Paperclip, Search, X } from "lucide-react";
+import { DatePicker } from "@/components/mail-common";
+import { EMPTY_PERIOD, evidenceRows, isImportant, isPeriodSet, md, recentPeriod, type Attachment, type CaseSubject, type InquiryDeadline, type Period } from "@/lib/inquiry-data";
 
 export const SEARCH_PLACEHOLDER = "고객, 회사, 내용 검색";
 
@@ -14,15 +15,17 @@ export function matchesQuery(query: string, ...fields: (string | undefined)[]) {
   return fields.some((field) => field?.toLowerCase().includes(q));
 }
 
-// ---- 필터 줄: 상태 칩 → (extra) → 검색창 → 기한 지남만 보기 ----
+// ---- 필터 줄: 상태 칩 → (extra) → 검색창 → 기간 → 기한 지남만 보기 ----
 
 export type ChipOption<K extends string> = { key: K; label: string; count: number };
 
 /** onOverdueOnly 를 안 넘기면 "기한 지남만 보기"를 그리지 않음 (문의 답변은 기한 드롭다운으로 대신함) */
-export function InquiryFilterBar<K extends string>({ chips, active, onChip, extra, query, onQuery, overdueOnly = false, onOverdueOnly, overdueCount = 0 }: {
+export function InquiryFilterBar<K extends string>({ chips, active, onChip, extra, query, onQuery, period, onPeriod, periodBasis, overdueOnly = false, onOverdueOnly, overdueCount = 0 }: {
   chips: ChipOption<K>[]; active: K; onChip: (key: K) => void;
   extra?: React.ReactNode;
   query: string; onQuery: (value: string) => void;
+  /** 기간 필터. periodBasis = 팝오버 맨 위 "접수일 기준" 등 */
+  period: Period; onPeriod: (value: Period) => void; periodBasis: string;
   overdueOnly?: boolean; onOverdueOnly?: (value: boolean) => void; overdueCount?: number;
 }) {
   return <div className="inquiry-filter-bar">
@@ -32,8 +35,57 @@ export function InquiryFilterBar<K extends string>({ chips, active, onChip, extr
     <div className="inquiry-filter-row">
       {extra}
       <label className="search-input inquiry-search"><Search size={16} aria-hidden="true" /><input value={query} onChange={(event) => onQuery(event.target.value)} placeholder={SEARCH_PLACEHOLDER} aria-label={SEARCH_PLACEHOLDER} /></label>
+      <PeriodFilter value={period} onChange={onPeriod} basis={periodBasis} />
       {onOverdueOnly && <label className="inquiry-overdue-check"><input type="checkbox" checked={overdueOnly} onChange={(event) => onOverdueOnly(event.target.checked)} /> 기한 지남만 보기 <b className={overdueCount ? "" : "is-zero"}>{overdueCount}</b></label>}
     </div>
+  </div>;
+}
+
+/** 바깥 클릭·Esc 로 닫기. 안의 날짜 선택기가 Esc 를 먼저 쓰면(preventDefault) 닫지 않음 */
+function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: MouseEvent) => { if (!ref.current?.contains(event.target as Node)) close(); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented) { event.preventDefault(); close(); } };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [open, close, ref]);
+}
+
+function periodText(period: Period) { return `${period.from ? md(period.from) : ""} ~ ${period.to ? md(period.to) : ""}`.trim(); }
+
+/** [기간] 버튼 + 팝오버: 최근 7일·30일 / 시작일 ~ 종료일(하나만 골라도 됨) / [초기화] [적용] */
+export function PeriodFilter({ value, onChange, basis }: { value: Period; onChange: (value: Period) => void; basis: string }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<Period>(value);
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, close, ref);
+  const active = isPeriodSet(value);
+  const invalid = Boolean(draft.from && draft.to && draft.from > draft.to);
+  const quick = [{ label: "최근 7일", period: recentPeriod(7) }, { label: "최근 30일", period: recentPeriod(30) }];
+  return <div className="inquiry-dropdown inquiry-period" ref={ref}>
+    <button type="button" className={`inquiry-dropdown-trigger ${active ? "has-value" : ""}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => { if (!open) setDraft(value); setOpen((current) => !current); }}>
+      <CalendarDays size={14} aria-hidden="true" />{active ? `기간 · ${periodText(value)}` : "기간"}<ChevronDown size={14} aria-hidden="true" />
+    </button>
+    {open && <div className="inquiry-dropdown-menu inquiry-period-menu" role="dialog" aria-label="기간">
+      <small className="inquiry-period-basis">{basis}</small>
+      <div className="inquiry-chips" role="group" aria-label="빠른 선택">{quick.map((item) => {
+        const on = draft.from === item.period.from && draft.to === item.period.to;
+        return <button key={item.label} type="button" className={on ? "active" : ""} aria-pressed={on} onClick={() => setDraft(item.period)}>{item.label}</button>;
+      })}</div>
+      <div className="inquiry-period-range">
+        <DatePicker value={draft.from} onChange={(from) => setDraft((current) => ({ ...current, from }))} ariaLabel="시작일" />
+        <span aria-hidden="true">~</span>
+        <DatePicker value={draft.to} onChange={(to) => setDraft((current) => ({ ...current, to }))} ariaLabel="종료일" />
+      </div>
+      {invalid && <p className="inquiry-period-error">시작일이 종료일보다 늦어요.</p>}
+      <div className="inquiry-period-actions">
+        <button type="button" className="text-button" onClick={() => { setDraft(EMPTY_PERIOD); onChange(EMPTY_PERIOD); setOpen(false); }}>초기화</button>
+        <button type="button" className="primary-button" disabled={invalid} onClick={() => { onChange(draft); setOpen(false); }}>적용</button>
+      </div>
+    </div>}
   </div>;
 }
 

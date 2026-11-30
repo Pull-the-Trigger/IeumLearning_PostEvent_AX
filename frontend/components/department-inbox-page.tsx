@@ -11,8 +11,8 @@ import { DatePicker } from "@/components/mail-common";
 import { PageHeader } from "@/components/page-header";
 import { StatusText } from "@/components/status-text";
 import {
-  DEPARTMENTS, DIRECT_RESULTS, REPLY_MODE_LABEL, REQUEST_STATUS_LABEL, REQUEST_STATUS_TONE, SALES_LEAD_LABEL, md, requestOverdue,
-  type CaseSubject, type DepartmentName, type DepartmentReply, type DepartmentRequest, type DirectResult, type RequestStatus,
+  DEPARTMENTS, DIRECT_RESULTS, REPLY_MODE_LABEL, REQUEST_STATUS_LABEL, REQUEST_STATUS_TONE, SALES_LEAD_LABEL, EMPTY_PERIOD, inPeriod, md, requestOverdue,
+  type CaseSubject, type DepartmentName, type DepartmentReply, type DepartmentRequest, type DirectResult, type Period, type RequestStatus,
 } from "@/lib/inquiry-data";
 import { useModalClose } from "@/lib/use-modal-close";
 
@@ -32,13 +32,14 @@ export function DepartmentInboxPage() {
   const [status, setStatus] = useState<RequestStatus | "all">("all");
   const [query, setQuery] = useState("");
   const [overdueOnly, setOverdueOnly] = useState(false);
+  const [period, setPeriod] = useState<Period>(EMPTY_PERIOD);
 
   const inTab = flow.requests.filter((item) => item.department === tab);
   const count = (statusKey: RequestStatus) => inTab.filter((item) => item.status === statusKey).length;
   const overdueCount = inTab.filter((item) => requestOverdue(item)).length;
   const filtered = inTab.filter((item) => {
     const subject = flow.subjectOf(item.caseId);
-    return (status === "all" || item.status === status) && (!overdueOnly || requestOverdue(item))
+    return (status === "all" || item.status === status) && (!overdueOnly || requestOverdue(item)) && inPeriod(item.sentAt, period)
       && matchesQuery(query, subject?.name, subject?.title, subject?.email, subject?.company, item.ask, subject?.body);
   }).sort((a, b) => Number(b.unread) - Number(a.unread) || Number(a.status !== "checking") - Number(b.status !== "checking") || a.dueDate.localeCompare(b.dueDate));
   const selected = filtered.find((item) => item.id === selectedId) ?? filtered[0];
@@ -63,7 +64,7 @@ export function DepartmentInboxPage() {
     ]} />
     <InquiryFilterBar
       chips={[{ key: "all" as const, label: "전체", count: inTab.length }, ...STATUS_CHIPS.map((key) => ({ key, label: REQUEST_STATUS_LABEL[key], count: count(key) }))]}
-      active={status} onChip={setStatus} query={query} onQuery={setQuery} overdueOnly={overdueOnly} onOverdueOnly={setOverdueOnly} overdueCount={overdueCount} />
+      active={status} onChip={setStatus} query={query} onQuery={setQuery} period={period} onPeriod={setPeriod} periodBasis="요청일 기준" overdueOnly={overdueOnly} onOverdueOnly={setOverdueOnly} overdueCount={overdueCount} />
 
     <div className="inquiry-work">
       <section className="mail-card inquiry-list-card" aria-label="요청 목록">
