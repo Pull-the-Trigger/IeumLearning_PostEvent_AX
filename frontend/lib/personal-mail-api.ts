@@ -13,9 +13,9 @@ export type PersonalMailSummary = {
   /** 참석 명단 인원 · 맞춤 메일 받는 사람 · 명단엔 있는데 맞춤 메일 초안이 없는 사람 */
   attendedCount: number; recipientCount: number; unmatchedCount: number;
   excludedCount: number; finalCount: number; individualCount: number;
-  /** 지금 보낼 수 있는(승인이 유효한) 메일 수 · 재승인이 필요한 수 · 승인 안 한 개별/일괄 승인 메일 수 */
+  /** 지금 보낼 수 있는(승인이 유효한) 메일 수 · 재승인이 필요한 수 · 승인 안 한 메일 수 (individual = 중요 / bulk = 그 밖) */
   approvedCount: number; invalidCount: number; individualLeft: number; bulkLeft: number;
-  /** 검토 대기 중 승인한(유효) 개별/일괄 승인 메일 수 */
+  /** 검토 대기 중 승인한(유효) 메일 수 (individual = 중요 / bulk = 그 밖) */
   individualApproved: number; bulkApproved: number;
   scheduledCount: number; sentCount: number; pendingCount: number;
   /** 'YYYY-MM-DD 23:59' (행사 다음 날부터 영업일 3일째) */
@@ -42,7 +42,7 @@ export type PersonalEvidence = {
 export type PersonalRecipient = {
   email: string; name: string; company?: string | null; title?: string | null;
   approvalType: ApprovalType; approvalReason?: string | null;
-  /** 개별 승인 이유 짧은 이름: "대표·임원" / "설문 연락 요청" (배지 옆) */
+  /** 중요 이유 짧은 이름: "대표·임원" / "설문 연락 요청" (배지 옆) */
   approvalTags: string[];
   branch: AnswerBranch; branchLabel: string; questionTopic?: string | null;
 
@@ -55,7 +55,7 @@ export type PersonalRecipient = {
 export type PersonalHistoryItem = { at: string; mode: "now" | "scheduled" | "record"; count: number; status: "sent" | "scheduled"; approvedBy?: string };
 export type PersonalMailDetail = PersonalMailSummary & {
   recipients: PersonalRecipient[]; history: PersonalHistoryItem[]; departments: string[];
-  result?: { approved?: number; mode?: "now" | "scheduled"; count?: number; remaining?: number; at?: string; warnings?: string[]; canceled?: number; unapproved?: number };
+  result?: { approved?: number; mode?: "now" | "scheduled"; count?: number; remaining?: number; at?: string; warnings?: string[]; canceled?: number; unapproved?: number; skipped?: number };
 };
 
 const eventPath = (eventId: string) => `/personal-mail/${encodeURIComponent(eventId)}`;
@@ -65,8 +65,8 @@ export function getPersonalMailList() { return apiGet<PersonalMailSummary[]>("/p
 export function getPersonalMailDetail(eventId: string) { return apiGet<PersonalMailDetail>(eventPath(eventId)); }
 export function approvePersonalMail(eventId: string, email: string) { return apiPost<PersonalMailDetail>(`${personPath(eventId, email)}/approve`); }
 export function unapprovePersonalMail(eventId: string, email: string) { return apiPost<PersonalMailDetail>(`${personPath(eventId, email)}/unapprove`); }
-export function unapprovePersonalMailBulk(eventId: string) { return apiPost<PersonalMailDetail>(`${eventPath(eventId)}/unapprove-bulk`); }
-export function approvePersonalMailBulk(eventId: string) { return apiPost<PersonalMailDetail>(`${eventPath(eventId)}/approve-bulk`); }
+export function approvePersonalMailSelected(eventId: string, emails: string[]) { return apiPost<PersonalMailDetail>(`${eventPath(eventId)}/approve-selected`, { emails }); }
+export function unapprovePersonalMailAll(eventId: string) { return apiPost<PersonalMailDetail>(`${eventPath(eventId)}/unapprove-all`); }
 export function setPersonalMailExcluded(eventId: string, email: string, excluded: boolean) { return apiPut<PersonalMailDetail>(`${personPath(eventId, email)}/excluded`, { excluded }); }
 export function savePersonalMailExclusions(eventId: string, excludedEmails: string[]) { return apiPut<PersonalMailDetail>(`${eventPath(eventId)}/exclusions`, { excludedEmails }); }
 export function savePersonalMailDraft(eventId: string, email: string, subject: string, body: string) { return apiPut<PersonalMailDetail>(`${personPath(eventId, email)}/draft`, { subject, body }); }

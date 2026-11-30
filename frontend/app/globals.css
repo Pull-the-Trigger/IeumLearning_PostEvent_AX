@@ -507,10 +507,15 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .personal-mail-page .personal-people > .search-input { margin: 0 16px; }
 .personal-mail-page .personal-people-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0 16px; }
 .personal-mail-page .personal-people-list { min-height: 0; flex: 1; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.personal-mail-page .personal-people-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
 .personal-mail-page .personal-people-list li + li { border-top: 1px solid var(--border-subtle); }
-.personal-mail-page .personal-people-list button { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; padding: 12px 16px; color: var(--text); text-align: left; background: transparent; border: 0; cursor: pointer; }
-.personal-mail-page .personal-people-list button:hover { background: var(--bg-subtle); }
-.personal-mail-page .personal-people-list button.selected { background: var(--active); box-shadow: inset 3px 0 0 var(--accent); }
+.personal-mail-page .personal-people-list button { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; padding: 12px 16px 12px 10px; color: var(--text); text-align: left; background: transparent; border: 0; cursor: pointer; }
+.personal-mail-page .personal-people-list li:has(> button:hover) { background: var(--bg-subtle); }
+.personal-mail-page .personal-people-list li:has(> button.selected) { background: var(--active); box-shadow: inset 3px 0 0 var(--accent); }
+.personal-mail-page .personal-person-check { margin: 15px 0 0 16px; }
+.personal-mail-page .personal-person-check:disabled { cursor: not-allowed; opacity: 0.4; }
+.personal-mail-page .personal-people-checkall { display: inline-flex; align-items: center; gap: 10px; margin: 0 16px; color: var(--text-secondary); font-size: 13px; cursor: pointer; }
+.personal-mail-page .personal-people-checkall input:disabled { cursor: not-allowed; opacity: 0.4; }
 .personal-mail-page .personal-person-text { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
 .personal-mail-page .personal-person-text strong { overflow: hidden; color: var(--heading); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 .personal-mail-page .personal-person-text strong small { color: var(--muted); font-size: 13px; font-weight: 400; }
@@ -572,6 +577,8 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .personal-mail-page .personal-bar-progress { display: flex; flex: 1 1 200px; min-width: 0; flex-direction: column; gap: 6px; }
 .personal-mail-page .personal-bar-progress strong { color: var(--heading); font-size: 15px; font-weight: 700; }
 .personal-mail-page .personal-bar-progress small { color: var(--text-secondary); font-size: 13px; }
+.personal-mail-page .personal-bar-approve-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.personal-mail-page .personal-bar-hint { color: var(--muted); font-size: 12px; }
 .personal-mail-page .personal-progress { display: block; overflow: hidden; height: 6px; background: var(--border-subtle); border-radius: 999px; }
 .personal-mail-page .personal-progress > span { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
 .personal-mail-page .personal-bar-alert { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }

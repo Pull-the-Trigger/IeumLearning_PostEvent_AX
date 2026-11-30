@@ -16,7 +16,7 @@ import { StatusText } from "@/components/status-text";
 import { ConfirmDialog, useMetricFlash, DatePicker, EventList, LoadError, Metric, NoticeBanner, RecipientEditorDialog, STAGE_LABEL, STAGE_TONE, SendConfirmationDialog, TimeSelect, errorMessage, koDateTime, md, mdTime, type EventRow, type Load, type MailStage, type NoticeTone, type Schedule, type StageFilter } from "@/components/mail-common";
 import type { StatusTone } from "@/lib/dashboard-data";
 import { branchFilters, questionTypes, type BranchFilter } from "@/lib/personal-mail-data";
-import { approvePersonalMail, approvePersonalMailBulk, cancelPersonalMail, unapprovePersonalMail, unapprovePersonalMailBulk, getPersonalMailDetail, getPersonalMailList, restorePersonalMailDraft, savePersonalMailDraft, savePersonalMailExclusions, savePersonalMailRequest, sendPersonalMail, setPersonalMailExcluded, type PersonalMailDetail, type PersonalMailSummary, type PersonalRecipient } from "@/lib/personal-mail-api";
+import { approvePersonalMail, approvePersonalMailSelected, cancelPersonalMail, unapprovePersonalMail, unapprovePersonalMailAll, getPersonalMailDetail, getPersonalMailList, restorePersonalMailDraft, savePersonalMailDraft, savePersonalMailExclusions, savePersonalMailRequest, sendPersonalMail, setPersonalMailExcluded, type PersonalMailDetail, type PersonalMailSummary, type PersonalRecipient } from "@/lib/personal-mail-api";
 import { getHealth, nextDay } from "@/lib/thanks-api";
 import { useModalClose } from "@/lib/use-modal-close";
 
@@ -84,12 +84,19 @@ export function PersonalMailPage() {
   const [filter, setFilter] = useState<StageFilter>("all");
   const [listOpen, setListOpen] = useState(false);
   const [selected, setSelected] = useState<Record<string, string>>({});
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
-  const [branchFilter, setBranchFilter] = useState<BranchFilter>("all");
+  const [typeFilter, setTypeFilterState] = useState<TypeFilter>("all");
+  const [branchFilter, setBranchFilterState] = useState<BranchFilter>("all");
+  /** 선택 승인 체크 (그 행사 기준). 행사·칩·필터·검색을 바꾸면 비움 */
+  const [checked, setChecked] = useState<{ eventId: string; emails: Set<string> }>({ eventId: "", emails: new Set() });
   const [cancelOpen, setCancelOpen] = useState(false);
   const metricFlash = useMetricFlash();
-  const [topicFilter, setTopicFilter] = useState("all");
-  const [query, setQuery] = useState("");
+  const [topicFilter, setTopicFilterState] = useState("all");
+  const [query, setQueryState] = useState("");
+  function clearChecked() { setChecked((value) => value.emails.size ? { eventId: "", emails: new Set() } : value); }
+  function setTypeFilter(value: TypeFilter) { setTypeFilterState(value); clearChecked(); }
+  function setBranchFilter(value: BranchFilter) { setBranchFilterState(value); clearChecked(); }
+  function setTopicFilter(value: string) { setTopicFilterState(value); clearChecked(); }
+  function setQuery(value: string) { setQueryState(value); clearChecked(); }
   /** 저장하지 않은 편집 (행사:이메일 → 제목·본문). 사람·행사를 옮겨도 지우지 않음 */
   const [drafts, setDrafts] = useState<Record<string, DraftText>>({});
   const [scheduleByEvent, setScheduleByEvent] = useState<Record<string, Schedule>>({});
@@ -136,6 +143,7 @@ export function PersonalMailPage() {
 
   function selectEvent(id: string) {
     setListOpen(false);
+    clearChecked();
     setConfirmation(null);
     setEditorOpen(false);
     router.replace(`${pathname}?event=${encodeURIComponent(id)}`, { scroll: false });
@@ -178,6 +186,15 @@ export function PersonalMailPage() {
   const text: DraftText | null = current ? draft ?? { subject: current.subject, body: current.body } : null;
 
   function selectPerson(email: string) { setSelected((value) => ({ ...value, [event!.eventId]: email })); }
+  // ---- 선택 승인 ----
+  const checkedEmails = checked.eventId === event.eventId ? checked.emails : new Set<string>();
+  const checkedApprovable = recipients.filter((person) => checkedEmails.has(person.email) && canApprove(person));
+  const selectable = visible.filter(canApprove);
+  const allChecked = selectable.length > 0 && selectable.every((person) => checkedEmails.has(person.email));
+  const someChecked = selectable.some((person) => checkedEmails.has(person.email));
+  function setCheckedEmails(next: Set<string>) { setChecked({ eventId: event!.eventId, emails: next }); }
+  function toggleChecked(email: string) { const next = new Set(checkedEmails); if (next.has(email)) next.delete(email); else next.add(email); setCheckedEmails(next); }
+  function toggleAllChecked() { setCheckedEmails(allChecked ? new Set() : new Set(selectable.map((person) => person.email))); }
   function move(step: number) { const next = visible[index + step]; if (next) selectPerson(next.email); }
   const filtered = typeFilter !== "all" || branchFilter !== "all" || topicFilter !== "all" || query !== "";
   function resetFilters() { setTypeFilter("all"); setBranchFilter("all"); setTopicFilter("all"); setQuery(""); }
@@ -207,6 +224,7 @@ export function PersonalMailPage() {
     const email = current.email;
     const result = await run("mail", () => approvePersonalMail(event!.eventId, email));
     if (!result) return;
+    if (checkedEmails.has(email)) { const rest = new Set(checkedEmails); rest.delete(email); setCheckedEmails(rest); }
     // 같은 필터 목록에서 다음으로 승인할 사람 (없으면 그대로)
     const order = visible.map((person) => person.email);
     const fresh = new Map(result.recipients.map((person) => [person.email, person]));
@@ -241,13 +259,19 @@ export function PersonalMailPage() {
   const defaultSchedule: Schedule = event.scheduledAt && event.status === "scheduled" ? { date: event.scheduledAt.slice(0, 10), time: event.scheduledAt.slice(11, 16) } : { date: today10 ? nextDay(today10) : "", time: DEFAULT_SCHEDULE_TIME };
   const schedule = scheduleByEvent[event.eventId] ?? defaultSchedule;
   const setSchedule = (patch: Partial<Schedule>) => setScheduleByEvent((value) => ({ ...value, [event.eventId]: { ...schedule, ...patch } }));
-  const leftParts = [event.individualLeft && `개별 승인 ${event.individualLeft}건`, event.bulkLeft && `일괄 승인 ${event.bulkLeft}건`].filter(Boolean) as string[];
+  const leftCount = event.individualLeft + event.bulkLeft;
+  const leftParts = leftCount ? [`검토 대기 ${leftCount}건${event.individualLeft ? `(중요 ${event.individualLeft}건)` : ""}`] : [];
   // ① 승인 집계 (검토 대기 기준: 제외·발송 예정·발송 완료는 뺌)
   const individualTotal = event.individualApproved + event.individualLeft;
   const bulkTotal = event.bulkApproved + event.bulkLeft;
   const reviewTotal = individualTotal + bulkTotal;
   const approvedPercent = reviewTotal ? Math.round((event.approvedCount / reviewTotal) * 100) : 0;
-  const bulkUndo = event.bulkLeft === 0 && event.bulkApproved > 0;
+
+  async function approveSelected() {
+    const emails = checkedApprovable.map((person) => person.email);
+    const result = await run("bar", () => approvePersonalMailSelected(event!.eventId, emails), (d) => [`${d.result?.approved ?? 0}건을 승인했어요.`]);
+    if (result) clearChecked();
+  }
 
   async function send(mode: "now" | "scheduled") {
     const result = await run("bar", () => sendPersonalMail(event!.eventId, mode === "scheduled" ? { mode, scheduledAt: `${schedule.date} ${schedule.time}` } : { mode }), (detail) => {
@@ -328,11 +352,12 @@ export function PersonalMailPage() {
           <select className="select-sm" value={topicFilter} onChange={(e) => setTopicFilter(e.target.value)} aria-label="질문 유형"><option value="all">질문 유형 전체</option>{questionTypes.map(([id, label]) => <option key={id} value={id}>{id} {label}</option>)}<option value="none">질문 없음</option></select>
         </div>
         <div className="search-input"><Search size={16} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="이름, 회사, 질문 검색" aria-label="받는 사람 검색" /></div>
+        {visible.length > 0 && <label className="personal-people-checkall"><input type="checkbox" checked={allChecked} ref={(el) => { if (el) el.indeterminate = someChecked && !allChecked; }} onChange={toggleAllChecked} disabled={busy || selectable.length === 0} /> 전체 선택</label>}
         {visible.length === 0 ? <div className="personal-people-empty"><EmptyState message="조건에 맞는 사람이 없습니다." /><button className="text-button" type="button" onClick={resetFilters}>초기화</button></div> : <ul className="personal-people-list">{visible.map((person) => {
           const st = personStatus(person);
           const active = person.email === current?.email;
           const unsaved = !!drafts[key(person.email)];
-          return <li key={person.email}><button type="button" className={active ? "selected" : ""} aria-current={active ? "true" : undefined} onClick={() => selectPerson(person.email)}>
+          return <li key={person.email}><input type="checkbox" className="personal-person-check" checked={canApprove(person) && checkedEmails.has(person.email)} onChange={() => toggleChecked(person.email)} disabled={busy || !canApprove(person)} aria-label={`${person.name} 선택`} /><button type="button" className={active ? "selected" : ""} aria-current={active ? "true" : undefined} onClick={() => selectPerson(person.email)}>
             <span className="personal-person-text">
               <strong>{person.name}{person.title ? <small> {person.title}</small> : null}{unsaved && <span className="personal-unsaved" title="저장 안 된 편집이 있어요" aria-label="저장 안 됨">•</span>}</strong>
               <small>{person.company || "회사 미등록"} · {person.branchLabel}</small>
@@ -395,12 +420,15 @@ export function PersonalMailPage() {
             {reviewTotal > 0 ? <>
               <strong>승인 {event.approvedCount} / {reviewTotal}건</strong>
               <span className="personal-progress" role="progressbar" aria-label="승인 진행" aria-valuemin={0} aria-valuemax={reviewTotal} aria-valuenow={event.approvedCount}><span style={{ width: `${approvedPercent}%` }} /></span>
-              <small>개별 {event.individualApproved}/{individualTotal} · 일괄 {event.bulkApproved}/{bulkTotal} · 제외 {event.excludedCount}</small>
+              <small>승인 {event.approvedCount}/{reviewTotal} · 중요 승인 {event.individualApproved}/{individualTotal} · 제외 {event.excludedCount}</small>
             </> : <><strong>승인할 메일이 없어요</strong><small>남은 메일은 모두 발송 예정이에요 · 제외 {event.excludedCount}</small></>}
             {overdue && <span className="thank-you-danger-text personal-bar-alert"><AlertCircle size={14} aria-hidden="true" /> 발송 기한({sendByDate})이 지났어요</span>}
           </div>
-          {bulkUndo ? <button className="secondary-button" type="button" onClick={() => run("bar", () => unapprovePersonalMailBulk(event.eventId), (d) => [`일괄 승인 ${d.result?.unapproved ?? 0}건을 취소했어요. 개별 승인은 그대로예요.`])} disabled={busy}><RotateCcw size={15} /> 일괄 승인 취소</button>
-            : <button className="secondary-button" type="button" onClick={() => run("bar", () => approvePersonalMailBulk(event.eventId), (d) => [`일괄 승인 ${d.result?.approved ?? 0}건을 승인했어요.`])} disabled={busy || event.bulkLeft === 0}><Check size={15} /> 일괄 승인 {event.bulkLeft}건</button>}
+          <div className="personal-bar-approve-actions">
+            {event.approvedCount > 0 && <button className="secondary-button" type="button" onClick={() => run("bar", () => unapprovePersonalMailAll(event.eventId), (d) => [`${d.result?.unapproved ?? 0}건 승인을 취소했어요.`])} disabled={busy}><RotateCcw size={15} /> 승인 취소 {event.approvedCount}건</button>}
+            <button className="secondary-button" type="button" onClick={approveSelected} disabled={busy || checkedApprovable.length === 0}><Check size={15} /> 선택 승인 {checkedApprovable.length}건</button>
+            {checkedApprovable.length === 0 && leftCount > 0 && <small className="personal-bar-hint">목록에서 승인할 메일을 골라 주세요</small>}
+          </div>
         </div>
         <div className="personal-bar-zone personal-bar-send" role="group" aria-label="발송">
           <span className="personal-bar-step" aria-hidden="true">②</span>
