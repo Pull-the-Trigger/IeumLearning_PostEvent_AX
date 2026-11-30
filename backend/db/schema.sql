@@ -422,3 +422,27 @@ CREATE INDEX IF NOT EXISTS idx_sales_evidence_candidate
     ON sales_candidate_evidence (candidate_id);
 CREATE INDEX IF NOT EXISTS idx_sales_activities_candidate_time
     ON sales_activities (candidate_id, occurred_at);
+
+-- 맞춤 메일 받는 사람별 상태 (backend/app/personal_mail.py). 행사·이메일당 1행, 처음 승인·제외·편집할 때 만듦
+-- 초안 문장은 out/custom_mails.csv 원본을 쓰고, 직접 고친 값만 subject_edited·body_edited 에 둠 (NULL = 원본)
+-- approved_hash(승인 당시 body_hash)가 지금 제목·본문의 body_hash 와 다르면 '다시 승인 필요'
+-- 외래 키 없음, load.py 는 이 표를 절대 비우지 않음. 서버 시작 때 event_data.ensure_schema 가 만듦
+CREATE TABLE IF NOT EXISTS personal_mail_drafts (
+    event_id       TEXT NOT NULL,
+    email          TEXT NOT NULL,                                           -- 소문자·공백 제거
+    status         TEXT NOT NULL DEFAULT 'review' CHECK (status IN ('review', 'scheduled', 'sent')),  -- 읽을 때 scheduled_at <= 지금이면 sent
+    approved       INTEGER NOT NULL DEFAULT 0 CHECK (approved IN (0, 1)),
+    approved_by    TEXT,                                                    -- backend/app/users.py current_user_name()
+    approved_at    TEXT,                                                    -- 'YYYY-MM-DD HH:MM:SS'
+    approved_hash  TEXT,
+    excluded       INTEGER NOT NULL DEFAULT 0 CHECK (excluded IN (0, 1)),
+    subject_edited TEXT,
+    body_edited    TEXT,
+    request_send   INTEGER CHECK (request_send IN (0, 1)),                 -- 부서 요청함에 보낼지. NULL = 답변 방식 기본값
+    request_dept   TEXT,                                                    -- NULL = 답변 방식 기본값
+    request_due    TEXT,                                                    -- 'YYYY-MM-DD'. NULL = 약속 날짜(promise_due) 또는 발송 기한
+    scheduled_at   TEXT,                                                    -- 예약 발송 시각 'YYYY-MM-DD HH:MM:SS'
+    sent_at        TEXT,                                                    -- 지금 발송 시각 (예약은 NULL, 예약 시각이 지나면 발송으로 봄)
+    updated_at     TEXT NOT NULL,
+    PRIMARY KEY (event_id, email)
+);

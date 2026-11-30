@@ -72,7 +72,7 @@ function EventTable({ events }: { events: DashboardEvent[] }) {
       <Link className="home-event-cell home-event-cell-link home-event-name" href="/data/events" role="cell"><strong>{event.eventName}</strong><small>{formatShortDate(event.eventDate)} 개최 · 참석 {event.attendedCount}명</small></Link>
       <Link className="home-event-cell home-event-cell-link" href={`/follow-up/thank-you?event=${encodeURIComponent(event.eventId)}`} role="cell" aria-label={`${event.eventName} 감사 메일: ${event.thanks.label}`}><StatusText tone={event.thanks.tone}>{event.thanks.label}</StatusText></Link>
       <span className="home-event-cell home-event-survey" role="cell">{event.survey.label}</span>
-      <Link className="home-event-cell home-event-cell-link" href="/follow-up/personal-mail" role="cell" aria-label={`${event.eventName} 맞춤 메일: ${event.personalMail.label}`}><StatusText tone={event.personalMail.tone}>{event.personalMail.label}</StatusText></Link>
+      <Link className="home-event-cell home-event-cell-link" href={`/follow-up/personal-mail?event=${encodeURIComponent(event.eventId)}`} role="cell" aria-label={`${event.eventName} 맞춤 메일: ${event.personalMail.label}`}><StatusText tone={event.personalMail.tone}>{event.personalMail.label}</StatusText></Link>
     </div>)}
   </div>;
 }

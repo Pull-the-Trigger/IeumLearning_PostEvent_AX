@@ -8,7 +8,7 @@ import { StatusText } from "@/components/status-text";
 import { PageHeader } from "@/components/page-header";
 import { buildRecommendations, createContentDraft, getRecommendationType, PERSONAL_CONTENT_STORAGE_KEY, publicationCatalog, readContentDrafts, recommendationTypes, type ContentMailDraft, type ContentMailStatus, type Recommendation, type RecommendationType } from "@/lib/personal-content-data";
 import type { Publication } from "@/lib/newsletter-data";
-import { API_BASE_URL } from "@/lib/personal-mail-data";
+import { API_BASE_URL } from "@/lib/api";
 import { useModalClose } from "@/lib/use-modal-close";
 
 const statusLabels: Record<ContentMailStatus, string> = { draft: "발송 대기", review: "검토 대기", scheduled: "발송 예정", sent: "발송 완료" };

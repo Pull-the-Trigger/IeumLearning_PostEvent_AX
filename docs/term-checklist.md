@@ -22,6 +22,7 @@
 - **해결(6-3단계, 감사 메일 화면 재배치)**: `thank-you-mail-page.tsx` 줄 단위 5건(영어 `RECIPIENTS` 포함), "설문 요청" 6건은 유지로 정리. 줄 번호는 6-3 이전 기준. `survey-management-modal.tsx` 항목은 6-4에서 해결
 - **해결(6-4단계, 만족도 설문 관리 창)**: `survey-management-modal.tsx` 줄 단위 2건("만족도 조사 관리" → "만족도 설문 관리", "전체 참석자" → "참석한 참가자"), 영어 문구 2건(`SURVEY MANAGEMENT`·`SURVEY RESPONSE` 삭제). 응답 엑셀 파일 이름도 `만족도설문_응답`으로. 감사 메일 관련 남은 항목 없음 (`lib/thank-you-mail-data.ts` 4건은 맞춤 메일·행사 성과 화면이 쓰는 예시 데이터라 남음)
 - **정리(6-5단계, 감사 메일 마무리)**: 6-1~6-4f 에서 감사 메일 화면이 정한 이름을 6장에 모았다. DESIGN_RULES 용어표·버튼 규칙과 어긋나는 곳은 6-2에 적었다 (화면은 고치지 않음). 홈에는 "감사 메일 작성 대기" 줄을 더했다 (`dashboard-home.tsx`)
+- **해결(7단계, 맞춤 메일 화면 재작성, 2026-11-30)**: `personal-mail-page.tsx`를 새로 써서 그 파일의 줄 단위 26건·영어 문구(`ATTENDANCE HISTORY`·`PERSONAL RECIPIENTS`·`PERSONAL MAIL HISTORY`) 해결. 새 이름은 7장
 
 ## 1. 옛 메뉴 이름
 
@@ -39,8 +40,8 @@
 | `components/newsletter-page.tsx:98` | 정기 발송 | 콘텐츠 발송 | 1 | 정기 발송 | UI 문구 · **해결(4단계)** |
 | `components/personal-content-page.tsx:57` | 정기 발송 | 콘텐츠 발송 | 1 | 정기 발송 | UI 문구 · **해결(4단계)** |
 | `components/personal-mail-page.tsx:106` | 행사별 후속 관리 | 행사 후속 연락 | 1 | 행사별 후속 관리 | UI 문구 · **해결(4단계)** |
-| `components/personal-mail-page.tsx:134` | 참가자 및 고객 정보 | 참가자 | 1 | 데이터 연동 대기 · 현장 질문 및 요청 등록은 참가자 및 고객 정보에서 관리합니다. | UI 문구 |
-| `components/personal-mail-page.tsx:153` | 행사 정보 | 행사 | 1 | 참가자 프로필·행사 정보 | UI 문구 |
+| `components/personal-mail-page.tsx:134` | 참가자 및 고객 정보 | 참가자 | 1 | 데이터 연동 대기 · 현장 질문 및 요청 등록은 참가자 및 고객 정보에서 관리합니다. | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:153` | 행사 정보 | 행사 | 1 | 참가자 프로필·행사 정보 | UI 문구 · **해결(7단계)** |
 | `components/request-modals.tsx:57` | 부서 협업 관리 | 부서별 요청함 | 1 | 부서 협업 관리에서 상세 진행 상황을 확인하세요. | UI 문구 |
 | `components/sales-pipeline-page.tsx:59` | 행사 성과 확인 & 영업 관리 | 성과 | 1 | 행사 성과 확인 &amp; 영업 관리 | UI 문구 · **해결(4단계)** |
 | `components/thank-you-mail-page.tsx:286` | 행사별 후속 관리 | 행사 후속 연락 | 1 | 행사별 후속 관리 | UI 문구 · **해결(4단계)** |
@@ -98,23 +99,23 @@
 | `components/personal-content-page.tsx:72` | 고객 | 참가자 | 5 | 조건에 맞는 추천 고객이 없습니다. | UI 문구 |
 | `components/personal-content-page.tsx:74` | 고객 | 참가자 | 3 | 고객 기본 정보 | UI 문구 |
 | `components/personal-mail-page.tsx:106` | 개인 맞춤 메일 | 맞춤 메일 | 2 | 개인 맞춤 메일 | UI 문구 · **해결(4단계)** |
-| `components/personal-mail-page.tsx:107` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 고객별 개인 맞춤 메일 상태를 기준으로 집계합니다. | UI 문구 |
-| `components/personal-mail-page.tsx:107` | 고객 | 참가자 | 1 | 고객별 개인 맞춤 메일 상태를 기준으로 집계합니다. | UI 문구 |
-| `components/personal-mail-page.tsx:108` | 참석자 | 참가자 | 1 | 전체 참석자 | UI 문구 |
-| `components/personal-mail-page.tsx:109` | 고객 | 참가자 | 1 | — | UI 문구 |
-| `components/personal-mail-page.tsx:110` | 고객 | 참가자 | 1 | — | UI 문구 |
-| `components/personal-mail-page.tsx:111` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 고객을 선택하면 개인 맞춤 메일 초안을 작성하고 검토할 수 있습니다. | UI 문구 |
-| `components/personal-mail-page.tsx:111` | 고객 | 참가자 | 4 | 고객별 메일 작성 및 검토 | UI 문구 |
-| `components/personal-mail-page.tsx:113` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 선택한 행사에 발송된 개인 맞춤 메일이 없습니다. | UI 문구 |
-| `components/personal-mail-page.tsx:122` | 고객 | 참가자 | 1 | 고객 목록 보기 | UI 문구 |
-| `components/personal-mail-page.tsx:149` | 고객 질문 | 문의 | 1 | 고객 질문 및 요청 반영 현황 | UI 문구 |
-| `components/personal-mail-page.tsx:149` | 고객 | 참가자 | 1 | 고객이 남긴 질문과 요청의 분석 결과 및 현재 메일의 반영 여부를 확인합니다. | UI 문구 |
-| `components/personal-mail-page.tsx:153` | 고객 | 참가자 | 3 | 이전 고객 | UI 문구 |
-| `components/personal-mail-page.tsx:179` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 발송 이력 | UI 문구 |
-| `components/personal-mail-page.tsx:179` | 만족도 조사 | 만족도 설문 | 1 | 만족도 조사 | UI 문구 |
-| `components/personal-mail-page.tsx:188` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 발송 대상 편집 | UI 문구 |
-| `components/personal-mail-page.tsx:188` | 참석자 | 참가자 | 2 | 참석자 추가 | UI 문구 |
-| `components/personal-mail-page.tsx:191` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 발송 이력 | UI 문구 |
+| `components/personal-mail-page.tsx:107` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 고객별 개인 맞춤 메일 상태를 기준으로 집계합니다. | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:107` | 고객 | 참가자 | 1 | 고객별 개인 맞춤 메일 상태를 기준으로 집계합니다. | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:108` | 참석자 | 참가자 | 1 | 전체 참석자 | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:109` | 고객 | 참가자 | 1 | — | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:110` | 고객 | 참가자 | 1 | — | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:111` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 고객을 선택하면 개인 맞춤 메일 초안을 작성하고 검토할 수 있습니다. | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:111` | 고객 | 참가자 | 4 | 고객별 메일 작성 및 검토 | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:113` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 선택한 행사에 발송된 개인 맞춤 메일이 없습니다. | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:122` | 고객 | 참가자 | 1 | 고객 목록 보기 | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:149` | 고객 질문 | 문의 | 1 | 고객 질문 및 요청 반영 현황 | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:149` | 고객 | 참가자 | 1 | 고객이 남긴 질문과 요청의 분석 결과 및 현재 메일의 반영 여부를 확인합니다. | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:153` | 고객 | 참가자 | 3 | 이전 고객 | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:179` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 발송 이력 | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:179` | 만족도 조사 | 만족도 설문 | 1 | 만족도 조사 | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:188` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 발송 대상 편집 | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:188` | 참석자 | 참가자 | 2 | 참석자 추가 | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:191` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 발송 이력 | UI 문구 · **해결(7단계)** |
 | `components/request-modals.tsx:16` | 고객 | 참가자 | 2 | 고객 ID | UI 문구 |
 | `components/request-modals.tsx:47` | 고객 | 참가자 | 1 | 고객 프로필 | UI 문구 |
 | `components/request-modals.tsx:59` | 협업 요청 | 부서 요청 | 1 | 부서 협업 요청 | UI 문구 |
@@ -176,10 +177,10 @@
 | `components/collaboration-page.tsx:23` | 요청 | 문의 (확인 필요) | 2 | 고객명, 회사, 요청 제목, 내용 검색 | UI 문구 |
 | `components/data-management-page-v2.tsx:35` | 요청 | 문의 (확인 필요) | 1 | 자료 요청 없음 | UI 문구 |
 | `components/inquiry-replies-page.tsx:42` | 요청 | 문의 (확인 필요) | 3 | 고객의 질문과 자료 요청을 확인하고 답변 및 부서 협업을 관리합니다. | UI 문구 · **일부 해결(4단계: 머리 설명만, 같은 줄 본문은 남음)** |
-| `components/personal-mail-page.tsx:134` | 요청 | 문의 (확인 필요) | 3 | 현장 추가 질문 및 요청 | UI 문구 |
-| `components/personal-mail-page.tsx:146` | 요청 | 문의 (확인 필요) | 3 | 요청은 언급되었지만 요청 자료가 현재 첨부되지 않았습니다. | UI 문구 |
-| `components/personal-mail-page.tsx:148` | 요청 | 문의 (확인 필요) | 1 | 확인 가능한 질문 및 요청 없음 | UI 문구 |
-| `components/personal-mail-page.tsx:149` | 요청 | 문의 (확인 필요) | 2 | 고객 질문 및 요청 반영 현황 | UI 문구 |
+| `components/personal-mail-page.tsx:134` | 요청 | 문의 (확인 필요) | 3 | 현장 추가 질문 및 요청 | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:146` | 요청 | 문의 (확인 필요) | 3 | 요청은 언급되었지만 요청 자료가 현재 첨부되지 않았습니다. | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:148` | 요청 | 문의 (확인 필요) | 1 | 확인 가능한 질문 및 요청 없음 | UI 문구 · **해결(7단계)** |
+| `components/personal-mail-page.tsx:149` | 요청 | 문의 (확인 필요) | 2 | 고객 질문 및 요청 반영 현황 | UI 문구 · **해결(7단계)** |
 | `components/personal-mail-page.tsx:179` | 요청 | 문의 (확인 필요) | 1 | 미해결 질문 및 요청 | UI 문구 |
 | `components/request-modals.tsx:26` | 요청 | 문의 (확인 필요) | 2 | 요청 대기 | UI 문구 |
 | `components/request-modals.tsx:57` | 요청 | 문의 (확인 필요) | 2 | 질문 및 요청 유형 | UI 문구 |
@@ -228,9 +229,9 @@
 | `components/newsletter-page.tsx:141` | `FINAL MAIL PREVIEW` |
 | `components/personal-content-page.tsx:58` | `PERSONALIZED CONTENT` · **해결(4단계)** |
 | `components/personal-mail-page.tsx:106` | `PERSONAL FOLLOW-UP` · **해결(4단계)** |
-| `components/personal-mail-page.tsx:175` | `ATTENDANCE HISTORY` |
-| `components/personal-mail-page.tsx:188` | `PERSONAL RECIPIENTS` |
-| `components/personal-mail-page.tsx:191` | `PERSONAL MAIL HISTORY` |
+| `components/personal-mail-page.tsx:175` | `ATTENDANCE HISTORY` · **해결(7단계)** |
+| `components/personal-mail-page.tsx:188` | `PERSONAL RECIPIENTS` · **해결(7단계)** |
+| `components/personal-mail-page.tsx:191` | `PERSONAL MAIL HISTORY` · **해결(7단계)** |
 | `components/request-modals.tsx:16` | `CUSTOMER PROFILE` |
 | `components/request-modals.tsx:47` | `COLLABORATION DETAIL` |
 | `components/request-modals.tsx:47` | `INQUIRY DETAIL` |
@@ -267,7 +268,7 @@ API 응답의 키 이름이다. 화면 문구가 아니므로 바꾸려면 백�
 
 | 프론트 위치 | 필드 | 백엔드 위치 | 비고 |
 |---|---|---|---|
-| `lib/personal-mail-data.ts:45-46` | `branch: "ARTICLE"`, `article`, `articleReason` | `backend/app/personal_mail.py:137` | "아티클" → 발행 글. 화면 라벨(`branchLabel`)은 백엔드가 만든다 |
+| `lib/personal-mail-api.ts` `AnswerBranch`·`PersonalEvidence` | `branch: "ARTICLE"`, `article`, `articleReason` | `backend/app/personal_mail.py` `_recipient` | "아티클" → 발행 글. 화면에는 갈래 코드 대신 `branchLabel`(답변 방식)만 보임. 7단계에서 파일이 바뀜 |
 | `lib/personal-content-data.ts:8` | `customer` | `backend/app/personal_content.py:101` | 고객 → 참가자 |
 | `lib/data-management-data.ts:6` | `customers` | — | 프론트 타입 이름. API와 연결돼 있는지 확인 필요 |
 | `lib/dashboard-data.ts:6` | `attendees` | — | 참석자 수(예시 데이터). 이름은 유지해도 무방 |
@@ -302,3 +303,22 @@ API 응답의 키 이름이다. 화면 문구가 아니므로 바꾸려면 백�
 | `components/survey-sync-box.tsx:38,43` vs `:75` | 같은 동작(응답 파일 업로드 창 열기)이 한 줄 모양에서는 "파일 업로드", 넓은 모양에서는 "응답 파일 업로드" | **해결(6-5)**: "파일 업로드"로 통일 |
 | `components/thank-you-mail-page.tsx:29` | 단계 표시는 "명단 업로드", 버튼·창 제목은 "참석 명단 업로드" | 단계 칸이 좁아 줄인 것으로 보임. 유지 여부 확인 |
 | 코드 주석 `thank-you-mail-page.tsx:40,157,187`, `lib/thanks-api.ts:108`, `survey-management-modal.tsx:14` | "가져오기" (화면에는 안 보임) | 화면 문구가 아니라 그대로 둠 |
+
+## 7. 맞춤 메일 화면에서 정한 이름 (7단계, 2026-11-30)
+
+DESIGN_RULES 2-2 용어표에 같이 넣었다. 자세한 규칙은 [personal-mail.md](personal-mail.md).
+
+| 쓰는 말 | 예전 이름 | 쓰는 곳 |
+|---|---|---|
+| 개별 승인 / 일괄 승인 (사람 목록 칩·배지, Metric, [일괄 승인 n건]) | 한 통씩 승인 / 묶음 승인 (CSV `approval` 값, 화면에 그대로 보였음) | `components/personal-mail-page.tsx`, `backend/app/personal_mail.py` |
+| 답변 방식 (선택 상자, 근거 상자 배지): 담당자 연결 / 글 안내 / 관심 글 추천 ("영업 전달" 태그·"영업 전달만" 필터는 11/30 삭제, 부서 기본값 영업팀으로 구분) | 갈래 (`branch`), 고객 질문 분류, 영업 담당 상담·담당자 확인 후 답변(→ 담당자 연결), 발행 글로 답변(→ 글 안내), 관심 주제 글 추천(→ 관심 글 추천) (11/30) | `components/personal-mail-page.tsx`, `lib/personal-mail-data.ts` `branchFilters`, `backend/app/personal_mail.py` `BRANCH_LABEL` |
+| 이 메일의 근거 | 분석 근거, 고객 질문 및 요청 반영 현황 | `components/personal-mail-page.tsx` `Evidence` |
+| 재승인 필요 (배지·목록 상태, 개수: 감사 메일 "명" / 맞춤 메일 "건") / "승인 뒤 내용이 바뀌었어요. 다시 확인하고 승인해 주세요" (카드 안내) | 재승인, 다시 승인 필요, 승인 무효, 승인이 무효가 된 사람, 다시 승인이 필요해요 (11/30) |
+| 감사 메일 초안 개수 "n명분" | 초안 n통, 초안 n건 (11/30, 감사 메일 화면 단위는 "명") | 맞춤 메일 사람 목록·메일 칸·머리 카드, 감사 메일 머리 카드·대상 편집 창·미리보기·안내 문구 |
+| 개별 승인 배지 옆 이유: 대표·임원 / 설문 연락 요청 | — | 맞춤 메일 메일 칸 (`approvalTags`) |
+| ○○팀 요청함에 보내기 | — | 근거 상자 담당자 연결 줄 |
+| 초안 복원 · 예약 취소 · 승인 후 다음 | 초안 재작성, 선택 대상 초안 생성 (삭제) | 메일 칸 아래 버튼, 발송 바 |
+| 발송 제외 / 다시 포함 | 제외 / 포함 | 메일 칸 아래 버튼, 사람 상태 배지 (11/30) |
+| 승인 취소 (화면마다 뜻이 다름) | — | 감사 메일 = 예약·승인을 함께 취소 / 맞춤 메일 = 한 사람 승인만 해제 (예약은 [예약 취소]). 맞춤 메일 [일괄 승인 취소] = 일괄 승인 대상 승인만 해제 |
+| 단위 "건" (승인 n / m건, 일괄 승인 n건, 확인창) | 통 | 맞춤 메일 화면 전체 (11/30) |
+| 행사 참석 이력 (창 제목) · 누적 행사 참석 n회 › | `ATTENDANCE HISTORY` | 근거 상자, 참석 이력 창 |

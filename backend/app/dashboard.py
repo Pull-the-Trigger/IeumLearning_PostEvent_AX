@@ -3,20 +3,21 @@
 기준일 T = backend.db.conn.today() (DEMO_TODAY). T 이후 날짜의 기록(감사 메일 발송일·설문 응답·후속 연락·발행 글)은 없는 것으로 봅니다.
 기존 계산을 그대로 가져다 씁니다:
   감사 메일   backend/app/thanks.py event_status·send_by_info (/thanks 와 같은 함수)
-  맞춤 메일   backend/app/personal_mail.py build_personal_mail (/personal-mail 과 같음)
+  맞춤 메일   backend/app/personal_mail.py event_summaries (/personal-mail 과 같은 함수)
   맞춤 콘텐츠 backend/app/personal_content.py build_personal_content(as_of=T)
 
 "끝났다" 기준 (원본 기록과 이 시스템의 승인 기록을 둘 다 인정)
   감사 메일 (행사)   events.thanks_mail_sent='Y' 이고 thanks_mail_date <= T, 또는 승인 상태 sent
                      (참석 명단이 업로드되지 않은 행사는 초안이 있어도 작성 대기)
-  맞춤 메일 (사람)   그 행사의 후속 연락 기록(interactions)이 행사일~T 사이에 있음, 또는 mail_approvals 'custom:행사:이메일' 이 sent
+  맞춤 메일 (사람)   personal_mail_drafts 에서 발송(시뮬레이션)된 사람. 제외한 사람은 세지 않음
+                     (참석 명단이 업로드되지 않은 행사는 작성 대기)
   맞춤 콘텐츠        이번 회차 1편(primary, 제외 사유 없음) 중 이번 회차 시작일 이후 'content:' 승인이 sent 인 사람은 뺌
 
 기한 (인터뷰 7 · REQ-A02 · REQ-B04)
-  감사 메일 = 발송 기한 send_by(행사일 + 1일 12:00, /thanks 의 sendBy·sendByPassed 와 같음), 맞춤 메일 = 행사일 + 7일
-  ※ REQ-A16 은 맞춤 메일 기한을 '다음 날부터 영업일 3일'로 적고 있음 (시작점 확인 필요 항목). 홈은 +7일 기준
+  감사 메일 = 발송 기한 send_by(행사일 + 1일 12:00, /thanks 의 sendBy·sendByPassed 와 같음)
+  맞춤 메일 = 행사 다음 날부터 영업일 3일째 23:59 (REQ-A16, mail_approvals.personal_mail_deadline · /personal-mail 의 sendBy 와 같음)
   맞춤 콘텐츠 회차 = 첫 행사일 + 7일부터 14일마다, T 이후(T 포함) 가장 가까운 회차 하나 (보낼 추천이 있을 때만)
-  안 끝난 일은 기한이 지나도 남기고 '기한 지남'(danger). 맞춤 메일은 기한 당일은 지남이 아님, 감사 메일은 기한 시각(12:00)이 지나면 지남
+  안 끝난 일은 기한이 지나도 남기고 '기한 지남'(danger). 기한 시각(감사 12:00 · 맞춤 23:59)이 지나면 지남
 
 처리 대기 감사 메일 두 줄 (같은 행사를 두 줄에 같이 세지 않음)
   thanks       검토 대기 + 발송 예정
@@ -30,15 +31,16 @@ from datetime import date, timedelta
 from fastapi import APIRouter, HTTPException
 
 from backend.app import mail_approvals as ma
-from backend.app.thanks import PERSONAL_MAIL_DAYS, event_status, load_context, send_by_info
+from backend.app.thanks import event_status, load_context, send_by_info
 from backend.app.personal_content import build_personal_content
-from backend.app.personal_mail import build_personal_mail
-from backend.db.conn import body_hash, today
+from backend.app.personal_mail import event_summaries
+from backend.db.conn import today
 
 router = APIRouter()
 
 THANKS_HREF = "/follow-up/thank-you"
-# 감사 메일 기한 = thanks.send_by_info (행사일 + 1일 12:00), 맞춤 메일 기한 = 행사일 + PERSONAL_MAIL_DAYS(7일) — backend/app/thanks.py 에 두고 /thanks 와 같이 씀
+PM_HREF = "/follow-up/personal-mail"
+# 감사 메일 기한 = thanks.send_by_info (행사일 + 1일 12:00), 맞춤 메일 기한 = mail_approvals.personal_mail_deadline (영업일 3일) — /thanks·/personal-mail 과 같은 함수
 CONTENT_START_DAYS = 7   # 맞춤 콘텐츠 첫 회차 = 첫 행사일 + 7일
 CONTENT_INTERVAL = 14    # 그 뒤 14일마다
 EVENT_LIMIT = 3          # 행사별 후속 진행 표에 보여 줄 행사 수
@@ -91,52 +93,33 @@ def _thanks_task(key, targets):
             "tone": "danger" if overdue else calm if targets else "complete", "ready": True}
 
 
-def _personal_mail_by_event(con, t, now, events):
-    """끝난 행사의 맞춤 메일 받는 사람별 완료 여부 → 행사별 {total, done, scheduled, pending}."""
-    data = build_personal_mail()
-    contacted = {}
-    for r in con.execute("SELECT event_id, email, contact_date FROM interactions WHERE email IS NOT NULL"):
-        contacted.setdefault((r["event_id"], r["email"]), []).append(r["contact_date"])
-    approvals = {r["draft_id"]: dict(r) for r in con.execute(
-        "SELECT draft_id, status AS a_status, body_hash AS a_body_hash, scheduled_at, sent_at FROM mail_approvals WHERE draft_id LIKE 'custom:%'")}
-    out = {}
-    for d in data["drafts"].values():
-        ev = events.get(d["eventId"])
-        if not ev or _d(ev["event_date"]) > t:
-            continue
-        c = out.setdefault(d["eventId"], {"total": 0, "done": 0, "scheduled": 0})
-        c["total"] += 1
-        email = d["customerId"]
-        if any(ev["event_date"] <= (day or "") <= t.isoformat() for day in contacted.get((d["eventId"], email), [])):
-            c["done"] += 1
-            continue
-        a = approvals.get(f"custom:{d['eventId']}:{email}")
-        if a:
-            st, _ = ma.row_state({**a, "body_hash": body_hash(d["subject"], d["body"])}, now)
-            if st == "sent":
-                c["done"] += 1
-                continue
-            if st == "scheduled":
-                c["scheduled"] += 1
-    for c in out.values():
-        c["pending"] = c["total"] - c["done"]
-    return out
+def _personal_mail_by_event(con, t, now):
+    """끝난 행사별 맞춤 메일 요약 (backend/app/personal_mail.py event_summaries, /personal-mail 과 같은 값)."""
+    return {s["eventId"]: s for s in event_summaries(con, t, now) if s["phase"] == "after"}
 
 
-def _personal_mail_status(ev, counts, t):
-    deadline = _d(ev["event_date"]) + timedelta(days=PERSONAL_MAIL_DAYS)
-    pending = counts["pending"]
-    overdue = pending > 0 and deadline < t
-    if pending == 0:
-        status, label, tone = "sent", "발송 완료", "complete"
+def pm_href(event_id=None):
+    return f"{PM_HREF}?event={event_id}" if event_id else PM_HREF
+
+
+def _personal_mail_status(s):
+    """맞춤 메일 행사 요약 → 홈 표시. 대상 = 제외하지 않은 받는 사람, 완료 = 발송(시뮬레이션)한 사람."""
+    pending = s["pendingCount"]
+    deadline = (s.get("sendBy") or "")[:10] or None
+    overdue = bool(s["sendByPassed"]) and s["status"] != "sent"
+    if s["status"] == "draft":
+        status, label, tone = "draft", "작성 대기", "warning"
+    elif pending == 0:
+        status, label, tone = "sent", "발송 완료" if s["finalCount"] else "대상 없음", "complete" if s["finalCount"] else "muted"
+        overdue = False
     elif overdue:
         status, label, tone = "overdue", f"기한 지남 · {pending}건", "danger"
-    elif counts["scheduled"] == pending:
+    elif s["scheduledCount"] == pending:
         status, label, tone = "scheduled", f"{pending}건 발송 예정", "pending"
     else:
         status, label, tone = "review", f"{pending}건 검토 대기", "pending"
-    return {"status": status, "label": label, "tone": tone, "deadline": _iso(deadline), "overdue": overdue,
-            "total": counts["total"], "done": counts["done"], "pending": pending}
+    return {"status": status, "label": label, "tone": tone, "deadline": deadline, "overdue": overdue,
+            "total": s["finalCount"], "done": s["sentCount"], "pending": pending}
 
 
 def _content_round(first_event_date, t):
@@ -192,12 +175,12 @@ def dashboard():
         thanks = {e["event_id"]: _thanks_status(e, thanks_rows.get(e["event_id"], []), uploads.get(e["event_id"]), t, now)
                   for e in ended}
         try:
-            pm_counts = _personal_mail_by_event(con, t, now, events)
+            pm_summaries = _personal_mail_by_event(con, t, now)
             pm_error = None
         except HTTPException as e:
-            pm_counts, pm_error = None, e.detail
-        personal = {e["event_id"]: _personal_mail_status(e, pm_counts[e["event_id"]], t)
-                    for e in ended if pm_counts and e["event_id"] in pm_counts}
+            pm_summaries, pm_error = None, e.detail
+        personal = {e["event_id"]: _personal_mail_status(pm_summaries[e["event_id"]])
+                    for e in ended if pm_summaries and e["event_id"] in pm_summaries}
 
         first_day = _d(next(iter(events.values()))["event_date"]) if events else None
         round_day, round_from = _content_round(first_day, t) if first_day else (None, None)
@@ -211,10 +194,12 @@ def dashboard():
     if drafts:
         tasks.append(_thanks_task("thanksDraft", drafts))
     if pm_error:
-        tasks.append(_not_ready("personalMail", "/follow-up/personal-mail", pm_error))
+        tasks.append(_not_ready("personalMail", PM_HREF, pm_error))
     else:
         pending = sum(s["pending"] for s in personal.values())
-        tasks.append({"key": "personalMail", "href": "/follow-up/personal-mail", "count": pending, "unit": "건",
+        targets = [(eid, p) for eid, p in personal.items() if p["pending"] > 0]
+        first = min(targets, key=lambda x: (x[1]["deadline"] or "9999", x[0]))[0] if targets else None
+        tasks.append({"key": "personalMail", "href": pm_href(first), "count": pending, "unit": "건",
                       "tone": "danger" if any(s["overdue"] for s in personal.values()) else "pending" if pending else "complete", "ready": True,
                       "done": sum(s["done"] for s in personal.values()), "total": sum(s["total"] for s in personal.values())})
     tasks.append({"key": "personalContent", "href": "/broadcast/personal-content", "count": len(content), "unit": "건",
@@ -250,7 +235,7 @@ def dashboard():
         p = personal.get(eid)
         if p and p["pending"] > 0:
             schedules.append({"date": p["deadline"], "kind": "personalMailDeadline", "title": "맞춤 메일 발송 기한", "eventId": eid,
-                              "eventName": e["event_name"], "label": p["label"], "tone": p["tone"], "overdue": p["overdue"], "href": "/follow-up/personal-mail"})
+                              "eventName": e["event_name"], "label": p["label"], "tone": p["tone"], "overdue": p["overdue"], "href": pm_href(eid)})
     if content and round_day:
         schedules.append({"date": _iso(round_day), "kind": "personalContentRound", "title": "맞춤 콘텐츠 발송 회차",
                           "label": f"추천 {len(content)}건", "tone": "pending", "overdue": False, "href": "/broadcast/personal-content"})

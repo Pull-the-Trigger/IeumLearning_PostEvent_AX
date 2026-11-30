@@ -71,7 +71,7 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 | `GET /thanks/{event_id}/survey-sync` | 설문 응답 시트 연결 상태(시뮬레이션): `connected`, `sheetUrl`, `connectedAt`, `lastSyncedAt`, `lastNewCount`, `responseCount`(기준일까지), `source: "simulation"` |
 | `POST /thanks/{event_id}/survey-sync` | 본문 `{connected, sheetUrl?}`. 연결이면 `sheetUrl` 필수(http/https, 공백·`@` 없음) |
 | `POST /thanks/{event_id}/survey-sync/pull` | 동기화(화면의 [동기화] 버튼): 원본 `data/raw/02_만족도설문_문항과응답.xlsx`에서 그 행사·응답일 ≤ 기준일 중 아직 없는 응답만 추가 → 초안 맞춤. 응답 `newResponses`, `linkedAttendees`(새 응답 중 그 행사 참석자 이메일), `surveyAskRemoved`, `invalidatedCount`, `draftsFrozen`, `lastSyncedAt`, `responseCount`, `status`. 연결 안 됨·행사 전 409 |
-| `/personal-mail` | 개인 맞춤 메일 화면: 행사별 받는 사람(맞춤 메일 대상만), AI 초안, 갈래·약속·승인 방식. DB가 아니라 `out/custom_mails.csv`를 읽음 (`backend/app/personal_mail.py`) |
+| `/personal-mail` | 맞춤 메일 화면 (`backend/app/personal_mail.py`). 받는 사람 = DB 참석 명단 ⋈ `out/custom_mails.csv`, 상태 = `personal_mail_drafts`. `GET /personal-mail`(행사 요약) · `GET /personal-mail/{id}`(받는 사람·초안·근거·이력) · 개별 승인 · 일괄 승인 · 제외 · 편집 · 초안 복원 · 요청함 연결 · 지금/예약 발송 · 예약 취소. 경로·입출력은 [docs/personal-mail.md](../docs/personal-mail.md) |
 | `/personal-content` | 개인 맞춤 콘텐츠 화면: 발행 글마다 추천 고객. R01 질문·R04 교류·R02 관심 주제·R06 불참 신청자 후기는 마케팅 발송, R03 도입 검토는 영업 담당 전달, R05 직무는 글 고를 때만. 수신 동의자만, 맞춤 메일에서 보낸 글 제외, 2주에 1편은 화면에서 보낼 때 막음 (`backend/app/personal_content.py`) |
 | `/dashboard` | 홈 화면 집계 (읽기만 함, `backend/app/dashboard.py`). `today`, `tasks`(처리 대기 카드: `key`, `href`, `team`?, `count`, `unit`, `tone`, `ready`, `reason`?, 맞춤 메일만 `done`·`total` = 끝난 행사 받는 사람 중 완료·전체), `events`(`total` + 행사별 후속 진행 최대 3개: 감사 메일·설문 `응답 수 / 참석 인원`·맞춤 메일 상태), `schedules`(감사 메일 기한·맞춤 메일 기한·맞춤 콘텐츠 회차·행사 개최). 아래 "홈 집계 규칙" 참고 |
 
@@ -90,11 +90,11 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 - T 이후 날짜의 기록(감사 메일 발송일, 설문 응답, 후속 연락, 발행 글, 행사)은 계산에서 뺍니다. 끝난 행사 = `event_date <= T`
 - "끝났다" 기준은 원본 기록과 이 시스템의 승인 기록을 둘 다 인정합니다
   - 감사 메일(행사): `thanks_mail_sent='Y'`이고 `thanks_mail_date <= T`, 또는 `mail_approvals` 상태가 `sent` (위 감사 메일 상태 규칙, `/thanks`와 같은 `event_status`)
-  - 맞춤 메일(사람): 그 행사의 후속 연락 기록(`interactions`)이 행사일~T 사이에 있음, 또는 `mail_approvals`의 `custom:행사:이메일`이 `sent`. 대상은 `/personal-mail`과 같은 받는 사람
+  - 맞춤 메일(사람): `personal_mail_drafts`에서 발송(시뮬레이션)된 사람. 대상은 `/personal-mail`과 같은 받는 사람(제외한 사람 빼고, `event_summaries` 같은 함수). 참석 명단이 없는 행사는 작성 대기
   - 맞춤 콘텐츠: `/personal-content`의 이번 회차 추천(`primary`, 제외 사유 없음)을 T 기준 기록으로 다시 계산(`build_personal_content(as_of=T)`)하고, 이번 회차에 `content:` 승인이 `sent`인 사람은 뺍니다
-- 기한: 감사 메일 = 행사일 + 1일, 맞춤 메일 = 행사일 + 7일 (인터뷰 7). ※ REQ-A16의 "다음 날부터 영업일 3일"(`custom_mails.csv`의 `send_by`)과 다릅니다. 시작점 확인이 끝나면 `thanks.py`의 `PERSONAL_MAIL_DAYS`(홈·감사 메일 공통)를 맞춥니다
+- 기한: 감사 메일 = 행사일 + 1일 12:00, 맞춤 메일 = 행사 다음 날부터 영업일 3일째 23:59 (REQ-A16, `mail_approvals.personal_mail_deadline`, `/personal-mail`·`/thanks`의 `personalMailDeadline`·홈 공통)
 - 맞춤 콘텐츠 회차: 첫 행사일 + 7일부터 14일마다 (REQ-B04). T 이후(T 포함) 가장 가까운 회차 하나, 보낼 추천이 있을 때만 일정에 넣습니다
-- 안 끝난 일은 기한이 지나도 남기고 `기한 지남`(`danger`)으로 표시합니다. 기한 당일은 지남이 아닙니다. `tone`은 `frontend/DESIGN_RULES.md` 3-2장 값
+- 안 끝난 일은 기한이 지나도 남기고 `기한 지남`(`danger`)으로 표시합니다. 기한 시각이 지나야 지남입니다. `tone`은 `frontend/DESIGN_RULES.md` 3-2장 값
 - 표 정렬: 기한 지난 행사(최근 행사 먼저) → 남은 기한이 가까운 순 → 최근 행사. 뉴스레터·문의·부서 요청·부서 회신은 DB에 데이터가 없어 `ready: false`
 
 `/customers` 필드 참고:

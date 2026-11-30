@@ -187,7 +187,7 @@ def sync_thanks_drafts(con, event_id, t, now):
 # ---- 기존 DB 호환 ----
 
 SCHEMA_PATH = ROOT / "backend" / "db" / "schema.sql"
-# schema.sql 에서 이 표부터 끝까지가 분석·영업 표 (설문 주제 분석, 사전 질문 분류, 영업 후보·성과)
+# schema.sql 에서 이 표부터 끝까지가 서버 시작 때 만드는 표 (설문 주제 분석, 사전 질문 분류, 영업 후보·성과, 맞춤 메일 상태)
 ANALYSIS_SCHEMA_START = "CREATE TABLE IF NOT EXISTS survey_analysis_runs"
 
 
@@ -208,7 +208,8 @@ def analysis_schema_statements():
 def ensure_schema(con):
     """기존 DB(ieum_demo_base.db 복사본 포함)에 없는 표·칸을 추가. 여러 번 불러도 됨.
     thanks_exclusions 를 이번에 처음 만들면 기존 승인 기록의 excluded 로 채움.
-    분석·영업 표(survey_analysis_*, question_analysis_*, sales_*)는 빈 표로 만듦 (행사 표가 있는 DB 만)."""
+    분석·영업 표(survey_analysis_*, question_analysis_*, sales_*)와 맞춤 메일 상태 표(personal_mail_drafts)는
+    빈 표로 만듦 (행사 표가 있는 DB 만)."""
     tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     if "events" in tables:
         for statement in analysis_schema_statements():
