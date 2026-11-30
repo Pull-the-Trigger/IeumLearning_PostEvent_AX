@@ -1546,20 +1546,37 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 /* ===== 부서 회신 모아보기 ===== */
 .inquiry-case-list { display: flex; flex-direction: column; gap: 12px; }
 .inquiry-case-card { margin-bottom: 0; }
+.inquiry-case-card.is-reflect { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
 .inquiry-case-card.is-focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--active); }
-.inquiry-case-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-.inquiry-case-head > div { min-width: 0; }
+/* 카드 머리: ▾/▴ · 이름·요약 · 오른쪽 상태·링크·버튼. 누르면 펼침/접힘 */
+.inquiry-case-head { display: flex; align-items: flex-start; gap: 12px; cursor: pointer; }
+.inquiry-case-toggle { display: inline-grid; flex: 0 0 auto; width: 24px; height: 24px; place-items: center; padding: 0; color: var(--muted); background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
+.inquiry-case-toggle:hover { color: var(--accent); background: var(--active); }
+.inquiry-case-main { flex: 1 1 auto; min-width: 0; }
 .inquiry-case-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0; }
 .inquiry-case-who strong { color: var(--heading); font-size: 15px; }
 .inquiry-case-who span { color: var(--muted); font-size: 13px; }
-.inquiry-case-text { margin: 4px 0 0; overflow: hidden; color: var(--text-secondary); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
-.inquiry-case-rows { margin: 12px 0 0; padding: 0; list-style: none; }
-.inquiry-case-rows li { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; align-items: baseline; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border-subtle); font-size: 14px; }
-.inquiry-case-rows strong { color: var(--heading); }
-.inquiry-case-rows span { min-width: 0; color: var(--text); line-height: 1.6; }
-.inquiry-case-rows em { color: var(--muted); font-style: normal; }
-.inquiry-case-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-@media (max-width: 680px) { .inquiry-case-rows li { grid-template-columns: 1fr; gap: 4px; } }
+.inquiry-case-summary { margin: 4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.inquiry-case-summary strong { color: var(--heading); font-weight: 700; }
+.inquiry-case-side { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.inquiry-case-progress { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.inquiry-case-progress strong { color: var(--heading); font-weight: 700; }
+/* 펼친 내용 */
+.inquiry-case-body { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; padding: 16px; background: var(--bg-subtle); border-radius: var(--radius); }
+.inquiry-case-label { margin: 0; color: var(--muted); font-size: 12px; font-weight: 600; }
+.inquiry-case-label:not(:first-child) { margin-top: 8px; }
+.inquiry-case-quote { display: -webkit-box; margin: 0; padding: 0 0 0 12px; overflow: hidden; color: var(--text); border-left: 3px solid var(--border); font-size: 14px; line-height: 1.65; white-space: pre-wrap; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; }
+.inquiry-case-table { width: 100%; border-collapse: collapse; table-layout: fixed; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px; }
+.inquiry-case-table th { padding: 8px 12px; color: var(--muted); background: var(--bg-card); border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; text-align: left; }
+.inquiry-case-table th:nth-child(1) { width: 88px; }
+.inquiry-case-table th:nth-child(3) { width: 72px; }
+.inquiry-case-table th:nth-child(4) { width: 132px; }
+.inquiry-case-table td { padding: 10px 12px; color: var(--text); border-top: 1px solid var(--border-subtle); vertical-align: top; line-height: 1.6; }
+.inquiry-case-table td p { margin: 0; overflow-wrap: break-word; }
+.inquiry-case-table td p + p { margin-top: 4px; }
+.inquiry-case-table td strong { color: var(--heading); }
+.inquiry-case-table td.is-danger { color: var(--danger); }
+@media (max-width: 680px) { .inquiry-case-head { flex-wrap: wrap; }.inquiry-case-side { flex-basis: 100%; justify-content: flex-start; }.inquiry-case-table th:nth-child(4) { width: 96px; } }
 
 /* 문의 답변 상세: 원문 카드, AI 표, 요청 현황, 접힌 주고받은 내용 */
 .inquiry-ai-table dd ul { margin: 0; padding-left: 16px; }
