@@ -34,14 +34,7 @@ export const DEPARTMENT_NAMES: DepartmentName[] = DEPARTMENTS.map((item) => item
 export const IMPORTANT_TITLES = ["대표", "대표이사", "부사장", "전무", "상무", "경영기획실장", "경영지원본부장"];
 export function isImportant(title?: string) { return Boolean(title && IMPORTANT_TITLES.includes(title.trim())); }
 
-/** 사용자 전환 목록 (예시 가명). 요청자는 마케팅 담당자 */
-export const STAFF: { department: DepartmentName; name: string }[] = [
-  { department: "마케팅", name: "김서연" },
-  { department: "영업", name: "정민호" },
-  { department: "교육", name: "이수진" },
-  { department: "기술지원", name: "박준영" },
-  { department: "경영지원", name: "최유진" },
-];
+/** 요청자는 마케팅 담당자 (예시 가명) */
 export const REQUESTER = "마케팅 · 김서연";
 export const SIGNATURE = "이음러닝 마케팅본부장 드림";
 
@@ -106,11 +99,20 @@ export type RequestStatus = "checking" | "replied" | "transferred";
 export const REQUEST_STATUS_LABEL: Record<RequestStatus, string> = { checking: "확인중", replied: "회신 완료", transferred: "이관됨" };
 export const REQUEST_STATUS_TONE: Record<RequestStatus, StatusTone> = { checking: "pending", replied: "complete", transferred: "muted" };
 
-export const DIRECT_RESULTS = ["견적 요청 받음", "미팅 일정 잡힘", "소개서만 전달", "연락 안 닿음"] as const;
-export type DirectResult = (typeof DIRECT_RESULTS)[number];
+/** 고객에게 직접 연락한 결과 (모든 부서 공통) */
+export const DIRECT_RESULTS = [
+  { value: "안내 완료", hint: "고객 문의가 해결됨" },
+  { value: "추가 진행 예정", hint: "답은 했고 견적·미팅·추가 상담 등이 이어짐" },
+  { value: "연락 안 닿음", hint: "전화·메일에 응답 없음" },
+] as const;
+export type DirectResult = (typeof DIRECT_RESULTS)[number]["value"];
+/** 연락이 안 닿으면 마케팅이 메일로 답변해야 함 */
+export const NO_CONTACT: DirectResult = "연락 안 닿음";
+export const SALES_LEAD_LABEL = "견적·미팅으로 이어짐 (영업 문의로 집계)";
 export type DepartmentReply =
   | { mode: "marketing"; text: string }
-  | { mode: "direct"; contactedAt: string; result: DirectResult; memo: string };
+  /** salesLead: 견적·미팅으로 이어짐. 지금은 저장만 하고 행사 성과 집계 연결은 백엔드 때 */
+  | { mode: "direct"; contactedAt: string; result: DirectResult; salesLead: boolean; memo: string };
 export const REPLY_MODE_LABEL: Record<DepartmentReply["mode"], string> = { marketing: "마케팅에 회신", direct: "고객에게 직접 연락" };
 
 export type DepartmentRequest = {
@@ -168,6 +170,10 @@ export function requestOverdue(request: Pick<DepartmentRequest, "status" | "dueD
 
 /** 이관되지 않은(지금 살아 있는) 요청 */
 export function activeRequests(requests: DepartmentRequest[]) { return requests.filter((item) => item.status !== "transferred"); }
+/** 모든 부서가 회신했을 때: 마케팅에 회신 또는 연락 안 닿음이 하나라도 있으면 [답변에 반영](메일로 답변), 아니면 [답변 완료] */
+export function needsMailAnswer(requests: DepartmentRequest[]) {
+  return activeRequests(requests).some((item) => item.reply?.mode === "marketing" || (item.reply?.mode === "direct" && item.reply.result === NO_CONTACT));
+}
 export function caseStatus(requests: DepartmentRequest[], closed: boolean): CaseStatus {
   if (closed) return "done";
   const active = activeRequests(requests);
@@ -180,11 +186,18 @@ export function caseStatus(requests: DepartmentRequest[], closed: boolean): Case
 
 export function honorific(subject: Pick<CaseSubject, "name" | "title">) { return `${subject.name}${subject.title ? ` ${subject.title}` : ""}님`; }
 export function interimText(subject: Pick<CaseSubject, "name" | "title">) { return `${honorific(subject)}, 회신 주셔서 감사합니다. 문의 주신 내용은 담당 부서와 확인 후 안내드리겠습니다.\n\n${SIGNATURE}`; }
-export function directNote(department: string, reply: Extract<DepartmentReply, { mode: "direct" }>) { return `${department} · ${md(reply.contactedAt)} 고객에게 직접 연락 · ${reply.result}${reply.memo ? ` · ${reply.memo}` : ""}`; }
-/** [답변에 반영]: 부서가 마케팅에 회신한 내용으로 정식 답변 초안 */
+/** 직접 연락 결과 한 줄: "추가 진행 예정 · 견적·미팅 · 메모" */
+export function directSummary(reply: Extract<DepartmentReply, { mode: "direct" }>, withDate = false) {
+  return [withDate ? `${md(reply.contactedAt)} 연락` : "", reply.result, reply.salesLead ? "견적·미팅" : "", reply.memo].filter(Boolean).join(" · ");
+}
+export function directNote(department: string, reply: Extract<DepartmentReply, { mode: "direct" }>) { return `${department} · ${md(reply.contactedAt)} 고객에게 직접 연락 · ${directSummary(reply)}`; }
+/** [답변에 반영]: 부서가 마케팅에 회신한 내용으로 정식 답변 초안. 연락 안 닿음이 있으면 첫 문단에 메일로 안내한다는 말 + 부서 메모 */
 export function finalDraft(subject: Pick<CaseSubject, "name" | "title">, requests: DepartmentRequest[]) {
-  const lines = activeRequests(requests).flatMap((item) => item.reply?.mode === "marketing" ? [item.reply.text.trim()] : []);
-  return `${honorific(subject)}, 문의 주셔서 감사합니다.\n\n${lines.join("\n\n")}\n\n더 궁금하신 점이 있으면 편하게 회신 주세요.\n\n${SIGNATURE}`;
+  const active = activeRequests(requests);
+  const noContactMemos = active.flatMap((item) => item.reply?.mode === "direct" && item.reply.result === NO_CONTACT ? [item.reply.memo.trim()] : []);
+  const noContact = noContactMemos.length ? [["담당자가 연락드렸으나 닿지 않아 메일로 안내드립니다.", ...noContactMemos.filter(Boolean)].join("\n")] : [];
+  const lines = active.flatMap((item) => item.reply?.mode === "marketing" ? [item.reply.text.trim()] : []);
+  return `${honorific(subject)}, 문의 주셔서 감사합니다.\n\n${[...noContact, ...lines].join("\n\n")}\n\n더 궁금하신 점이 있으면 편하게 회신 주세요.\n\n${SIGNATURE}`;
 }
 /** 고객 근거 표 (라벨/값). 없는 값은 만들지 않고 "기록 없음" */
 export function evidenceRows(subject: CaseSubject): { label: string; value: string }[] {
@@ -244,7 +257,7 @@ const FLAG_BROCHURE = "소개서 요청 시 영업 판단 참고 표시";
 // 접수일(at)·상태·추천 부서·답변 기록은 예시 값. 나머지는 test_replies.json / reply_results.csv 에서 옮김
 const ROWS: Row[] = [
   { id: "R01", ev: "E04", via: "custom_followup", name: "임예린", title: "전무", company: "영진메디칼", email: "user188@co22med.example", consent: true, pq: "전 직원 대상으로 진단하면 기간이 얼마나 걸리나요?", subject: "RE: 지난 세미나 질문 관련 안내드립니다", body: "보내주신 글 잘 읽었습니다. 저희가 내년 상반기에 전 직원 대상 AI 교육을 검토 중인데, 300명 기준으로 대략적인 견적을 받아볼 수 있을까요?", cat: "SALES", at: "2026-11-26 10:12", status: "department", dept: "영업", counted: true },
-  { id: "R02", ev: "E02", via: "custom_followup", name: "윤건우", title: "인사팀장", company: "성진기공", email: "user125@co17eng.example", consent: true, pq: "1년 계획을 세울 때 참고할 단계가 있나요?", subject: "RE: 문의하신 내용 관련", body: "관련 글 감사합니다. 혹시 다음 주 중에 30분 정도 온라인 미팅 가능할까요? 저희 팀 상황을 설명드리고 어떤 과정이 맞을지 상의드리고 싶습니다.", cat: "SALES", at: "2026-11-27 14:40", status: "answer_pending", dept: "영업" },
+  { id: "R02", ev: "E02", via: "custom_followup", name: "윤건우", title: "인사팀장", company: "성진기공", email: "user125@co17eng.example", consent: true, pq: "1년 계획을 세울 때 참고할 단계가 있나요?", subject: "RE: 문의하신 내용 관련", body: "관련 글 감사합니다. 혹시 다음 주 중에 30분 정도 온라인 미팅 가능할까요? 저희 팀 상황을 설명드리고 어떤 과정이 맞을지 상의드리고 싶습니다.", cat: "SALES", at: "2026-11-27 14:40", status: "department", dept: "영업" },
   { id: "R03", ev: "E02", via: "custom_followup", name: "윤경민", title: "인사팀장", company: "청운금속", email: "user116@co06metal.example", consent: false, pq: "작은 회사는 무엇부터 해야 하나요?", subject: "RE: 질문 주신 내용 안내", body: "직원이 20명 정도인 작은 회사인데요, 비개발 직군도 들을 수 있는 과정이 있다면 구성과 비용을 알고 싶습니다.", cat: "SALES", at: "2026-11-23 09:35", status: "review", dept: "영업", flags: [FLAG_NO_CONSENT] },
   { id: "R04", ev: "E01", via: "thank_you", name: "성수빈", title: "대표", company: "세림모빌리티", email: "user080@co02mob.example", consent: true, pq: "예산이 한정적일 때의 순서가 궁금합니다.", subject: "RE: 참석해 주셔서 감사합니다", body: "발표 자료 잘 받았습니다. 회사 소개서도 같이 받아볼 수 있을까요? 그리고 팀장님께 보고드리려는데 1년 과정 운영 시 대략 비용 범위도 알려주시면 좋겠습니다.", cat: "SALES", at: "2026-11-24 16:05", status: "department", dept: "영업", extraTodo: ["요청한 자료·소개서는 마케팅이 바로 발송하고 기록"] },
   { id: "R05", ev: "E04", via: "periodic", name: "곽정훈", title: "전무", company: "일신에너지", email: "user194@co26energy.example", consent: true, pq: "어느 부서부터 시작하는 것이 좋을까요?", subject: "RE: 이번 주 추천 글", body: "글 재밌게 봤습니다. 저희도 도입을 진지하게 고민하고 있어서요, 진행 절차가 어떻게 되는지 궁금합니다.", cat: "SALES", at: "2026-11-25 11:20", status: "department", dept: "영업" },
@@ -320,15 +333,17 @@ function req(input: Omit<DepartmentRequest, "requester" | "unread" | "status"> &
 export const exampleRequests: DepartmentRequest[] = [
   // R01 영업 · 새 요청(N), 기한 전
   req({ id: "Q01", caseId: "R01", origin: "문의 답변", department: "영업", ask: "300명 기준 대략적인 견적을 고객에게 안내할 수 있을지 확인 부탁드립니다.", dueDate: "2026-12-03", sentAt: "2026-11-30", unread: true }),
+  // R02 영업 직접 연락했으나 연락 안 닿음 → 반영 필요 → [답변에 반영] (메일로 답변)
+  req({ id: "Q15", caseId: "R02", origin: "문의 답변", department: "영업", ask: "다음 주 30분 온라인 미팅 요청입니다. 가능한 일정 확인 부탁드립니다.", dueDate: "2026-12-02", sentAt: "2026-11-28", status: "replied", repliedAt: "2026-11-30", reply: { mode: "direct", contactedAt: "2026-11-30", result: "연락 안 닿음", salesLead: false, memo: "다음 주 화·수요일 오후에 30분 온라인 미팅이 가능합니다. 편하신 시간을 회신 주시면 일정을 잡아 드리겠습니다." } }),
   // R03 영업 회신 → 이미 반영 (완료 카드)
   req({ id: "Q02", caseId: "R03", origin: "문의 답변", department: "영업", ask: "20명 규모 비개발 직군 과정 구성과 비용 범위를 알려 주세요.", dueDate: "2026-11-26", sentAt: "2026-11-24", status: "replied", repliedAt: "2026-11-26", reply: { mode: "marketing", text: "20명 규모라면 비개발 직군 대상 4주 기초 과정부터 시작하시길 권해 드립니다. 과정 구성표와 1인당 비용 범위를 첨부해 드립니다." } }),
   // R04 영업(기한 지남) + 마케팅(회신 완료) → 회신 1/2
   req({ id: "Q03", caseId: "R04", origin: "문의 답변", department: "영업", ask: "1년 과정 운영 시 비용 범위를 안내할 수 있을지 확인 부탁드립니다.", dueDate: "2026-11-27", sentAt: "2026-11-25" }),
   req({ id: "Q04", caseId: "R04", origin: "문의 답변", department: "마케팅", ask: "회사 소개서 최신본 전달 부탁드립니다.", dueDate: "2026-11-27", sentAt: "2026-11-25", status: "replied", repliedAt: "2026-11-25", reply: { mode: "marketing", text: "회사 소개서 최신본(2026년 11월판)을 첨부해 드립니다." } }),
-  // R05 영업 직접 연락 → 반영 필요 → [답변 완료]
-  req({ id: "Q05", caseId: "R05", origin: "문의 답변", department: "영업", ask: "도입 진행 절차 안내가 필요합니다. 상담 가능 여부 확인 부탁드립니다.", dueDate: "2026-11-28", sentAt: "2026-11-26", status: "replied", repliedAt: "2026-11-27", reply: { mode: "direct", contactedAt: "2026-11-27", result: "미팅 일정 잡힘", memo: "12월 4일 오후 2시 온라인 미팅" } }),
+  // R05 영업 직접 연락(추가 진행 예정) → 반영 필요 → [답변 완료]
+  req({ id: "Q05", caseId: "R05", origin: "문의 답변", department: "영업", ask: "도입 진행 절차 안내가 필요합니다. 상담 가능 여부 확인 부탁드립니다.", dueDate: "2026-11-28", sentAt: "2026-11-26", status: "replied", repliedAt: "2026-11-27", reply: { mode: "direct", contactedAt: "2026-11-27", result: "추가 진행 예정", salesLead: true, memo: "12월 4일 오후 2시 온라인 미팅" } }),
   // R06 영업 직접 연락 → [답변 완료]로 끝남 (부서 직접 연락)
-  req({ id: "Q06", caseId: "R06", origin: "문의 답변", department: "영업", ask: "진단부터 교육까지 묶은 맞춤 제안이 가능한지, 제안서 전달 가능 여부 확인 부탁드립니다.", dueDate: "2026-12-02", sentAt: "2026-11-27", status: "replied", repliedAt: "2026-11-28", reply: { mode: "direct", contactedAt: "2026-11-28", result: "견적 요청 받음", memo: "맞춤 제안서 12월 5일까지 전달 예정" } }),
+  req({ id: "Q06", caseId: "R06", origin: "문의 답변", department: "영업", ask: "진단부터 교육까지 묶은 맞춤 제안이 가능한지, 제안서 전달 가능 여부 확인 부탁드립니다.", dueDate: "2026-12-02", sentAt: "2026-11-27", status: "replied", repliedAt: "2026-11-28", reply: { mode: "direct", contactedAt: "2026-11-28", result: "추가 진행 예정", salesLead: true, memo: "맞춤 제안서 12월 5일까지 전달 예정" } }),
   // R15 교육 마케팅에 회신 → 반영 필요 → [답변에 반영]
   req({ id: "Q07", caseId: "R15", origin: "문의 답변", department: "교육", ask: "HR 담당자 AI 특강 참석 확인서 발급이 가능한지 확인 부탁드립니다.", dueDate: "2026-11-27", sentAt: "2026-11-25", status: "replied", repliedAt: "2026-11-26", reply: { mode: "marketing", text: "참석 확인서는 PDF로 발급해 드릴 수 있습니다. 성함과 소속이 맞는지 확인 후 첨부해 드립니다." } }),
   // R16 경영지원(회신 완료) + 기술지원(기한 지남)
@@ -341,7 +356,8 @@ export const exampleRequests: DepartmentRequest[] = [
   req({ id: "Q12", caseId: "R19", origin: "문의 답변", department: "경영지원", ask: "수신 동의 기록이 있는지, 이메일 수집 경로를 확인 부탁드립니다.", dueDate: "2026-12-02", sentAt: "2026-12-01", unread: true }),
   // 맞춤 메일 담당자 연결
   req({ id: "Q13", caseId: "PM-E01-허기현", origin: "맞춤 메일", department: "교육", ask: "영업 조직에 맞는 실습 사례 자료가 있는지 확인 부탁드립니다.", dueDate: "2026-12-02", sentAt: "2026-11-28" }),
-  req({ id: "Q14", caseId: "PM-E04-유태윤", origin: "맞춤 메일", department: "영업", ask: "AI 사용 규정을 만든 고객사 사례 안내가 가능한지 확인 부탁드립니다.", dueDate: "2026-11-27", sentAt: "2026-11-25", status: "replied", repliedAt: "2026-11-26", reply: { mode: "direct", contactedAt: "2026-11-26", result: "소개서만 전달", memo: "규정 사례는 소개서 4장 참고로 안내" } }),
+  // 영업 직접 연락(안내 완료) → [답변 완료]
+  req({ id: "Q14", caseId: "PM-E04-유태윤", origin: "맞춤 메일", department: "영업", ask: "AI 사용 규정을 만든 고객사 사례 안내가 가능한지 확인 부탁드립니다.", dueDate: "2026-11-27", sentAt: "2026-11-25", status: "replied", repliedAt: "2026-11-26", reply: { mode: "direct", contactedAt: "2026-11-26", result: "안내 완료", salesLead: false, memo: "규정 사례는 소개서 4장 참고로 안내" } }),
 ];
 
 /** 이미 끝낸 건 (모아보기 완료). R03 = 답변에 반영, R06 = 부서 직접 연락으로 답변 완료 */

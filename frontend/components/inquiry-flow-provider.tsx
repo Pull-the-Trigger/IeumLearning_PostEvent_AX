@@ -7,7 +7,7 @@
  */
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import {
-  INQUIRY_TODAY, REQUESTER, STAFF, directNote, exampleClosures, exampleInquiries, examplePersonalMailCases, exampleRequests, finalDraft, activeRequests,
+  INQUIRY_TODAY, REQUESTER, directNote, exampleClosures, exampleInquiries, examplePersonalMailCases, exampleRequests, finalDraft, activeRequests,
   type Attachment, type CaseClosure, type CaseSubject, type DepartmentName, type DepartmentReply, type DepartmentRequest, type Inquiry, type InquiryCategory, type InquiryChannel,
 } from "@/lib/inquiry-data";
 
@@ -19,9 +19,6 @@ type Flow = {
   requests: DepartmentRequest[];
   /** 끝낸 건: 답변에 반영(reflected) / 답변 완료(direct) + 날짜 */
   closures: Record<string, CaseClosure>;
-  /** 부서별 요청함 사용자 (STAFF 인덱스) */
-  userIndex: number;
-  setUserIndex: (index: number) => void;
   subjectOf: (caseId: string) => CaseSubject | undefined;
   inquiryOf: (caseId: string) => Inquiry | undefined;
   requestsOf: (caseId: string) => DepartmentRequest[];
@@ -56,7 +53,6 @@ export function InquiryFlowProvider({ children }: { children: React.ReactNode })
   const [inquiries, setInquiries] = useState<Inquiry[]>(exampleInquiries);
   const [requests, setRequests] = useState<DepartmentRequest[]>(exampleRequests);
   const [closures, setClosures] = useState<Record<string, CaseClosure>>(exampleClosures);
-  const [userIndex, setUserIndex] = useState(() => STAFF.findIndex((item) => item.department === "영업"));
   const seq = useRef(0);
   const nextId = (prefix: string) => { seq.current += 1; return `${prefix}${String(seq.current).padStart(3, "0")}`; };
 
@@ -67,7 +63,7 @@ export function InquiryFlowProvider({ children }: { children: React.ReactNode })
   const requestsOf = useCallback((caseId: string) => requests.filter((item) => item.caseId === caseId), [requests]);
 
   const value = useMemo<Flow>(() => ({
-    today: INQUIRY_TODAY, inquiries, requests, closures, userIndex, setUserIndex, subjectOf, inquiryOf, requestsOf,
+    today: INQUIRY_TODAY, inquiries, requests, closures, subjectOf, inquiryOf, requestsOf,
 
     registerInquiry: (input) => {
       const id = nextId("N");
@@ -114,7 +110,7 @@ export function InquiryFlowProvider({ children }: { children: React.ReactNode })
       setClosures((map) => ({ ...map, [caseId]: { kind: "reflected", at: INQUIRY_TODAY } }));
     },
 
-    /** [답변 완료]: 모든 부서가 고객에게 직접 연락 → 문의 답변 완료 (고객에게 메일은 안 보냄) */
+    /** [답변 완료]: 모든 부서가 고객에게 직접 연락(안내 완료·추가 진행 예정) → 문의 답변 완료 (고객에게 메일은 안 보냄) */
     closeCase: (caseId) => {
       patchInquiry(caseId, (item) => ({ ...item, status: "answered" }));
       setClosures((map) => ({ ...map, [caseId]: { kind: "direct", at: INQUIRY_TODAY } }));
@@ -129,7 +125,7 @@ export function InquiryFlowProvider({ children }: { children: React.ReactNode })
     requestRevision: (inquiryId, note) => patchInquiry(inquiryId, (item) => ({ ...item, status: "answer_pending", revisionNote: { note: note.trim(), at: INQUIRY_TODAY } })),
 
     sendAnswer: (inquiryId, text, attachments) => patchInquiry(inquiryId, (item) => ({ ...item, draft: text, draftAttachments: attachments, status: "answered", revisionNote: undefined, messages: [...item.messages, { id: `${item.id}-out-${item.messages.length}`, at: nowAt(), direction: "outbound", kind: "답변", subject: item.subject.startsWith("RE:") ? item.subject : `RE: ${item.subject}`, body: text, attachments: attachments.length ? attachments : undefined }] })),
-  }), [inquiries, requests, closures, userIndex, subjectOf, inquiryOf, requestsOf, patchInquiry]);
+  }), [inquiries, requests, closures, subjectOf, inquiryOf, requestsOf, patchInquiry]);
 
   return <FlowContext.Provider value={value}>{children}</FlowContext.Provider>;
 }

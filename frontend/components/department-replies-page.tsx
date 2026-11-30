@@ -9,7 +9,7 @@ import { CountBoxes, InquiryFilterBar, StarName, matchesQuery } from "@/componen
 import { useInquiryFlow } from "@/components/inquiry-flow-provider";
 import { PageHeader } from "@/components/page-header";
 import {
-  CASE_STATUS_LABEL, REPLY_MODE_LABEL, activeRequests, caseStatus, md, requestOverdue,
+  CASE_STATUS_LABEL, REPLY_MODE_LABEL, activeRequests, caseStatus, directSummary, md, needsMailAnswer, requestOverdue,
   type CaseStatus, type CaseSubject, type DepartmentRequest,
 } from "@/lib/inquiry-data";
 
@@ -20,7 +20,7 @@ function firstLine(text: string) { return text.split("\n").find((line) => line.t
 function replyText(request: DepartmentRequest) {
   const reply = request.reply;
   if (!reply) return "";
-  return reply.mode === "marketing" ? reply.text : [reply.result, reply.memo].filter(Boolean).join(" · ");
+  return reply.mode === "marketing" ? reply.text : directSummary(reply);
 }
 
 export function DepartmentRepliesPage() {
@@ -66,7 +66,7 @@ function CaseCardView({ card, focused, focusRef }: { card: CaseCard; focused: bo
   const flow = useInquiryFlow();
   const { subject } = card;
   const replied = card.active.filter((item) => item.status === "replied").length;
-  const hasMarketingReply = card.active.some((item) => item.reply?.mode === "marketing");
+  const mailAnswer = needsMailAnswer(card.active);
   return <article ref={focusRef} className={`mail-card inquiry-case-card ${focused ? "is-focus" : ""}`} aria-label={subject ? `${subject.name} 문의` : "문의"}>
     <header className="inquiry-case-head">
       <div>
@@ -83,7 +83,7 @@ function CaseCardView({ card, focused, focusRef }: { card: CaseCard; focused: bo
           : <b className="inquiry-req-state is-muted">기한 {md(item.dueDate)}</b>}
     </li>)}</ul>
     {card.status === "reflect" && <div className="inquiry-case-actions">
-      {hasMarketingReply
+      {mailAnswer
         ? <button type="button" className="secondary-button" onClick={() => flow.reflectCase(card.id)}>답변에 반영</button>
         : <button type="button" className="secondary-button" onClick={() => flow.closeCase(card.id)}>답변 완료</button>}
     </div>}

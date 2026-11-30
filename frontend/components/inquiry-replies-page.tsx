@@ -13,7 +13,7 @@ import { ConfirmDialog, DatePicker } from "@/components/mail-common";
 import { PageHeader } from "@/components/page-header";
 import { SimulationBadge, StatusText } from "@/components/status-text";
 import {
-  DEPARTMENTS, INQUIRY_CATEGORIES, INQUIRY_TODAY, INQUIRY_CHANNELS, INQUIRY_STATUS_LABEL, INQUIRY_STATUS_ORDER, INQUIRY_STATUS_TONE, REPLY_MODE_LABEL, activeRequests, addBusinessDays, caseStatus, exampleExtraAttendances, inquiryDeadline, interimText, md, requestOverdue,
+  DEPARTMENTS, INQUIRY_CATEGORIES, INQUIRY_TODAY, INQUIRY_CHANNELS, INQUIRY_STATUS_LABEL, INQUIRY_STATUS_ORDER, INQUIRY_STATUS_TONE, REPLY_MODE_LABEL, activeRequests, addBusinessDays, caseStatus, directSummary, needsMailAnswer, exampleExtraAttendances, inquiryDeadline, interimText, md, requestOverdue,
   type Attachment, type Attendance, type CaseSubject, type DepartmentName, type DepartmentRequest, type Inquiry, type InquiryCategory, type InquiryMessage, type InquiryChannel, type InquiryStatus,
 } from "@/lib/inquiry-data";
 import { useModalClose } from "@/lib/use-modal-close";
@@ -186,18 +186,18 @@ function RequestStatus({ caseId, requests }: { caseId: string; requests: Departm
   const flow = useInquiryFlow();
   const closure = flow.closures[caseId];
   const status = caseStatus(requests, Boolean(closure));
-  const hasMarketingReply = activeRequests(requests).some((item) => item.reply?.mode === "marketing");
+  const mailAnswer = needsMailAnswer(requests);
   return <div className="inquiry-request-status">
     <div className="inquiry-request-status-head"><strong>요청 현황</strong><Link className="text-button" href={`/requests/department-replies?case=${encodeURIComponent(caseId)}`}>모아보기에서 보기 ›</Link></div>
     <ul className="inquiry-req-list">{requests.map((item) => {
       const state = requestState(item);
       return <li key={item.id}>
         <div className="inquiry-req-line"><strong>{item.department}</strong><span>요청 {md(item.sentAt)} · 기한 {md(item.dueDate)}</span><em className={`inquiry-req-state ${state.tone}`}>{state.text}</em></div>
-        {item.reply && <p className="inquiry-req-reply">{REPLY_MODE_LABEL[item.reply.mode]} · {item.reply.mode === "marketing" ? item.reply.text : [`${md(item.reply.contactedAt)} 연락`, item.reply.result, item.reply.memo].filter(Boolean).join(" · ")}</p>}
+        {item.reply && <p className="inquiry-req-reply">{REPLY_MODE_LABEL[item.reply.mode]} · {item.reply.mode === "marketing" ? item.reply.text : directSummary(item.reply, true)}</p>}
       </li>;
     })}</ul>
     {closure ? <p className="inquiry-request-status-foot"><span className="inquiry-req-state is-complete">{closure.kind === "reflected" ? "답변 초안에 반영함" : "부서 직접 연락"} {md(closure.at)}</span></p>
-      : status === "reflect" && <p className="inquiry-request-status-foot">{hasMarketingReply
+      : status === "reflect" && <p className="inquiry-request-status-foot">{mailAnswer
         ? <button type="button" className="secondary-button" onClick={() => flow.reflectCase(caseId)}>답변에 반영</button>
         : <button type="button" className="secondary-button" onClick={() => flow.closeCase(caseId)}>답변 완료</button>}</p>}
   </div>;
@@ -222,7 +222,7 @@ function DirectContactCard({ requests }: { requests: DepartmentRequest[] }) {
     <div className="inquiry-direct-list">{direct.map(({ department, reply }) => <dl key={department} className="inquiry-evidence">
       <div><dt>부서</dt><dd>{department}</dd></div>
       <div><dt>연락한 날</dt><dd>{reply.contactedAt.replaceAll("-", ".")}</dd></div>
-      <div><dt>결과</dt><dd>{reply.result}</dd></div>
+      <div><dt>결과</dt><dd>{reply.result}{reply.salesLead ? " · 견적·미팅" : ""}</dd></div>
       {reply.memo && <div><dt>메모</dt><dd>{reply.memo}</dd></div>}
     </dl>)}</div>
   </div>;

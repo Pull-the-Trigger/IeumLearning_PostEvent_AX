@@ -11,23 +11,28 @@ import { DatePicker } from "@/components/mail-common";
 import { PageHeader } from "@/components/page-header";
 import { StatusText } from "@/components/status-text";
 import {
-  DEPARTMENTS, DIRECT_RESULTS, REPLY_MODE_LABEL, REQUEST_STATUS_LABEL, REQUEST_STATUS_TONE, STAFF, md, requestOverdue,
+  DEPARTMENTS, DIRECT_RESULTS, REPLY_MODE_LABEL, REQUEST_STATUS_LABEL, REQUEST_STATUS_TONE, SALES_LEAD_LABEL, md, requestOverdue,
   type CaseSubject, type DepartmentName, type DepartmentReply, type DepartmentRequest, type DirectResult, type RequestStatus,
 } from "@/lib/inquiry-data";
 import { useModalClose } from "@/lib/use-modal-close";
 
 const STATUS_CHIPS: RequestStatus[] = ["checking", "replied", "transferred"];
 
+/**
+ * 처음 선택하는 부서 탭. 로그인 붙이기 전까지는 "선택한 부서 탭 = 내 부서"로 보고 그 탭의 요청에 회신·이관한다.
+ * 로그인을 붙이면 여기서 로그인 사용자의 부서를 돌려주도록 바꾼다.
+ */
+function initialDepartment(): DepartmentName { return "영업"; }
+
 export function DepartmentInboxPage() {
   const flow = useInquiryFlow();
-  const me = STAFF[flow.userIndex];
-  const [tab, setTab] = useState<DepartmentName>(me.department);
+  /** 선택한 부서 탭 = 내 부서 */
+  const [tab, setTab] = useState<DepartmentName>(initialDepartment);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [status, setStatus] = useState<RequestStatus | "all">("all");
   const [query, setQuery] = useState("");
   const [overdueOnly, setOverdueOnly] = useState(false);
 
-  const switchUser = (index: number) => { flow.setUserIndex(index); setTab(STAFF[index].department); setSelectedId(null); };
   const inTab = flow.requests.filter((item) => item.department === tab);
   const count = (statusKey: RequestStatus) => inTab.filter((item) => item.status === statusKey).length;
   const overdueCount = inTab.filter((item) => requestOverdue(item)).length;
@@ -37,15 +42,15 @@ export function DepartmentInboxPage() {
       && matchesQuery(query, subject?.name, subject?.title, subject?.email, subject?.company, item.ask, subject?.body);
   }).sort((a, b) => Number(b.unread) - Number(a.unread) || Number(a.status !== "checking") - Number(b.status !== "checking") || a.dueDate.localeCompare(b.dueDate));
   const selected = filtered.find((item) => item.id === selectedId) ?? filtered[0];
-  const select = (item: DepartmentRequest) => { setSelectedId(item.id); if (item.department === me.department) flow.openRequest(item.id); };
+  const select = (item: DepartmentRequest) => { setSelectedId(item.id); flow.openRequest(item.id); };
 
   return <div className="mail-page inquiry-page department-inbox-page">
-    <PageHeader href="/requests/collaboration" badge="예시 데이터" actions={<label className="inquiry-user-switch"><span>사용자</span><select className="select-sm" value={flow.userIndex} onChange={(event) => switchUser(Number(event.target.value))} aria-label="사용자 전환">{STAFF.map((person, index) => <option key={person.name} value={index}>{person.department} · {person.name}</option>)}</select></label>} />
+    <PageHeader href="/requests/collaboration" badge="예시 데이터" />
 
     <div className="inquiry-dept-tabs" role="tablist" aria-label="부서">{DEPARTMENTS.map((dept) => {
       const list = flow.requests.filter((item) => item.department === dept.name);
       const hasNew = list.some((item) => item.unread && item.status === "checking");
-      return <button key={dept.name} type="button" role="tab" aria-selected={tab === dept.name} className={`${tab === dept.name ? "selected" : ""} ${me.department === dept.name ? "is-mine" : ""}`} onClick={() => { setTab(dept.name); setSelectedId(null); }}>
+      return <button key={dept.name} type="button" role="tab" aria-selected={tab === dept.name} className={tab === dept.name ? "selected" : ""} onClick={() => { setTab(dept.name); setSelectedId(null); }}>
         {dept.name} <span>{list.filter((item) => item.status === "checking").length}</span>{hasNew && <i className="inquiry-tab-dot" aria-label="새 요청 있음" />}
       </button>;
     })}</div>
@@ -75,12 +80,12 @@ export function DepartmentInboxPage() {
           </button></li>;
         })}</ul>}
       </section>
-      {selected ? <RequestDetail key={selected.id} request={selected} subject={flow.subjectOf(selected.caseId)} myDepartment={me.department} /> : <section className="mail-card"><EmptyState message="왼쪽에서 요청을 골라 주세요." /></section>}
+      {selected ? <RequestDetail key={selected.id} request={selected} subject={flow.subjectOf(selected.caseId)} /> : <section className="mail-card"><EmptyState message="왼쪽에서 요청을 골라 주세요." /></section>}
     </div>
   </div>;
 }
 
-function RequestDetail({ request, subject, myDepartment }: { request: DepartmentRequest; subject?: CaseSubject; myDepartment: DepartmentName }) {
+function RequestDetail({ request, subject }: { request: DepartmentRequest; subject?: CaseSubject }) {
   const flow = useInquiryFlow();
   const inquiry = flow.inquiryOf(request.caseId);
   const [transferOpen, setTransferOpen] = useState(false);
@@ -105,9 +110,7 @@ function RequestDetail({ request, subject, myDepartment }: { request: Department
 
     <div className="mail-card inquiry-reply-card">
       <div className="card-heading"><h2>회신</h2><span className="inquiry-note">마케팅에게 가는 내부 회신</span></div>
-      {request.status === "checking" ? request.department === myDepartment
-        ? <ReplyForm onTransfer={() => setTransferOpen(true)} onSend={(reply) => flow.replyRequest(request.id, reply)} />
-        : <p className="inquiry-note">이 요청은 {request.department} 담당자가 회신해요. 위 사용자를 {request.department} 담당자로 바꾸면 회신할 수 있어요.</p>
+      {request.status === "checking" ? <ReplyForm onTransfer={() => setTransferOpen(true)} onSend={(reply) => flow.replyRequest(request.id, reply)} />
         : request.status === "replied" && request.reply ? <ReplySummary reply={request.reply} repliedAt={request.repliedAt} />
           : <p className="inquiry-note">{request.transferredTo}(으)로 이관했어요 · {request.transferReason}</p>}
     </div>
@@ -121,11 +124,12 @@ function ReplyForm({ onTransfer, onSend }: { onTransfer: () => void; onSend: (re
   const [text, setText] = useState("");
   const [contactedAt, setContactedAt] = useState("");
   const [result, setResult] = useState<DirectResult | "">("");
+  const [salesLead, setSalesLead] = useState(false);
   const [memo, setMemo] = useState("");
   const ready = mode === "marketing" ? Boolean(text.trim()) : mode === "direct" ? Boolean(contactedAt && result) : false;
   const send = () => {
     if (mode === "marketing") onSend({ mode, text: text.trim() });
-    else if (mode === "direct" && result) onSend({ mode, contactedAt, result, memo: memo.trim() });
+    else if (mode === "direct" && result) onSend({ mode, contactedAt, result, salesLead, memo: memo.trim() });
   };
   return <>
     <div className="inquiry-mode-buttons" role="radiogroup" aria-label="처리 방식">
@@ -134,10 +138,17 @@ function ReplyForm({ onTransfer, onSend }: { onTransfer: () => void; onSend: (re
     </div>
     {mode === "marketing" && <label className="inquiry-form-field"><span>회신 내용</span><textarea rows={5} value={text} onChange={(event) => setText(event.target.value)} /></label>}
     {mode === "direct" && <div className="inquiry-direct-form">
-      <div className="inquiry-form-field"><span>연락한 날</span><DatePicker value={contactedAt} onChange={setContactedAt} ariaLabel="연락한 날" /></div>
-      <div className="inquiry-form-field"><span>결과</span><div className="inquiry-result-options" role="radiogroup" aria-label="결과">{DIRECT_RESULTS.map((item) => <label key={item}><input type="radio" name="direct-result" checked={result === item} onChange={() => setResult(item)} /> {item}</label>)}</div></div>
-      <label className="inquiry-form-field"><span>메모</span><textarea rows={3} value={memo} onChange={(event) => setMemo(event.target.value)} /></label>
-      <p className="inquiry-note">견적 요청·미팅 일정이면 행사 성과의 영업 문의로 집계돼요</p>
+      <div className="inquiry-direct-row">
+        <div className="inquiry-form-field"><span>연락한 날 <b className="inquiry-required">*</b></span><DatePicker value={contactedAt} onChange={setContactedAt} ariaLabel="연락한 날" /></div>
+        <label className="inquiry-form-field inquiry-direct-result"><span>결과 <b className="inquiry-required">*</b></span>
+          <select value={result} onChange={(event) => setResult(event.target.value as DirectResult)}>
+            <option value="" disabled>결과 선택</option>
+            {DIRECT_RESULTS.map((item) => <option key={item.value} value={item.value}>{item.value} — {item.hint}</option>)}
+          </select>
+        </label>
+      </div>
+      <label className="inquiry-direct-check"><input type="checkbox" checked={salesLead} onChange={(event) => setSalesLead(event.target.checked)} /> {SALES_LEAD_LABEL}</label>
+      <label className="inquiry-form-field"><span>메모</span><textarea rows={3} value={memo} onChange={(event) => setMemo(event.target.value)} placeholder="고객에게 안내한 내용과 다음 할 일을 적어 주세요. 예) 300명 기준 견적 범위 안내, 12.05까지 견적서 메일 발송 예정" /></label>
     </div>}
     <div className="inquiry-compose-actions">
       <button type="button" className="secondary-button" onClick={onTransfer}><ArrowRightLeft size={15} /> 다른 부서로 이관</button>
@@ -153,6 +164,7 @@ function ReplySummary({ reply, repliedAt }: { reply: DepartmentReply; repliedAt?
     {reply.mode === "marketing" ? <div><dt>회신 내용</dt><dd>{reply.text}</dd></div> : <>
       <div><dt>연락한 날</dt><dd>{reply.contactedAt.replaceAll("-", ".")}</dd></div>
       <div><dt>결과</dt><dd>{reply.result}</dd></div>
+      {reply.salesLead && <div><dt>견적·미팅</dt><dd>견적·미팅으로 이어짐 (영업 문의로 집계)</dd></div>}
       {reply.memo && <div><dt>메모</dt><dd>{reply.memo}</dd></div>}
     </>}
     <div><dt>회신한 날</dt><dd>{repliedAt ? repliedAt.replaceAll("-", ".") : "—"}</dd></div>
