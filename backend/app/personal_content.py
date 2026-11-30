@@ -17,10 +17,10 @@
 """
 import csv
 import json
-import re
 
 from fastapi import APIRouter
 
+from backend.app.audience import role_of  # 직함 사전 (뉴스레터와 같은 기준)
 from backend.db.conn import ROOT
 
 router = APIRouter()
@@ -38,16 +38,6 @@ REVIEW_EVENT = {"HR": "E02", "CEO": "E01", "부산": "E04", "빌더톤": "E03"} 
 def _csv(name):
     with open(PROCESSED / name, encoding="utf-8-sig", newline="") as f:
         return list(csv.DictReader(f))
-
-
-def role_of(title):
-    t = title or ""
-    for role, pattern in [("경영진", r"대표|CEO|임원|전무|상무|부사장|사장|본부장|실장"), ("HR", r"인사|HR"),
-                          ("교육", r"교육|러닝|인재"), ("DX·AX", r"DX|AX|디지털"), ("IT", r"IT|정보|전산"),
-                          ("개발", r"개발|CTO"), ("현업", r"팀장|부장|과장|매니저|책임")]:
-        if re.search(pattern, t):
-            return role
-    return "기타(미확인)"
 
 
 def build_personal_content():

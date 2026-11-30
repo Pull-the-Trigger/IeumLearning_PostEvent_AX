@@ -62,6 +62,7 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 | `POST /thanks/{event_id}/template/reset` | 저장된 문안 삭제 → 기본 문안으로 다시 만들기. 응답 형식 같음. 발송 완료 409 |
 | `/personal-mail` | 개인 맞춤 메일 화면: 행사별 받는 사람(맞춤 메일 대상만), AI 초안, 갈래·약속·승인 방식. DB가 아니라 `out/custom_mails.csv`를 읽음 (`backend/app/personal_mail.py`) |
 | `/personal-content` | 개인 맞춤 콘텐츠 화면: 발행 글마다 추천 고객. R01 질문·R04 교류·R02 관심 주제·R06 불참 신청자 후기는 마케팅 발송, R03 도입 검토는 영업 담당 전달, R05 직무는 글 고를 때만. 수신 동의자만, 맞춤 메일에서 보낸 글 제외, 2주에 1편은 화면에서 보낼 때 막음 (`backend/app/personal_content.py`) |
+| `/newsletter/audience` | 뉴스레터 수신 대상: 수신 동의 고객별 직무(직함 사전)·산업군(KSIC 묶음)·관심 주제(사전 질문·설문 Q5 → Q01~Q08). 직함 사전은 `backend/app/audience.py`의 `TITLE_ROLE` 한 곳에서 관리하고 개인 맞춤 콘텐츠도 같은 기준을 씀 |
 
 감사 메일 상태 규칙 (`backend/app/mail_approvals.py`, 행사 단위, 화면 값과 같음):
 - `draft` 초안 없음 / `review` 초안은 있고 유효한 승인 없음 / `scheduled` 예약 시각 전 / `sent` 지금 발송했거나 예약 시각이 지남
