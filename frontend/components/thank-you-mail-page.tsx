@@ -4,37 +4,31 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, AlertTriangle, CalendarCheck, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardList, History, Info, Lock, RotateCcw, Save, Search, Send, Settings2, Upload, UserPlus, Users, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, CalendarCheck, CalendarDays, Check, ChevronRight, ClipboardList, History, Info, Lock, RotateCcw, Save, Send, Settings2, Upload, Users, X } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { StatusText } from "@/components/status-text";
 import { PageHeader } from "@/components/page-header";
-import type { StatusTone } from "@/lib/dashboard-data";
-import type { RecipientFilter } from "@/lib/thank-you-mail-data";
-import { approveThanks, cancelThanks, getHealth, getSurveySync, getThanksDetail, getThanksList, getThanksSettings, getThanksTemplate, nextDay, previewAttendance, saveThanksExclusions, previewSurveyFile, pullSurveySync, resetThanksTemplate, saveAttendance, saveSurveyFile, saveSurveySync, saveThanksSettings, saveThanksTemplate, templateInput, type SurveyPullResult, type ThanksMailSettings, type AttendancePreview, type AttendanceSaveResult, type SurveyFilePreview, type SurveyFileSaveResult, type SurveySync, type ThanksApprovalStatus, type ThanksDetail, type ThanksRecipient, type ThanksStatus, type ThanksSummary, type ThanksTemplate, type ThanksTemplateField, type ThanksTemplateInput, type ThanksTemplateSaveResult } from "@/lib/thanks-api";
+import { approveThanks, cancelThanks, getHealth, getSurveySync, getThanksDetail, getThanksList, getThanksSettings, getThanksTemplate, nextDay, previewAttendance, saveThanksExclusions, previewSurveyFile, pullSurveySync, resetThanksTemplate, saveAttendance, saveSurveyFile, saveSurveySync, saveThanksSettings, saveThanksTemplate, templateInput, type SurveyPullResult, type ThanksMailSettings, type AttendancePreview, type AttendanceSaveResult, type SurveyFilePreview, type SurveyFileSaveResult, type SurveySync, type ThanksApprovalStatus, type ThanksDetail, type ThanksRecipient, type ThanksSummary, type ThanksTemplate, type ThanksTemplateField, type ThanksTemplateInput, type ThanksTemplateSaveResult } from "@/lib/thanks-api";
 import { SurveyManagementModal } from "@/components/survey-management-modal";
 import { MailContentPreview } from "@/components/thank-you-mail-preview";
 import { SurveySyncBox, type SyncNotice } from "@/components/survey-sync-box";
 import { MailSettingsForm, type SettingsDraft } from "@/components/thank-you-settings-tab";
 import { useModalClose } from "@/lib/use-modal-close";
+import { useMetricFlash, DatePicker, EventList, LoadError, Metric, NoticeBanner, RecipientEditorDialog, STAGE_LABEL, STAGE_TONE, SendConfirmationDialog, TimeSelect, daysBetween, errorMessage, koDateTime, md, mdTime, shortTime, type EventRow, type Load, type MailStage, type Schedule, type StageFilter } from "@/components/mail-common";
+
+/** 다른 화면(부서 요청·문의 답변·데이터 관리)이 이 파일에서 가져다 쓰던 날짜 선택. 위치만 mail-common 으로 옮김 */
+export { DatePicker };
 
 const DEFAULT_SCHEDULE_TIME = "09:00";
 
-type Load<T> = { status: "loading" } | { status: "error" } | { status: "ready"; data: T };
-type Schedule = { date: string; time: string };
+type Stage = MailStage;
 type Notice = { eventId: string; area: "approval" | "template" | "upload" | "settings" | "sync"; tone: "complete" | "warning" | "danger"; lines: string[] };
 /** 화면 단계: 행사 전(phase before)은 API 상태와 따로 표시 */
-type Stage = "before" | ThanksStatus;
-type StageFilter = "all" | ThanksStatus;
 /** 업로드 창: all = 참석 명단(+설문 응답), survey = 설문 응답 파일만, replace = 대상 편집의 [참석 명단 수정] */
 type UploadMode = "all" | "survey" | "replace";
 const STEPS = ["행사 진행", "명단 업로드", "검토", "발송"];
 
-const STAGE_LABEL: Record<Stage, string> = { before: "행사 전", draft: "작성 대기", review: "검토 대기", scheduled: "발송 예정", sent: "발송 완료" };
-const STAGE_TONE: Record<Stage, StatusTone> = { before: "muted", draft: "warning", review: "pending", scheduled: "pending", sent: "complete" };
-const FILTERS: StageFilter[] = ["all", "draft", "review", "scheduled", "sent"];
 
-function errorMessage(error: unknown) { return error instanceof Error ? error.message : String(error); }
-function shortTime(value?: string) { return value ? value.slice(0, 16) : ""; }
 const TEXT_FIELDS = ["subjectTemplate", "bodyTemplate", "surveyAskBlock"] as const;
 function settingsDraftOf(settings: ThanksMailSettings): SettingsDraft { return { surveyUrl: settings.surveyUrl, slidesUrl: settings.slidesUrl, slidesShared: settings.slidesShared, unsharedReason: settings.unsharedReason }; }
 function sameSettings(a: SettingsDraft, b: SettingsDraft) { return a.surveyUrl === b.surveyUrl && a.slidesShared === b.slidesShared && (!a.slidesShared || a.slidesUrl === b.slidesUrl) && (a.slidesShared || a.unsharedReason === b.unsharedReason); }
@@ -51,14 +45,6 @@ function sameFields(a: ThanksTemplateInput, b: ThanksTemplateInput, fields: read
 function stageOf(row: ThanksSummary): Stage { return row.phase === "before" ? "before" : row.status; }
 /** 기한 지남: 끝난 행사이고 아직 안 보냈는데 발송 기한(sendBy)이 지남 (sendByPassed 는 API 값) */
 function isOverdue(row: ThanksSummary) { return row.phase === "after" && row.status !== "sent" && !!row.sendByPassed; }
-/** 'YYYY-MM-DD…' → '09.10' */
-function md(value?: string) { return value ? `${value.slice(5, 7)}.${value.slice(8, 10)}` : "—"; }
-/** 'YYYY-MM-DD HH:MM…' → '09.10 12:00' (시간이 없으면 날짜만) */
-function mdTime(value?: string) { if (!value) return "—"; const time = value.slice(11, 16); return time ? `${md(value)} ${time}` : md(value); }
-/** 'YYYY-MM-DD…' → '9월 10일' (+ 시간) */
-function koDate(value: string) { const [, month, day] = value.slice(0, 10).split("-").map(Number); return `${month}월 ${day}일`; }
-function koDateTime(value: string) { const time = value.slice(11, 16); return time ? `${koDate(value)} ${time}` : koDate(value); }
-function daysBetween(from: string, to: string) { const utc = (v: string) => { const [y, m, d] = v.slice(0, 10).split("-").map(Number); return Date.UTC(y, m - 1, d); }; return Math.round((utc(to) - utc(from)) / 86400000); }
 function rowMeta(row: ThanksSummary) {
   if (row.phase === "before") return `${md(row.eventDate)} 개최 예정`;
   if (!row.attendance.uploaded) return `${md(row.eventDate)} · 참석 명단 없음`;
@@ -81,6 +67,7 @@ export function ThankYouMailPage() {
   const requestedEventId = searchParams.get("event") ?? "";
   const [list, setList] = useState<Load<ThanksSummary[]>>({ status: "loading" });
   const [details, setDetails] = useState<Record<string, Load<ThanksDetail>>>({});
+  const metricFlash = useMetricFlash();
   const [syncs, setSyncs] = useState<Record<string, Load<SurveySync>>>({});
   const [today, setToday] = useState<string | null>(null);
   const [filter, setFilter] = useState<StageFilter>("all");
@@ -115,6 +102,7 @@ export function ThankYouMailPage() {
   }, []);
 
   const sorted = useMemo(() => (list.status === "ready" ? sortEvents(list.data) : []), [list]);
+  const eventRows = useMemo(() => sorted.map(eventRowOf), [sorted]);
   // 주소에 ?event= 가 있으면 그 행사, 없으면 defaultEvent
   const eventId = (sorted.find((row) => row.eventId === requestedEventId) ?? defaultEvent(sorted))?.eventId ?? "";
 
@@ -216,6 +204,7 @@ export function ThankYouMailPage() {
   const detailLoad = details[event.eventId] ?? { status: "loading" as const };
   const detail = detailLoad.status === "ready" ? detailLoad.data : null;
   const recipients = detail?.recipients ?? [];
+  const editorRecipients = recipients.map((person) => ({ ...person, key: person.draftId }));
   const excluded = new Set(detail?.exclusions ?? []);
   const included = recipients.filter((person) => !excluded.has(person.email));
   const finalCount = included.length;
@@ -289,7 +278,7 @@ export function ThankYouMailPage() {
       const result = await saveThanksSettings(id, { surveyUrl: settingsDraft.surveyUrl.trim(), slidesUrl: settingsDraft.slidesUrl.trim(), slidesShared: settingsDraft.slidesShared, unsharedReason: settingsDraft.slidesShared ? null : settingsDraft.unsharedReason });
       setSettings((current) => ({ ...current, [id]: { status: "ready", data: result } }));
       setSettingsDrafts((current) => ({ ...current, [id]: settingsDraftOf(result) }));
-      const lines = [`설정을 저장했어요 · 초안 ${event.draftCount}통을 다시 만들었어요${result.invalidatedCount ? ` · 승인 무효 ${result.invalidatedCount}명` : ""}.`, ...result.warnings.map((warning) => `글쓰기 기준: ${warning}`)];
+      const lines = [`설정을 저장했어요 · 초안 ${event.draftCount}명분을 다시 만들었어요${result.invalidatedCount ? ` · 재승인 필요 ${result.invalidatedCount}명` : ""}.`, ...result.warnings.map((warning) => `글쓰기 기준: ${warning}`)];
       setNotice({ eventId: id, area: "settings", tone: result.invalidatedCount || result.warnings.length ? "warning" : "complete", lines });
       await Promise.all([loadTemplate(id), loadDetail(id), fetchList()]);
     } catch (error) {
@@ -344,8 +333,8 @@ export function ThankYouMailPage() {
     try {
       const result: ThanksTemplateSaveResult = kind === "save" ? await saveThanksTemplate(id, templateDraft) : await resetThanksTemplate(id);
       applyTemplate(id, result, true);
-      const lines = [kind === "save" ? `문안을 저장하고 초안 ${event.draftCount}통을 다시 만들었어요.` : "기본 문안으로 복원하고 초안을 다시 만들었어요."];
-      if (result.invalidatedCount > 0) lines.push(`승인이 무효가 된 사람 ${result.invalidatedCount}명 · 다시 승인이 필요해요.`);
+      const lines = [kind === "save" ? `문안을 저장하고 초안 ${event.draftCount}명분을 다시 만들었어요.` : "기본 문안으로 복원하고 초안을 다시 만들었어요."];
+      if (result.invalidatedCount > 0) lines.push(`재승인 필요 ${result.invalidatedCount}명 · 승인 뒤 내용이 바뀌었어요. 다시 확인하고 승인해 주세요.`);
       lines.push(...result.warnings.map((warning) => `글쓰기 기준: ${warning}`));
       setNotice({ eventId: id, area: "template", tone: result.invalidatedCount > 0 || result.warnings.length ? "warning" : "complete", lines });
     } catch (error) {
@@ -362,6 +351,10 @@ export function ThankYouMailPage() {
     await saveThanksExclusions(id, [...next]);
     await Promise.all([loadDetail(id), fetchList()]);
     setEditorOpen(false);
+    // 완료 안내 없이 바뀐 숫자 상자만 강조 (실패하면 창 안에 오류)
+    const nextIncluded = recipients.filter((person) => !next.has(person.email));
+    metricFlash.flash({ excluded: excluded.size, survey: surveyIncludedCount, final: finalCount },
+      { excluded: next.size, survey: nextIncluded.filter((person) => person.surveyIncluded).length, final: nextIncluded.length });
   }
 
   function setSchedule(patch: Partial<Schedule>) { setScheduleByEvent((current) => ({ ...current, [event.eventId]: { ...schedule, ...patch } })); }
@@ -413,9 +406,9 @@ export function ThankYouMailPage() {
       return;
     }
     const d = attendance.drafts;
-    const changes = [d.created && `초안 ${d.created}건이 만들어졌어요`, d.updated && `${d.updated}건이 바뀌었어요`, d.removed && `명단에서 빠진 ${d.removed}건을 지웠어요`].filter(Boolean);
+    const changes = [d.created && `초안 ${d.created}명분이 만들어졌어요`, d.updated && `${d.updated}명분이 바뀌었어요`, d.removed && `명단에서 빠진 ${d.removed}명분을 지웠어요`].filter(Boolean);
     const lines = [`참석 명단을 저장했어요 · ${changes.length ? changes.join(" · ") : "초안은 그대로예요"}.`];
-    if (d.invalidated) lines.push(`승인이 무효가 된 사람 ${d.invalidated}명 · 다시 승인이 필요해요.`);
+    if (d.invalidated) lines.push(`재승인 필요 ${d.invalidated}명 · 승인 뒤 내용이 바뀌었어요. 다시 확인하고 승인해 주세요.`);
     if (survey) lines.push(`만족도 설문 응답 ${survey.newResponses}건을 넣었어요${survey.surveyAskRemoved ? ` · 설문 요청이 빠진 사람 ${survey.surveyAskRemoved}명` : ""}.`);
     if (surveyError) lines.push(`만족도 설문 응답은 저장하지 못했어요: ${surveyError}`);
     lines.push(...attendance.warnings);
@@ -470,10 +463,10 @@ export function ThankYouMailPage() {
     work = <>
       <section className="mail-card thank-you-summary">
         {summaryNotice && <NoticeBanner notice={summaryNotice} />}
-        {approvalInvalid && <div className="info-banner"><AlertTriangle size={16} /><span>내용이 바뀌어 다시 승인이 필요해요. (승인 후 제목·본문이 바뀐 받는 사람 {recipients.filter((person) => person.approvalInvalid).length}명)</span></div>}
+        {approvalInvalid && <div className="info-banner"><AlertTriangle size={16} /><span>승인 뒤 내용이 바뀌었어요. 다시 확인하고 승인해 주세요 (재승인 필요 {recipients.filter((person) => person.approvalInvalid).length}명)</span></div>}
         <div className="thank-you-summary-head"><h2>{event.eventName}</h2>{stageBadges}</div>
         <dl className="thank-you-facts"><div><dt>개최</dt><dd>{md(event.eventDate)}</dd></div><div><dt>참석</dt><dd>{event.draftCount}명</dd></div><div><dt>발송 기한</dt><dd>{mdTime(event.sendBy)}</dd></div></dl>
-        <div className="recipient-summary-grid"><Metric label="기본 대상" value={`${recipients.length}명`} /><Metric label="제외" value={`${excluded.size}명`} /><Metric label="설문 요청" value={`${surveyIncludedCount}명`} /><Metric label="최종 발송" value={`${finalCount}명`} accent /></div>
+        <div className="recipient-summary-grid"><Metric label="기본 대상" value={`${recipients.length}명`} /><Metric label="제외" value={`${excluded.size}명`} flash={metricFlash.flashing("excluded")} /><Metric label="설문 요청" value={`${surveyIncludedCount}명`} flash={metricFlash.flashing("survey")} /><Metric label="최종 발송" value={`${finalCount}명`} accent flash={metricFlash.flashing("final")} /></div>
       </section>
 
       <div className="thank-you-guide">
@@ -529,18 +522,28 @@ export function ThankYouMailPage() {
   return <div className="mail-page thank-you-page">
     <ThankYouHeader />
     <div className="thank-you-layout">
-      <EventList rows={sorted} selectedId={event.eventId} filter={filter} onFilter={changeFilter} onSelect={selectEvent} />
+      <EventList rows={eventRows} selectedId={event.eventId} filter={filter} onFilter={changeFilter} onSelect={selectEvent} />
       <div className="thank-you-work">
         {work}
       </div>
     </div>
 
-    {editorOpen && detail && <RecipientEditorDialog eventName={event.eventName} recipients={recipients} initialExcluded={excluded} readOnly={editLocked} readOnlyReason={isSent ? "발송 완료(보기 전용)" : "발송 예정(보기 전용 · 고치려면 승인 취소)"} onClose={() => setEditorOpen(false)} onApply={applyExclusions} onReupload={editLocked ? undefined : () => { setEditorOpen(false); setUploadMode("replace"); }} />}
+    {editorOpen && detail && <RecipientEditorDialog eventName={event.eventName} recipients={editorRecipients} extraMetric={SURVEY_METRIC} columns={EDITOR_COLUMNS} initialExcluded={excluded} readOnly={editLocked} readOnlyReason={isSent ? "발송 완료(보기 전용)" : "발송 예정(보기 전용 · 고치려면 승인 취소)"} onClose={() => setEditorOpen(false)} onApply={applyExclusions} onReupload={editLocked ? undefined : () => { setEditorOpen(false); setUploadMode("replace"); }} />}
     {surveyManagementOpen && <SurveyManagementModal eventId={event.eventId} eventName={event.eventName} eventDate={event.eventDate} syncSlot={syncBox} refreshKey={surveyRefresh} onClose={() => setSurveyManagementOpen(false)} />}
     {uploadMode && <UploadDialog event={event} mode={uploadMode} onClose={() => setUploadMode(null)} onSaved={(result) => afterUpload(event.eventId, result)} />}
-    {confirmation && <SendConfirmationDialog type={confirmation} status={event.status} count={finalCount} schedule={schedule} busy={busy} onClose={() => setConfirmation(null)} onConfirm={() => approve(confirmation === "immediate" ? "now" : "scheduled")} />}
+    {confirmation && <SendConfirmationDialog type={confirmation} mailName="감사 메일" notes={event.status === "scheduled" && <p className="send-confirm-warning">현재 예약 발송은 즉시 발송으로 대체됩니다.</p>} count={finalCount} schedule={schedule} busy={busy} onClose={() => setConfirmation(null)} onConfirm={() => approve(confirmation === "immediate" ? "now" : "scheduled")} />}
   </div>;
 }
+
+const APPROVAL_LABEL: Record<ThanksApprovalStatus, string> = { none: "미승인", scheduled: "예약", sent: "발송", excluded: "제외" };
+
+type EditorRecipient = ThanksRecipient & { key: string };
+const SURVEY_METRIC = { label: "설문 요청 포함", count: (included: EditorRecipient[]) => included.filter((person) => person.surveyIncluded).length };
+const EDITOR_COLUMNS = [
+  { label: "설문 요청", cell: (person: EditorRecipient) => <span className={`survey-dot ${person.surveyIncluded ? "unanswered" : "answered"}`}>{person.surveyIncluded ? "포함" : "미포함"}</span> },
+  { label: "승인 상태", cell: (person: EditorRecipient) => <>{APPROVAL_LABEL[person.approvalStatus]}{person.approvalInvalid ? " · 재승인 필요" : ""}</> },
+];
+function eventRowOf(row: ThanksSummary): EventRow { return { eventId: row.eventId, eventName: row.eventName, stage: stageOf(row), overdue: isOverdue(row), meta: rowMeta(row) }; }
 
 function summaryOf(detail: ThanksDetail): ThanksSummary {
   const { recipients, ...summary } = detail;
@@ -548,38 +551,14 @@ function summaryOf(detail: ThanksDetail): ThanksSummary {
   return summary;
 }
 
-function EventList({ rows, selectedId, filter, onFilter, onSelect }: { rows: ThanksSummary[]; selectedId: string; filter: StageFilter; onFilter: (filter: StageFilter) => void; onSelect: (eventId: string) => void }) {
-  // 행사 전은 단계 숫자에 세지 않고 전체에만 포함
-  const count = (item: StageFilter) => item === "all" ? rows.length : rows.filter((row) => stageOf(row) === item).length;
-  const visible = filterRows(rows, filter);
-  return <aside className="mail-card thank-you-events" aria-label="행사">
-    <div className="card-heading"><div><h2>행사</h2></div></div>
-    <div className="thank-you-chips" role="group" aria-label="단계별로 보기">{FILTERS.map((item) => <button key={item} type="button" className={filter === item ? "active" : ""} aria-pressed={filter === item} onClick={() => onFilter(item)}>{item === "all" ? "전체" : STAGE_LABEL[item]} <span>{count(item)}</span></button>)}</div>
-    {visible.length === 0 ? <EmptyState message="이 단계의 행사가 없습니다." /> : <ul className="thank-you-event-list">{visible.map((row) => {
-      const stage = stageOf(row);
-      const selected = row.eventId === selectedId;
-      return <li key={row.eventId}><button type="button" className={selected ? "selected" : ""} aria-current={selected ? "true" : undefined} onClick={() => onSelect(row.eventId)}>
-        <span className="thank-you-event-text"><strong>{row.eventName}</strong><small>{rowMeta(row)}</small></span>
-        <span className="thank-you-event-badges"><StatusText tone={STAGE_TONE[stage]}>{STAGE_LABEL[stage]}</StatusText>{isOverdue(row) && <StatusText tone="danger">기한 지남</StatusText>}</span>
-      </button></li>;
-    })}</ul>}
-  </aside>;
-}
 
-function LoadError({ onRetry }: { onRetry: () => void }) {
-  return <div className="thank-you-load-error" role="alert"><StatusText tone="danger">데이터를 불러오지 못했습니다</StatusText><button type="button" className="secondary-button" onClick={onRetry}>다시 시도하기</button></div>;
-}
 
-function NoticeBanner({ notice }: { notice: Notice }) {
-  return <div className={`info-banner ${notice.tone === "warning" ? "" : "muted-banner"}`}><StatusText tone={notice.tone}>{notice.tone === "danger" ? "오류" : notice.tone === "warning" ? "확인 필요" : "완료"}</StatusText><span>{notice.lines.map((line, index) => <span key={`${index}-${line}`}>{index > 0 && <br />}{line}</span>)}</span></div>;
-}
 
 
 function ThankYouHeader() {
   return <PageHeader href="/follow-up/thank-you" description="행사 참가자에게 감사 인사와 행사 관련 안내를 전달합니다." badge="발송 시뮬레이션" />;
 }
 
-function Metric({ label, value, accent }: { label: string; value: string; accent?: boolean }) { return <div className={`metric ${accent ? "metric-accent" : ""}`}><span>{label}</span><strong>{value}</strong></div>; }
 function Fact({ label, value }: { label: string; value: string }) { return <div className="fact"><span>{label}</span><strong>{value}</strong></div>; }
 
 /** 단계 칩: 지난 단계 초록 ✓, 지금 단계 파랑, 나머지 회색 */
@@ -768,90 +747,4 @@ function UploadDialog({ event, mode, onClose, onSaved }: { event: ThanksSummary;
     </div>
     <div className="modal-footer"><span className="thank-you-danger-text" role={saveError ? "alert" : undefined}>{saveError}</span><div><button className="secondary-button" type="button" onClick={onClose} disabled={saving}>취소</button><button className="primary-button" type="button" onClick={save} disabled={!canSave}>{saving ? "저장하는 중…" : <><Save size={15} /> 저장</>}</button></div></div>
   </div></div>, document.body);
-}
-
-function parseLocalDate(value: string) {
-  const [year, month, day] = value.split("-").map(Number);
-  return year && month && day ? new Date(year, month - 1, day) : new Date();
-}
-
-function formatDateValue(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
-/** 날짜 선택. 다른 화면도 쓰므로 기본 모양(× 지우기, ▣ 표시)은 그대로 두고, 감사 메일 승인 바만 clearable={false}·calendarIcon 을 씀 */
-export function DatePicker({ value, onChange, clearable = true, calendarIcon = false, ariaLabel }: { value: string; onChange: (value: string) => void; clearable?: boolean; calendarIcon?: boolean; ariaLabel?: string }) {
-  const [open, setOpen] = useState(false);
-  const [viewDate, setViewDate] = useState(() => parseLocalDate(value));
-  const selectedDate = parseLocalDate(value);
-  const firstDay = new Date(viewDate.getFullYear(), viewDate.getMonth(), 1).getDay();
-  const daysInMonth = new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 0).getDate();
-  const cells = Array.from({ length: firstDay + daysInMonth }, (_, index) => index < firstDay ? null : index - firstDay + 1);
-  const selectDate = (day: number) => {
-    onChange(formatDateValue(new Date(viewDate.getFullYear(), viewDate.getMonth(), day)));
-    setOpen(false);
-  };
-
-  return <div className="date-picker"><button className="date-picker-trigger" type="button" onClick={() => { setViewDate(parseLocalDate(value)); setOpen((current) => !current); }} aria-haspopup="dialog" aria-expanded={open} aria-label={ariaLabel ? `${ariaLabel}: ${value || "선택 안 함"}` : undefined}><span>{value}</span><span aria-hidden="true">{calendarIcon ? <CalendarDays size={16} /> : "▣"}</span></button>{clearable && value && <button className="date-picker-clear" type="button" onClick={(event) => { event.stopPropagation(); onChange(""); setOpen(false); }} aria-label="날짜 초기화">×</button>}{open && <div className="date-picker-popover" role="dialog" aria-label="발송 예정일 선택"><div className="calendar-header"><button className="icon-button" type="button" onClick={() => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() - 1, 1))} aria-label="이전 달"><ChevronLeft size={15} /></button><strong>{viewDate.getFullYear()}년 {viewDate.getMonth() + 1}월</strong><button className="icon-button" type="button" onClick={() => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 1))} aria-label="다음 달"><ChevronRight size={15} /></button></div><div className="calendar-weekdays">{["일", "월", "화", "수", "목", "금", "토"].map((day) => <span key={day}>{day}</span>)}</div><div className="calendar-grid">{cells.map((day, index) => day ? <button className={selectedDate.getFullYear() === viewDate.getFullYear() && selectedDate.getMonth() === viewDate.getMonth() && selectedDate.getDate() === day ? "selected" : ""} key={day} type="button" onClick={() => selectDate(day)}>{day}</button> : <span key={`empty-${index}`} />)}</div></div>}</div>;
-}
-
-const TIME_FIRST = 6 * 60, TIME_LAST = 22 * 60, TIME_STEP = 30;   // 발송 시간 목록: 오전 6:00 ~ 오후 10:00, 30분 단위
-function hhmm(minutes: number) { return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`; }
-function timeLabel(value: string) { const [h, m] = value.split(":").map(Number); return `${h < 12 ? "오전" : "오후"} ${h % 12 || 12}:${String(m).padStart(2, "0")}`; }
-
-/** 발송 시간 한 목록. 저장된 예약 시각이 범위 밖이거나 30분 단위가 아니면 그 값만 목록에 더함 */
-function TimeSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const options: string[] = [];
-  for (let minutes = TIME_FIRST; minutes <= TIME_LAST; minutes += TIME_STEP) options.push(hhmm(minutes));
-  if (value && !options.includes(value)) { options.push(value); options.sort(); }
-  return <div className="select-wrap time-select"><select value={value} onChange={(event) => onChange(event.target.value)} aria-label="발송 시간">{options.map((option) => <option key={option} value={option}>{timeLabel(option)}</option>)}</select></div>;
-}
-
-function SendConfirmationDialog({ type, status, count, schedule, busy, onClose, onConfirm }: { type: "immediate" | "scheduled"; status: ThanksSummary["status"]; count: number; schedule: Schedule; busy: boolean; onClose: () => void; onConfirm: () => void }) { useModalClose({ onClose, busy });
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = previousOverflow; };
-  }, []);
-  if (typeof document === "undefined") return null;
-  const immediate = type === "immediate";
-  return createPortal(<div className="modal-backdrop confirmation-backdrop" role="presentation"><div className="send-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="send-confirm-title"><div className="send-confirm-head"><span className="send-confirm-icon" aria-hidden="true">{immediate ? <Send size={20} /> : <CalendarCheck size={20} />}</span><h2 id="send-confirm-title">{immediate ? "감사 메일 지금 발송" : "감사 메일 예약 발송"}</h2></div>{immediate ? <><p>최종 발송 대상 <strong>{count}명</strong>에게 감사 메일을 지금 발송하시겠습니까?</p><p className="send-confirm-warning">발송이 완료되면 취소할 수 없습니다. (실제 메일은 보내지 않고 발송 상태만 기록합니다.)</p>{status === "scheduled" && <p className="send-confirm-warning">현재 예약 발송은 즉시 발송으로 대체됩니다.</p>}</> : <><p>다음 일정으로 감사 메일을 예약 발송할까요?</p><dl className="send-confirm-facts"><dt>발송 대상</dt><dd>{count}명</dd><dt>발송 예정일</dt><dd>{schedule.date}</dd><dt>발송 예정 시간</dt><dd>{schedule.time} (Asia/Seoul)</dd></dl><p className="send-confirm-note">예약 발송은 발송 예정 시각 전까지 변경하거나 취소할 수 있습니다.</p></>}<div className="send-confirm-actions"><button className="secondary-button" type="button" onClick={onClose} disabled={busy}>취소</button><button className="primary-button" type="button" onClick={onConfirm} disabled={busy}>{busy ? "처리 중..." : immediate ? <><Send size={15} /> 지금 발송</> : <><CalendarCheck size={15} /> 예약 발송</>}</button></div></div></div>, document.body);
-}
-
-const APPROVAL_LABEL: Record<ThanksApprovalStatus, string> = { none: "미승인", scheduled: "예약", sent: "발송", excluded: "제외" };
-
-/** 발송 대상 편집 창. [적용]하면 제외 목록을 바로 저장(onApply, 실패하면 창에 오류). onReupload 가 있으면(검토 대기) [참석 명단 수정] 으로 업로드 창을 염 */
-function RecipientEditorDialog({ eventName, recipients, initialExcluded, readOnly, readOnlyReason, onClose, onApply, onReupload }: { eventName: string; recipients: ThanksRecipient[]; initialExcluded: Set<string>; readOnly: boolean; readOnlyReason: string; onClose: () => void; onApply: (excluded: Set<string>) => Promise<void>; onReupload?: () => void }) { useModalClose({ onClose });
-  const [excluded, setExcluded] = useState(() => new Set(initialExcluded));
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState("");
-  async function apply() {
-    setSaving(true);
-    setSaveError("");
-    try { await onApply(excluded); } catch (error) { setSaveError(errorMessage(error)); setSaving(false); }
-  }
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<RecipientFilter>("all");
-  const [pageSize, setPageSize] = useState(20);
-  const [page, setPage] = useState(1);
-  const filtered = recipients.filter((person) => {
-    const matchesQuery = [person.name, person.company, person.title, person.email].some((value) => (value ?? "").toLowerCase().includes(query.toLowerCase()));
-    const included = !excluded.has(person.email);
-    return matchesQuery && (filter === "all" || (filter === "included" && included) || (filter === "excluded" && !included));
-  });
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
-  const finalCount = recipients.filter((person) => !excluded.has(person.email)).length;
-  const toggle = (email: string) => setExcluded((current) => { const next = new Set(current); if (next.has(email)) next.delete(email); else next.add(email); return next; });
-  const allFilteredIncluded = filtered.length > 0 && filtered.every((person) => !excluded.has(person.email));
-  const toggleFiltered = () => setExcluded((current) => { const next = new Set(current); filtered.forEach((person) => allFilteredIncluded ? next.add(person.email) : next.delete(person.email)); return next; });
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = previousOverflow; };
-  }, []);
-
-  if (typeof document === "undefined") return null;
-
-  return createPortal(<div className="modal-backdrop" role="presentation"><div className="recipient-modal thanks-dialog" role="dialog" aria-modal="true" aria-label={readOnly ? "발송 대상 보기" : "발송 대상 편집"}><div className="modal-header"><div><h2>{readOnly ? "발송 대상 보기" : "발송 대상 편집"}</h2><p>{eventName} · 메일 초안 {recipients.length}명{readOnly ? ` · ${readOnlyReason}` : ""}</p></div><button className="icon-button" onClick={onClose} type="button" aria-label="닫기"><X size={20} /></button></div><div className="modal-summary"><Metric label="기본 대상" value={`${recipients.length}명`} /><Metric label="제외 대상" value={`${excluded.size}명`} /><Metric label="설문 요청 포함" value={`${recipients.filter((person) => person.surveyIncluded && !excluded.has(person.email)).length}명`} /><Metric label="최종 발송" value={`${finalCount}명`} accent /></div><div className="modal-toolbar"><div className="search-input"><Search size={16} /><input value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} placeholder="이름, 회사, 직함, 이메일 검색" aria-label="받는 사람 검색" /></div><div className="dialog-chips" role="group" aria-label="대상 보기">{(["all", "included", "excluded"] as RecipientFilter[]).map((item) => <button className={filter === item ? "active" : ""} aria-pressed={filter === item} key={item} onClick={() => { setFilter(item); setPage(1); }} type="button">{{ all: "전체", included: "발송 대상", excluded: "제외" }[item]} <span>{({ all: recipients.length, included: finalCount, excluded: recipients.length - finalCount })[item]}</span></button>)}</div>{onReupload && <button className="secondary-button dialog-toolbar-end" type="button" onClick={onReupload}><UserPlus size={15} /> 참석 명단 수정</button>}</div><div className="recipient-table-wrap"><table className="recipient-table"><thead><tr><th><input type="checkbox" checked={allFilteredIncluded} onChange={toggleFiltered} disabled={readOnly} aria-label="현재 결과 전체 선택" /></th><th>이름</th><th>회사</th><th>직함</th><th>이메일</th><th>설문 요청</th><th>승인 상태</th></tr></thead><tbody>{visible.map((person) => { const included = !excluded.has(person.email); return <tr key={person.draftId} className={!included ? "excluded-row" : ""}><td><input type="checkbox" checked={included} onChange={() => toggle(person.email)} disabled={readOnly} aria-label={`${person.name} 발송 대상`} /></td><td>{person.name}</td><td>{person.company || "미등록"}</td><td>{person.title || "미등록"}</td><td className="email-cell">{person.email}</td><td><span className={`survey-dot ${person.surveyIncluded ? "unanswered" : "answered"}`}>{person.surveyIncluded ? "포함" : "미포함"}</span></td><td>{APPROVAL_LABEL[person.approvalStatus]}{person.approvalInvalid ? " · 다시 승인 필요" : ""}</td></tr>; })}</tbody></table>{visible.length === 0 && <EmptyState message="조건에 맞는 대상이 없습니다." />}</div><div className="pagination"><span>전체 {filtered.length}명 중 {filtered.length ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, filtered.length)}` : "0"}명</span><div><select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} aria-label="페이지당 표시 수"><option value="10">10명</option><option value="20">20명</option><option value="50">50명</option></select><button className="page-button" disabled={page <= 1} onClick={() => setPage(page - 1)} type="button"><ChevronLeft size={15} /></button><span>{page} / {pageCount}</span><button className="page-button" disabled={page >= pageCount} onClick={() => setPage(page + 1)} type="button"><ChevronRight size={15} /></button></div></div><div className="modal-footer">{saveError ? <span className="thank-you-danger-text" role="alert">{saveError}</span> : <strong>최종 발송 대상 {finalCount}명</strong>}<div><button className="text-button" type="button" onClick={() => setExcluded(new Set())} disabled={readOnly || saving}>전체 복원</button><button className="secondary-button" type="button" onClick={onClose} disabled={saving}>취소</button><button className="primary-button" type="button" onClick={apply} disabled={readOnly || saving}>{saving ? "저장하는 중…" : "적용"}</button></div></div></div></div>, document.body);
 }

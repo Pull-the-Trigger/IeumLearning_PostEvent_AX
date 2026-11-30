@@ -36,7 +36,6 @@ from backend.thanks_mail import build_thanks as bt
 router = APIRouter()
 MAIL_TYPE = "thanks"
 EVENT_COLS = "event_id, event_name, event_date, thanks_mail_date, thanks_mail_sent"
-PERSONAL_MAIL_DAYS = 7   # 맞춤 메일 기한 = 행사일 + 7일 (홈 /dashboard 도 이 값을 씀, 인터뷰 7)
 
 
 class ApproveBody(BaseModel):
@@ -166,7 +165,7 @@ def send_by_info(event, s, now):
 
 def _summary(event, s, upload, shared, now):
     send_by, send_by_passed = send_by_info(event, s, now)
-    pm_day = _d(event["event_date"])
+    pm_day = ma.personal_mail_deadline(event["event_date"])   # 맞춤 메일 기한 (/personal-mail · 홈과 같은 함수)
     return _drop_none({
         "eventId": event["event_id"], "eventName": event["event_name"], "eventDate": event["event_date"],
         "draftCount": s["draftCount"], "excludedCount": s["excludedCount"], "status": s["status"],
@@ -175,7 +174,7 @@ def _summary(event, s, upload, shared, now):
         "scheduledAt": s.get("scheduledAt"), "sentAt": s.get("sentAt"), "approvedBy": s.get("approvedBy"),
         "phase": s["phase"], "sentSource": s.get("sentSource"),
         "attendance": _attendance(upload), "slidesShared": shared,
-        "personalMailDeadline": (pm_day + timedelta(days=PERSONAL_MAIL_DAYS)).isoformat() if pm_day else None,
+        "personalMailDeadline": pm_day.isoformat() if pm_day else None,
     })
 
 

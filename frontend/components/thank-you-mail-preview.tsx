@@ -165,7 +165,7 @@ export function MailContentPreview({ template, draft, recipients, excluded, even
       {fixedBlock(template.fixed.signature, "서명 — 모든 메일 끝에 붙어요.")}
     </div>
     {excluded.has(person.email) && <p className="preview-note">이 받는 사람은 발송 대상에서 제외되어 있습니다.</p>}
-    {person.approvalInvalid && <p className="preview-note">승인 후 내용이 바뀌어 다시 승인이 필요해요.</p>}
+    {person.approvalInvalid && <p className="preview-note">승인 뒤 내용이 바뀌었어요. 다시 확인하고 승인해 주세요.</p>}
     {mismatch && <details className="preview-note mail-mismatch"><summary>미리보기가 저장된 초안과 달라요. 실제 초안 보기</summary><pre>{`제목: ${person.subject}\n\n${person.body}`}</pre></details>}
   </div>;
 }

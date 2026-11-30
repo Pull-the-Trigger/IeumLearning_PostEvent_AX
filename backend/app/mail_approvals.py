@@ -15,7 +15,7 @@
 """
 import re
 import sqlite3
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
 
@@ -23,6 +23,21 @@ from backend.db import conn
 from backend.db.conn import connect
 
 SCHEDULE_FORMAT = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
+PERSONAL_MAIL_BUSINESS_DAYS = 3   # 맞춤 메일 발송 기한 = 행사 다음 날부터 영업일 3일째 (REQ-A16)
+
+
+def personal_mail_deadline(event_date):
+    """맞춤 메일 발송 기한 날짜 (date, 주말만 뺌). 예: 9/10(목) → 9/15(화). /personal-mail · /thanks · 홈(/dashboard) 공통.
+    그날 23:59 까지는 기한 안 (지남 = 다음 날부터)."""
+    if not event_date:
+        return None
+    day = date.fromisoformat(event_date[:10])
+    left = PERSONAL_MAIL_BUSINESS_DAYS
+    while left:
+        day += timedelta(days=1)
+        if day.weekday() < 5:
+            left -= 1
+    return day
 
 
 def now_str():
