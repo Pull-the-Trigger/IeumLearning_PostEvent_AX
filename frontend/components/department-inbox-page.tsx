@@ -1,12 +1,12 @@
 "use client";
 
-/** 부서별 요청함 (부서 담당자가 보는 화면). 예시 데이터 — components/inquiry-flow-provider.tsx */
+/** 부서별 요청함 (부서 담당자가 보는 화면). 데이터·동작은 components/department-inbox-flow.tsx (API, 안 되면 예시 데이터) */
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowRightLeft, Send, X } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { CountBoxes, CustomerEvidence, InquiryFilterBar, NewDot, StarName, matchesQuery } from "@/components/inquiry-common";
-import { useInquiryFlow } from "@/components/inquiry-flow-provider";
+import { InboxFlowProvider, useInboxFlow } from "@/components/department-inbox-flow";
 import { DatePicker } from "@/components/mail-common";
 import { PageHeader } from "@/components/page-header";
 import { StatusText } from "@/components/status-text";
@@ -25,7 +25,11 @@ const STATUS_CHIPS: RequestStatus[] = ["checking", "replied", "transferred"];
 function initialDepartment(): DepartmentName { return "영업"; }
 
 export function DepartmentInboxPage() {
-  const flow = useInquiryFlow();
+  return <InboxFlowProvider><InboxScreen /></InboxFlowProvider>;
+}
+
+function InboxScreen() {
+  const flow = useInboxFlow();
   /** 선택한 부서 탭 = 내 부서 */
   const [tab, setTab] = useState<DepartmentName>(initialDepartment);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -38,17 +42,24 @@ export function DepartmentInboxPage() {
   const resetFilters = () => { setStatus("all"); setQuery(""); setOverdueOnly(false); setPeriod(EMPTY_PERIOD); };
   const inTab = flow.requests.filter((item) => item.department === tab);
   const count = (statusKey: RequestStatus) => inTab.filter((item) => item.status === statusKey).length;
-  const overdueCount = inTab.filter((item) => requestOverdue(item)).length;
+  const overdue = (item: DepartmentRequest) => requestOverdue(item, flow.today);
+  const overdueCount = inTab.filter(overdue).length;
   const filtered = inTab.filter((item) => {
     const subject = flow.subjectOf(item.caseId);
-    return (status === "all" || item.status === status) && (!overdueOnly || requestOverdue(item)) && inPeriod(item.sentAt, period)
+    return (status === "all" || item.status === status) && (!overdueOnly || overdue(item)) && inPeriod(item.sentAt, period)
       && matchesQuery(query, subject?.name, subject?.title, subject?.email, subject?.company, item.ask, subject?.body);
   }).sort((a, b) => Number(b.unread) - Number(a.unread) || Number(a.status !== "checking") - Number(b.status !== "checking") || a.dueDate.localeCompare(b.dueDate));
   const selected = filtered.find((item) => item.id === selectedId) ?? filtered[0];
   const select = (item: DepartmentRequest) => { setSelectedId(item.id); flow.openRequest(item.id); };
 
+  const header = <PageHeader href="/requests/collaboration" badge={flow.mode === "sample" ? "예시 데이터" : undefined} actions={flow.loadError
+    ? <span className="inquiry-load-error" title={`백엔드 연결 실패: ${flow.loadError}`}><StatusText tone="danger">데이터를 불러오지 못했습니다</StatusText><button type="button" className="text-button" onClick={flow.reload}>다시 시도하기</button></span>
+    : undefined} />;
+  if (flow.mode === "loading") return <div className="mail-page inquiry-page department-inbox-page">{header}<section className="mail-card"><p className="inquiry-note">불러오는 중…</p></section></div>;
+
   return <div className="mail-page inquiry-page department-inbox-page">
-    <PageHeader href="/requests/collaboration" badge="예시 데이터" />
+    {header}
+    {flow.actionError && <div className="info-banner inquiry-action-error" role="alert"><StatusText tone="danger">저장하지 못했습니다</StatusText><span>{flow.actionError}</span><button type="button" className="text-button" onClick={flow.clearActionError}>닫기</button></div>}
 
     <div className="inquiry-dept-tabs" role="tablist" aria-label="부서">{DEPARTMENTS.map((dept) => {
       const list = flow.requests.filter((item) => item.department === dept.name);
@@ -66,7 +77,7 @@ export function DepartmentInboxPage() {
     ]} />
     <InquiryFilterBar
       chips={[{ key: "all" as const, label: "전체", count: inTab.length }, ...STATUS_CHIPS.map((key) => ({ key, label: REQUEST_STATUS_LABEL[key], count: count(key) }))]}
-      active={status} onChip={setStatus} query={query} onQuery={setQuery} period={period} onPeriod={setPeriod} periodBasis="요청일 기준" overdueOnly={overdueOnly} onOverdueOnly={setOverdueOnly} overdueCount={overdueCount} onReset={resetFilters} canReset={hasFilter} />
+      active={status} onChip={setStatus} query={query} onQuery={setQuery} period={period} onPeriod={setPeriod} periodBasis="요청일 기준" today={flow.today} overdueOnly={overdueOnly} onOverdueOnly={setOverdueOnly} overdueCount={overdueCount} onReset={resetFilters} canReset={hasFilter} />
 
     <div className="inquiry-work">
       <section className="mail-card inquiry-list-card" aria-label="요청 목록">
@@ -77,7 +88,7 @@ export function DepartmentInboxPage() {
               <strong>{item.unread && item.status === "checking" && <NewDot />}{subject ? <StarName name={subject.name} title={subject.title} /> : "—"}{subject?.company && <small className="inquiry-row-company"> · {subject.company}</small>}</strong>
               <span className="inquiry-row-text">{item.ask}</span>
               <small>{item.origin} · {item.requester}</small>
-              <span className="inquiry-row-meta">회신 기한 {md(item.dueDate)}{requestOverdue(item) && <span className="status-text status-outline status-danger">기한 지남</span>}</span>
+              <span className="inquiry-row-meta">회신 기한 {md(item.dueDate)}{overdue(item) && <span className="status-text status-outline status-danger">기한 지남</span>}</span>
             </span>
             <StatusText tone={REQUEST_STATUS_TONE[item.status]}>{REQUEST_STATUS_LABEL[item.status]}</StatusText>
           </button></li>;
@@ -89,8 +100,8 @@ export function DepartmentInboxPage() {
 }
 
 function RequestDetail({ request, subject }: { request: DepartmentRequest; subject?: CaseSubject }) {
-  const flow = useInquiryFlow();
-  const inquiry = flow.inquiryOf(request.caseId);
+  const flow = useInboxFlow();
+  const interimSentAt = flow.interimOf(request.caseId);
   const [transferOpen, setTransferOpen] = useState(false);
   return <section className="inquiry-detail" aria-label="요청 상세">
     <div className="mail-card inquiry-head-card">
@@ -98,7 +109,7 @@ function RequestDetail({ request, subject }: { request: DepartmentRequest; subje
         <h2>{subject ? <StarName name={subject.name} title={subject.title} /> : "—"}<StatusText tone={REQUEST_STATUS_TONE[request.status]}>{REQUEST_STATUS_LABEL[request.status]}</StatusText></h2>
         <p>{[subject?.company, request.origin, `${request.requester} ${md(request.sentAt)}`].filter(Boolean).join(" · ")}</p>
       </div>
-      <div className="inquiry-head-due"><span>회신 기한</span><strong>{md(request.dueDate)}</strong>{requestOverdue(request) && <span className="status-text status-outline status-danger">기한 지남</span>}</div>
+      <div className="inquiry-head-due"><span>회신 기한</span><strong>{md(request.dueDate)}</strong>{requestOverdue(request, flow.today) && <span className="status-text status-outline status-danger">기한 지남</span>}</div>
     </div>
 
     <div className="mail-card">
@@ -106,23 +117,23 @@ function RequestDetail({ request, subject }: { request: DepartmentRequest; subje
       {request.transferredFrom && <p className="inquiry-note inquiry-transfer-note">{request.transferredFrom}에서 이관 · {request.transferReason}</p>}
       <p className="inquiry-ask">{request.ask}</p>
       {subject && <div className="inquiry-original"><span>고객 문의 원문</span><p>{subject.body}</p></div>}
-      {inquiry?.interimSentAt && <p className="inquiry-note">마케팅 팀이 고객에게 {md(inquiry.interimSentAt)} 중간 답변을 보냈어요</p>}
+      {interimSentAt && <p className="inquiry-note">마케팅 팀이 고객에게 {md(interimSentAt)} 중간 답변을 보냈어요</p>}
     </div>
 
     {subject && <div className="mail-card"><div className="card-heading"><h2>고객 근거</h2></div><CustomerEvidence subject={subject} /></div>}
 
     <div className="mail-card inquiry-reply-card">
       <div className="card-heading"><h2>회신</h2><span className="inquiry-note">마케팅 팀에게 가는 내부 회신</span></div>
-      {request.status === "checking" ? <ReplyForm onTransfer={() => setTransferOpen(true)} onSend={(reply) => flow.replyRequest(request.id, reply)} />
+      {request.status === "checking" ? <ReplyForm busy={flow.busy} onTransfer={() => setTransferOpen(true)} onSend={(reply) => flow.replyRequest(request.id, reply)} />
         : request.status === "replied" && request.reply ? <ReplySummary reply={request.reply} repliedAt={request.repliedAt} />
           : <p className="inquiry-note">{request.transferredTo}(으)로 이관했어요 · {request.transferReason}</p>}
     </div>
 
-    {transferOpen && <TransferModal from={request.department} onClose={() => setTransferOpen(false)} onTransfer={(to, reason) => { flow.transferRequest(request.id, to, reason); setTransferOpen(false); }} />}
+    {transferOpen && <TransferModal from={request.department} busy={flow.busy} error={flow.actionError} onClose={() => setTransferOpen(false)} onTransfer={async (to, reason) => { if (await flow.transferRequest(request.id, to, reason)) setTransferOpen(false); }} />}
   </section>;
 }
 
-function ReplyForm({ onTransfer, onSend }: { onTransfer: () => void; onSend: (reply: DepartmentReply) => void }) {
+function ReplyForm({ busy, onTransfer, onSend }: { busy: boolean; onTransfer: () => void; onSend: (reply: DepartmentReply) => Promise<boolean> }) {
   const [mode, setMode] = useState<DepartmentReply["mode"] | null>(null);
   const [text, setText] = useState("");
   const [contactedAt, setContactedAt] = useState("");
@@ -154,9 +165,9 @@ function ReplyForm({ onTransfer, onSend }: { onTransfer: () => void; onSend: (re
       <label className="inquiry-form-field"><span>메모</span><textarea rows={3} value={memo} onChange={(event) => setMemo(event.target.value)} placeholder="연락 결과나 마케팅 팀에 전달할 내용을 적어 주세요." /></label>
     </div>}
     <div className="inquiry-compose-actions">
-      <button type="button" className="secondary-button" onClick={onTransfer}><ArrowRightLeft size={15} /> 다른 부서로 이관</button>
+      <button type="button" className="secondary-button" disabled={busy} onClick={onTransfer}><ArrowRightLeft size={15} /> 다른 부서로 이관</button>
       <span className="inquiry-spacer" />
-      <button type="button" className="primary-button" disabled={!ready} onClick={send}><Send size={15} /> 회신 보내기</button>
+      <button type="button" className="primary-button" disabled={!ready || busy} onClick={send}><Send size={15} /> 회신 보내기</button>
     </div>
   </>;
 }
@@ -173,8 +184,8 @@ function ReplySummary({ reply, repliedAt }: { reply: DepartmentReply; repliedAt?
   </dl>;
 }
 
-function TransferModal({ from, onClose, onTransfer }: { from: DepartmentName; onClose: () => void; onTransfer: (to: DepartmentName, reason: string) => void }) {
-  useModalClose({ onClose });
+function TransferModal({ from, busy, error, onClose, onTransfer }: { from: DepartmentName; busy: boolean; error: string; onClose: () => void; onTransfer: (to: DepartmentName, reason: string) => void }) {
+  useModalClose({ onClose, busy });
   const [to, setTo] = useState<DepartmentName | null>(null);
   const [reason, setReason] = useState("");
   if (typeof document === "undefined") return null;
@@ -185,7 +196,8 @@ function TransferModal({ from, onClose, onTransfer }: { from: DepartmentName; on
         <div className="inquiry-dept-cards">{DEPARTMENTS.filter((dept) => dept.name !== from).map((dept) => <button key={dept.name} type="button" className={to === dept.name ? "selected" : ""} aria-pressed={to === dept.name} onClick={() => setTo(dept.name)}><strong>{dept.name}</strong><span>{dept.handles.join(" · ")}</span></button>)}</div>
       </section>
       <section><label className="inquiry-form-field"><span>이관 사유 <b className="inquiry-required">*</b></span><textarea rows={3} value={reason} onChange={(event) => setReason(event.target.value)} /></label></section>
+      {error && <p className="inquiry-note" role="alert"><StatusText tone="danger">이관하지 못했습니다</StatusText> {error}</p>}
     </div>
-    <div className="modal-footer"><span /><div><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" disabled={!to || !reason.trim()} onClick={() => to && onTransfer(to, reason)}><ArrowRightLeft size={15} /> 다른 부서로 이관</button></div></div>
+    <div className="modal-footer"><span /><div><button className="secondary-button" type="button" disabled={busy} onClick={onClose}>취소</button><button className="primary-button" type="button" disabled={!to || !reason.trim() || busy} onClick={() => to && onTransfer(to, reason)}><ArrowRightLeft size={15} /> 다른 부서로 이관</button></div></div>
   </div></div>, document.body);
 }

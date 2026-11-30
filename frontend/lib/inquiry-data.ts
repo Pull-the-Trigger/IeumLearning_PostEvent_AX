@@ -99,6 +99,8 @@ export type Inquiry = CaseSubject & {
   requests?: DepartmentRequest[];
   answeredAt?: string;
   answeredBy?: string;
+  /** API 만: [답변에 반영]·[답변 완료]로 끝낸 방식과 날짜 (예시 모드는 provider 의 closures) */
+  closure?: CaseClosure;
 };
 
 export type RequestOrigin = "문의 답변" | "맞춤 메일";
@@ -136,6 +138,8 @@ export type DepartmentRequest = {
   unread: boolean;
   reply?: DepartmentReply;
   repliedAt?: string;
+  /** 회신한 사람 (API 만. 로그인 전까지 "<부서> 담당자") */
+  repliedBy?: string;
   transferredTo?: DepartmentName;
   transferredFrom?: DepartmentName;
   transferReason?: string;
