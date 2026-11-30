@@ -39,7 +39,7 @@ python backend/db/load.py                           # build_profile.py 다음에
 
 ```bash
 python backend/db/load.py              # DB가 없거나 CSV가 바뀌었으면 먼저
-python backend/custom_mail/build_mails.py --include-drafts  # /personal-mail 용 맞춤 메일 초안 (out/custom_mails.csv)
+python backend/custom_mail/build_mails.py  # /personal-mail 용 맞춤 메일 초안 (out/custom_mails.csv, 옵션 없이)
 uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지: /docs)
 ```
 조회는 GET, 감사 메일 승인·취소·문안 저장·파일 업로드·가져오기는 POST입니다. 응답 필드는 화면 타입과 같은 camelCase입니다.
@@ -142,7 +142,7 @@ python backend/pre_question/plan_followups.py [--out out/followup_plan]
 ```bash
 python backend/custom_mail/build_mails.py                   # 메일 보내는 날까지 발행된 글만 사용 (실제 상황)
 python backend/custom_mail/build_mails.py --as-of today     # 지금 있는 글 전부 사용 (다음 행사 시연용)
-python backend/custom_mail/build_mails.py --include-drafts  # 검수 전 답변까지 넣어 미리 보기
+python backend/custom_mail/build_mails.py --include-drafts  # 검수 전 답변을 미리 보는 용도(시연·발송용 아님)
 ```
 내부에서 3번(`plan_followups.py`)을 먼저 돌립니다.
 

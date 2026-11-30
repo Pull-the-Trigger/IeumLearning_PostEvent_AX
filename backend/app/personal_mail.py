@@ -1,7 +1,8 @@
 """맞춤 메일 API (/personal-mail). 자세한 규칙은 docs/personal-mail.md.
 
 초안 문장은 backend/custom_mail/build_mails.py 가 만든 out/custom_mails.csv 를 그대로 씁니다 (이 파일에서 만들지 않음).
-    python backend/custom_mail/build_mails.py --include-drafts
+    python backend/custom_mail/build_mails.py
+  (--include-drafts 는 검수 전 답변을 미리 보는 용도(시연·발송용 아님). 이 화면에 쓰는 CSV 는 옵션 없이 만든다)
 
 받는 사람: DB 참석 명단(participation attended='Y', 감사 메일에서 업로드) ⋈ CSV (행사 + 이메일, 갈래 THANKS_ONLY 제외)
   행사 전(행사일 > 기준일)              phase 'before', 받는 사람 0명
@@ -98,7 +99,7 @@ def load_csv_mails():
     """{(event_id, email): CSV 행}. THANKS_ONLY 는 뺌. 파일이 없으면 503."""
     path = _path("CUSTOM_MAILS_PATH", ROOT / "out" / "custom_mails.csv")
     if not path.exists():
-        raise HTTPException(503, "맞춤 메일 초안 파일이 없어요. python backend/custom_mail/build_mails.py --include-drafts 를 먼저 실행해 주세요.")
+        raise HTTPException(503, "맞춤 메일 초안 파일이 없어요. python backend/custom_mail/build_mails.py 를 먼저 실행해 주세요.")
     with open(path, encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
     return {(r["event_id"], ma.norm_email(r["email"])): r for r in rows if r.get("branch") != "THANKS_ONLY"}

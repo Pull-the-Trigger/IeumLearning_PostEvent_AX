@@ -16,7 +16,6 @@
 """
 import csv
 import json
-import os
 import re
 import sys
 from datetime import date, timedelta
@@ -26,7 +25,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "backend" / "pre_question"))
 sys.path.insert(0, str(HERE))
-from mail_writer import render_mail  # noqa: E402
+sys.path.insert(0, str(ROOT))
+from mail_writer import CLOSING, client, model_name, render_mail  # noqa: E402
+from backend.db.conn import read_env  # noqa: E402  환경 변수 → .env 순서
 PROCESSED = ROOT / "data" / "processed"
 OUT = ROOT / "out"
 
@@ -100,7 +101,7 @@ class ArticlePicker:
         if key in self.cache:
             return self.cache[key]
         res = (None, "맞는 글 없음 (AI 미사용)")
-        if os.getenv("OPENAI_API_KEY"):
+        if read_env("OPENAI_API_KEY"):
             res = self._llm(q, as_of)
         self.cache[key] = res
         return res
@@ -121,14 +122,13 @@ class ArticlePicker:
         return cands[0], f"설문 주제 '{topic}' + 대상 독자 '{aud}'"
 
     def _llm(self, q, as_of):
-        from openai import OpenAI
         lst = "\n".join(f"{a['content_id']} | {a['title']} | {a['topic']} | {a['audience']}"
                         for a in self.arts.values()
                         if a["topic"] != "행사 후기" and a["published_date"] <= as_of.isoformat())
         schema = {"type": "object", "additionalProperties": False, "required": ["content_id", "reason"],
                   "properties": {"content_id": {"type": "string"}, "reason": {"type": "string"}}}
-        resp = OpenAI().chat.completions.create(
-            model=os.getenv("OPENAI_MODEL", "gpt-5.4-mini"),
+        resp = client().chat.completions.create(
+            model=model_name(),
             messages=[{"role": "system", "content":
                        "행사 참가자의 질문과 직접 관련된 글 하나를 목록에서 고른다. 제목·주제·대상 독자만 보고 판단한다. "
                        "질문과 직접 관련된 글이 없으면 content_id에 NONE을 쓴다. 억지로 고르지 않는다.\n" + lst},
@@ -195,13 +195,15 @@ def fact_check(r, subject, body, rep, due, contact_mode, art, survey_line):
             w.append("동의: 회신 오면 연락할 사람에게 날짜를 약속함")
         if re.search(r"할인|무료|프로모션|특가|얼리버드", subject + body):
             w.append("동의: 수신 미동의자에게 홍보 문구")
-    if rep and r["branch"] in ("SALES", "STAFF") and rep["name"] not in body:
-        w.append("약속: 배정 담당자 이름이 본문에 없음")
-    if r["branch"] in ("SALES", "STAFF") and contact_mode == "first" and f"{due.month}월 {due.day}일" not in body:
-        w.append("약속: 연락 날짜가 본문과 다름")
+    # 담당자 이름·연락 날짜는 본문에 쓰지 않는다 (인터뷰 6번: 담당자가 따로 드리겠다고 알리는 데까지). 있으면 경고
+    if rep and rep["name"] in body:
+        w.append("약속: 본문에 담당자 이름이 있음")
+    if re.search(r"\d+월 \d+일까지", body):
+        w.append("약속: 본문에 연락 날짜가 있음")
     if art and art["title"] not in body:
         w.append("글: 고른 글 제목이 본문에 없음")
-    if body.count("감사합니다") > 1:
+    # 맺음말 '감사합니다.'(감사 메일과 같은 끝인사)는 빼고 센다
+    if body.replace("\n\n" + CLOSING + "\n\n", "\n\n", 1).count("감사합니다") > 1:
         w.append("문장: 감사 인사 중복")
     if r.get("known_topic") and "회신으로 한 줄" in body:
         w.append("되묻기: 설문에 관심 주제를 남긴 사람에게 다시 회신을 요청함")
@@ -209,25 +211,22 @@ def fact_check(r, subject, body, rep, due, contact_mode, art, survey_line):
 
 
 def trigger_sentence(triggers):
-    """질문 없는 영업 메일: 왜 연락하는지 그 사람이 남긴 사실로 한 문장."""
+    """질문 없는 영업 메일: 왜 연락하는지 그 사람이 남긴 사실로 된 이유 절 (끝맺지 않음).
+    mail_writer 가 '…, 담당자가 확인해서 따로 연락드리겠습니다.' 또는 '… 메일 드립니다.'로 이어 붙인다
+    (11/30: '연락드립니다'·'연락드리겠습니다'가 한 메일에 두 번 나오지 않게)."""
     if "설문 연락 희망" in triggers:
-        return "설문에서 담당자 연락을 요청해 주셔서 연락드립니다."
+        return "설문에서 담당자 연결을 요청해 주셔서"
     if "설문 도입 검토(검토 중)" in triggers:
-        return "설문에서 AI 교육 도입을 검토 중이라고 답해 주셔서 연락드립니다."
+        return "설문에서 AI 교육 도입을 검토 중이라고 답해 주셔서"
     if "설문 도입 검토" in triggers:
-        return "설문에서 AI 교육 도입을 검토하고 계시다고 답해 주셔서 연락드립니다."
+        return "설문에서 AI 교육 도입을 검토하고 계시다고 답해 주셔서"
     if "현장·후속 기록" in triggers:
-        return "행사장에서 나눈 이야기와 관련해 이어서 연락드립니다."
+        return "행사장에서 나눈 이야기와 관련해"
     return ""
 
 
 def main(as_of_mode="send", include_drafts=False):
-    env = ROOT / ".env"
-    if env.exists():
-        for line in env.read_text(encoding="utf-8-sig").splitlines():
-            if "=" in line and not line.strip().startswith("#"):
-                k, v = line.split("=", 1)
-                os.environ[k.strip()] = v.strip().strip('"').strip("'")
+    # OPENAI_API_KEY·OPENAI_MODEL 은 read_env 로 그때그때 읽음 (환경 변수 → 루트 .env, 빈 값은 없는 것으로)
     import plan_followups
     rows = plan_followups.main(str(OUT / "followup_plan"))
     events = {e["event_id"]: e for e in read("events.csv")}

@@ -2,6 +2,7 @@
 
 담당: 나혜 · 행사 뒤 질문·설문 응답이 있는 참가자에게 보낼 맞춤 메일을 확인하고 승인·발송(시뮬레이션)합니다.
 초안 문장은 소민 님 `backend/custom_mail`이 만든 `out/custom_mails.csv`를 그대로 씁니다 (초안 규칙은 [custom-mail.md](custom-mail.md)).
+CSV는 옵션 없이 `python backend/custom_mail/build_mails.py`로 만듭니다. `--include-drafts`는 검수 전 답변을 미리 보는 용도(시연·발송용 아님)입니다.
 
 ## 하는 일
 
