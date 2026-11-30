@@ -103,13 +103,13 @@ function RequestDetail({ request, subject }: { request: DepartmentRequest; subje
       {request.transferredFrom && <p className="inquiry-note inquiry-transfer-note">{request.transferredFrom}에서 이관 · {request.transferReason}</p>}
       <p className="inquiry-ask">{request.ask}</p>
       {subject && <div className="inquiry-original"><span>고객 문의 원문</span><p>{subject.body}</p></div>}
-      {inquiry?.interimSentAt && <p className="inquiry-note">마케팅이 고객에게 {md(inquiry.interimSentAt)} 중간 답변을 보냈어요</p>}
+      {inquiry?.interimSentAt && <p className="inquiry-note">마케팅 팀이 고객에게 {md(inquiry.interimSentAt)} 중간 답변을 보냈어요</p>}
     </div>
 
     {subject && <div className="mail-card"><div className="card-heading"><h2>고객 근거</h2></div><CustomerEvidence subject={subject} /></div>}
 
     <div className="mail-card inquiry-reply-card">
-      <div className="card-heading"><h2>회신</h2><span className="inquiry-note">마케팅에게 가는 내부 회신</span></div>
+      <div className="card-heading"><h2>회신</h2><span className="inquiry-note">마케팅 팀에게 가는 내부 회신</span></div>
       {request.status === "checking" ? <ReplyForm onTransfer={() => setTransferOpen(true)} onSend={(reply) => flow.replyRequest(request.id, reply)} />
         : request.status === "replied" && request.reply ? <ReplySummary reply={request.reply} repliedAt={request.repliedAt} />
           : <p className="inquiry-note">{request.transferredTo}(으)로 이관했어요 · {request.transferReason}</p>}
@@ -133,7 +133,7 @@ function ReplyForm({ onTransfer, onSend }: { onTransfer: () => void; onSend: (re
   };
   return <>
     <div className="inquiry-mode-buttons" role="radiogroup" aria-label="처리 방식">
-      <button type="button" role="radio" aria-checked={mode === "marketing"} className={mode === "marketing" ? "selected" : ""} onClick={() => setMode("marketing")}><strong>마케팅에 회신</strong><span>확인한 내용을 적으면 마케팅이 고객에게 답변해요</span></button>
+      <button type="button" role="radio" aria-checked={mode === "marketing"} className={mode === "marketing" ? "selected" : ""} onClick={() => setMode("marketing")}><strong>마케팅 팀에 회신</strong><span>확인한 내용을 적으면 마케팅 팀이 고객에게 답변해요</span></button>
       <button type="button" role="radio" aria-checked={mode === "direct"} className={mode === "direct" ? "selected" : ""} onClick={() => setMode("direct")}><strong>고객에게 직접 연락</strong><span>연락한 뒤 결과를 적어 주세요</span></button>
     </div>
     {mode === "marketing" && <label className="inquiry-form-field"><span>회신 내용</span><textarea rows={5} value={text} onChange={(event) => setText(event.target.value)} /></label>}
@@ -148,7 +148,7 @@ function ReplyForm({ onTransfer, onSend }: { onTransfer: () => void; onSend: (re
         </label>
       </div>
       <label className="inquiry-direct-check"><input type="checkbox" checked={salesLead} onChange={(event) => setSalesLead(event.target.checked)} /> {SALES_LEAD_LABEL}</label>
-      <label className="inquiry-form-field"><span>메모</span><textarea rows={3} value={memo} onChange={(event) => setMemo(event.target.value)} placeholder="고객에게 안내한 내용과 다음 할 일을 적어 주세요. 예) 300명 기준 견적 범위 안내, 12.05까지 견적서 메일 발송 예정" /></label>
+      <label className="inquiry-form-field"><span>메모</span><textarea rows={3} value={memo} onChange={(event) => setMemo(event.target.value)} placeholder="연락 결과나 마케팅 팀에 전달할 내용을 적어 주세요." /></label>
     </div>}
     <div className="inquiry-compose-actions">
       <button type="button" className="secondary-button" onClick={onTransfer}><ArrowRightLeft size={15} /> 다른 부서로 이관</button>
@@ -163,8 +163,7 @@ function ReplySummary({ reply, repliedAt }: { reply: DepartmentReply; repliedAt?
     <div><dt>처리 방식</dt><dd>{REPLY_MODE_LABEL[reply.mode]}</dd></div>
     {reply.mode === "marketing" ? <div><dt>회신 내용</dt><dd>{reply.text}</dd></div> : <>
       <div><dt>연락한 날</dt><dd>{reply.contactedAt.replaceAll("-", ".")}</dd></div>
-      <div><dt>결과</dt><dd>{reply.result}</dd></div>
-      {reply.salesLead && <div><dt>견적·미팅</dt><dd>견적·미팅으로 이어짐 (영업 문의로 집계)</dd></div>}
+      <div><dt>결과</dt><dd>{reply.result}{reply.salesLead ? " · 영업 문의 집계" : ""}</dd></div>
       {reply.memo && <div><dt>메모</dt><dd>{reply.memo}</dd></div>}
     </>}
     <div><dt>회신한 날</dt><dd>{repliedAt ? repliedAt.replaceAll("-", ".") : "—"}</dd></div>
