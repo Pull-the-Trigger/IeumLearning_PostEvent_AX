@@ -1,2 +1,2 @@
-import { PlaceholderPage } from "@/components/placeholder-page";
-export default function Page() { return <PlaceholderPage path="/requests/collaboration" />; }
+import { DepartmentInboxPage } from "@/components/department-inbox-page";
+export default function Page() { return <DepartmentInboxPage />; }
