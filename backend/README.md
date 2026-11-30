@@ -168,3 +168,4 @@ python backend/test_data/make_pre_question_tests.py                             
 | `pre_question/` | 사전 질문 분류 → 출석자별 후속 연락 계획 | 소민 | [docs/pre-question.md](../docs/pre-question.md) |
 | `reply_classifier/` | 회신 메일 분류 + 답장 초안 | 소민 | [docs/reply-classifier.md](../docs/reply-classifier.md) |
 | `test_data/` | 사전 질문 시험지 생성 | 소민 | — |
+| `config/` | 여러 화면이 같이 쓰는 회사 기준 설정 (부서 5개·직무 7개, `org.json` + 읽는 함수 `org.py`) | 나혜 | [docs/org-standard.md](../docs/org-standard.md) |
