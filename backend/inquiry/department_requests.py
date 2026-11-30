@@ -100,3 +100,31 @@ def case_action(rows):
 def case_overdue(rows, today: date) -> bool:
     """끝내지 않은 카드에서 살아 있는 요청 중 하나라도 기한 지남."""
     return case_status(rows) != "done" and any(overdue(r, today) for r in active(rows))
+
+
+# 모아보기 카드 정렬 (frontend/lib/department-replies-api.ts compareReplyCases 와 같은 규칙. 화면 필터는 이 순서에서 거르기만 함)
+#   1) 상태 묶음: 반영 필요(reflect) → 회신 대기(waiting) → 완료(done)
+#   2) 묶음 안
+#      반영 필요: 마지막 회신일(활성 요청 repliedAt 최댓값) 최신순
+#      회신 대기: 기한 지남 먼저 → 확인중 요청 중 가장 이른 회신 기한 순 → 마지막 요청일 최신순
+#      완료: 끝낸 날(closure.at) 최신순
+#   3) 그래도 같으면 마지막 요청일 최신순, 그다음 카드 ID 순
+CASE_GROUP = {"reflect": 0, "waiting": 1, "done": 2}
+
+
+def _desc(value: str) -> str:
+    """문자열(YYYY-MM-DD 등)을 거꾸로 정렬되게 바꿈 (큰 값 먼저)."""
+    return "".join(chr(0x10FFFF - ord(c)) for c in value) + chr(0x10FFFF)
+
+
+def case_sort_key(card) -> tuple:
+    """모아보기 카드(backend/app/department_replies.py _cases 의 dict: status, overdue, requests, closure, lastSentAt, id) 정렬 키."""
+    live = [r for r in card["requests"] if r["status"] != "transferred"]
+    if card["status"] == "reflect":
+        key = (_desc(max((r.get("repliedAt") or "" for r in live), default="")),)
+    elif card["status"] == "waiting":
+        due = min((r["dueDate"] for r in live if r["status"] == "checking"), default="")
+        key = (0 if card["overdue"] else 1, due)
+    else:
+        key = (_desc((card.get("closure") or {}).get("at") or ""),)
+    return (CASE_GROUP[card["status"]], key, _desc(card["lastSentAt"]), card["id"])

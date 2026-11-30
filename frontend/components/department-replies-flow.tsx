@@ -89,7 +89,7 @@ export function RepliesFlowProvider({ children }: { children: React.ReactNode })
         lastSentAt: requests.reduce((max, item) => item.sentAt > max ? item.sentAt : max, ""),
         closure,
       };
-    }).sort((a, b) => b.lastSentAt.localeCompare(a.lastSentAt));
+    }).sort(api.compareReplyCases);
   }, [sample]);
 
   const value = useMemo<RepliesFlow>(() => {
@@ -97,7 +97,8 @@ export function RepliesFlowProvider({ children }: { children: React.ReactNode })
     if (mode === "api" && data) {
       return {
         ...common,
-        today: data.today, cases: data.cases,
+        // 백엔드도 같은 순서로 주지만, 버튼 처리 뒤 카드만 바뀌므로 다시 정렬
+        today: data.today, cases: [...data.cases].sort(api.compareReplyCases),
         reflectCase: (id) => run(id, () => reflectInquiry(id)),
         closeCase: (id) => run(id, () => closeInquiryDirect(id)),
       };

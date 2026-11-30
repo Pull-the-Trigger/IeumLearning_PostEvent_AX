@@ -5,6 +5,7 @@
 요청 모양은 부서별 요청함과 같다 (backend/app/department_requests.py _out).
 [답변에 반영]·[답변 완료]는 backend/app/inquiries.py 의 /inquiries/{id}/reflect · /close-direct 를 쓴다.
 숫자 박스·필터·검색은 화면에서 계산한다 (GET /department-replies 가 전체를 줌).
+카드 순서는 rules.case_sort_key (반영 필요 → 회신 대기 → 완료, 묶음 안 규칙은 그 함수 주석).
 """
 from fastapi import APIRouter, HTTPException
 
@@ -44,13 +45,13 @@ def _cases(con, case_id=None):
         if closure:
             card["closure"] = closure
         cases.append(card)
-    cases.sort(key=lambda c: c["lastSentAt"], reverse=True)
+    cases.sort(key=rules.case_sort_key)
     return t, cases
 
 
 @router.get("/department-replies")
 def list_cases():
-    """카드 전체 (마지막 요청일 최신순) + 기준일."""
+    """카드 전체 (rules.case_sort_key 순서) + 기준일."""
     con = _open()
     try:
         t, cases = _cases(con)
