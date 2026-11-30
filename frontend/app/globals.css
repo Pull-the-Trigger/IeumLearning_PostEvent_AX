@@ -253,7 +253,7 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .simulate-button { color: var(--on-accent); background: var(--complete); border: 1px solid var(--complete); }.text-button { padding: 7px 4px; color: var(--muted); background: transparent; border: 0; }.text-button:hover { color: var(--accent); }
 .recipient-summary-grid, .survey-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .metric { display: flex; min-height: 68px; flex-direction: column; justify-content: space-between; gap: 8px; padding: 13px 14px; background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 6px; }
-.metric strong { color: var(--heading); font-size: 18px; }.metric-accent { border-color: var(--accent); }.metric-accent strong { color: var(--accent); }
+.metric strong { color: var(--heading); font-size: 18px; }.metric small { margin-top: -6px; color: var(--muted); font-size: 12px; }.metric-accent { border-color: var(--accent); }.metric-accent strong { color: var(--accent); }
 /* 대상 편집 [적용] 뒤 값이 바뀐 상자만 잠깐 강조 (mail-common useMetricFlash) */
 .metric-flash { animation: metric-flash 1.6s ease-out; }
 @keyframes metric-flash { 0%, 55% { border-color: var(--accent); box-shadow: 0 0 0 3px var(--active); } 100% { box-shadow: 0 0 0 0 transparent; } }
@@ -517,7 +517,8 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .personal-mail-page .personal-person-text > small { overflow: hidden; color: var(--text-secondary); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .personal-mail-page .personal-unsaved { margin-left: 4px; color: var(--warning); }
 .personal-mail-page .personal-person-badges { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.personal-mail-page .personal-individual-mark { display: inline-flex; align-items: center; gap: 2px; color: var(--warning); font-size: 12px; cursor: help; }
+.personal-mail-page .personal-person-status { display: inline-flex; align-items: center; gap: 4px; }
+.personal-mail-page .personal-important-mark { color: var(--warning); font-size: 13px; line-height: 1; cursor: help; }
 .personal-mail-page .personal-mail-panel { display: flex; min-width: 0; flex-direction: column; gap: 16px; margin: 0; }
 /* 메일 칸 안내(완료·재승인 등)는 카드 맨 위에 고정, 간격은 카드 gap 하나로 (감사 메일 first-child 여백 규칙보다 구체적으로) */
 .personal-mail-page.thank-you-page .thank-you-work .mail-card.personal-mail-panel > .info-banner { margin: 0; }

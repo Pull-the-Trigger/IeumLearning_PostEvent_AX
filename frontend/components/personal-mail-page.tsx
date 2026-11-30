@@ -9,7 +9,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, AlertTriangle, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, History, RotateCcw, Save, Search, Send, Settings2, Upload, UserCheck, Users, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, History, RotateCcw, Save, Search, Send, Settings2, Upload, Users, X } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { StatusText } from "@/components/status-text";
@@ -21,12 +21,12 @@ import { getHealth, nextDay } from "@/lib/thanks-api";
 import { useModalClose } from "@/lib/use-modal-close";
 
 const DEFAULT_SCHEDULE_TIME = "09:00";
-const INDIVIDUAL_TIP = "대표·임원, 설문에서 연락을 원한 분은 하나씩 확인해요";
+const IMPORTANT_TIP = "대표·임원, 설문에서 연락을 원한 분이에요";
 const RESTORE_TIP = "직접 고친 내용을 지우고 처음 초안으로 돌려요";
 const EXCLUDE_TIP = "이 분께는 맞춤 메일을 보내지 않아요 (감사 메일은 그대로 가요)";
 
 type Notice = { eventId: string; area: "mail" | "bar" | "summary"; tone: NoticeTone; lines: string[] };
-type TypeFilter = "all" | "individual" | "bulk";
+type TypeFilter = "all" | "important" | "review" | "sent";
 type DraftText = { subject: string; body: string };
 
 // ---- 행사 목록 ----
@@ -62,6 +62,15 @@ function personStatus(person: PersonalRecipient): { label: string; tone: StatusT
 }
 function canApprove(person: PersonalRecipient) { return !person.excluded && person.status === "review" && !person.approved; }
 function isLocked(person: PersonalRecipient) { return person.status !== "review"; }
+const isImportant = (person: PersonalRecipient) => person.approvalType === "individual";
+/** 칩: 중요 = 중요 대상 전체 / 검토 대기 = 아직 승인 안 함(재승인 필요 포함, 제외 빼고) / 발송 완료 = 발송 완료 + 발송 예정 */
+const TYPE_LABEL: Record<TypeFilter, string> = { all: "전체", important: "중요", review: "검토 대기", sent: "발송 완료" };
+function matchesType(person: PersonalRecipient, type: TypeFilter) {
+  if (type === "important") return isImportant(person);
+  if (type === "review") return canApprove(person);
+  if (type === "sent") return person.status === "sent" || person.status === "scheduled";
+  return true;
+}
 const topicLabel = (id?: string | null) => questionTypes.find(([code]) => code === id)?.[1];
 
 export function PersonalMailPage() {
@@ -154,9 +163,9 @@ export function PersonalMailPage() {
   const eventNotice = notice?.eventId === event.eventId ? notice : null;
 
   // ---- 사람 목록 ----
-  const typeCount = (type: TypeFilter) => type === "all" ? recipients.length : recipients.filter((person) => person.approvalType === type).length;
+  const typeCount = (type: TypeFilter) => recipients.filter((person) => matchesType(person, type)).length;
   const q = query.trim().toLowerCase();
-  const visible = recipients.filter((person) => (typeFilter === "all" || person.approvalType === typeFilter)
+  const visible = recipients.filter((person) => matchesType(person, typeFilter)
     && (branchFilter === "all" || !!branchFilters.find((item) => item.id === branchFilter)?.match(person.branch))
     && (topicFilter === "all" || (topicFilter === "none" ? !person.questionTopic : person.questionTopic === topicFilter))
     && (!q || [person.name, person.company, person.evidence.question].some((value) => (value ?? "").toLowerCase().includes(q))));
@@ -298,7 +307,7 @@ export function PersonalMailPage() {
       {event.invalidCount > 0 && <div className="info-banner"><AlertTriangle size={16} /><span>승인 뒤 내용이 바뀌었어요. 다시 확인하고 승인해 주세요 (재승인 필요 {event.invalidCount}건)</span></div>}
       <EventHead event={event} stage={stage} overdue={overdue} rows={eventRows} todoCount={todo.length} filter={filter} onFilter={setFilter} listOpen={listOpen} setListOpen={setListOpen} onSelect={selectEvent} />
       <dl className="thank-you-facts"><div><dt>개최</dt><dd>{md(event.eventDate)}</dd></div><div><dt>참석</dt><dd>{event.attendedCount}명</dd></div><div><dt>발송 기한</dt><dd>{sendByDate}</dd></div></dl>
-      <div className="recipient-summary-grid"><Metric label="기본 대상" value={`${event.recipientCount}명`} /><Metric label="제외" value={`${event.excludedCount}명`} flash={metricFlash.flashing("excluded")} /><Metric label="개별 승인" value={`${event.individualCount}명`} flash={metricFlash.flashing("individual")} /><Metric label="최종 발송" value={`${event.finalCount}명`} accent flash={metricFlash.flashing("final")} /></div>
+      <div className="recipient-summary-grid"><Metric label="기본 대상" value={`${event.recipientCount}명`} /><Metric label="제외" value={`${event.excludedCount}명`} flash={metricFlash.flashing("excluded")} /><Metric label="중요" value={`${event.individualCount}명`} sub={event.individualLeft ? `검토 대기 ${event.individualLeft}` : undefined} flash={metricFlash.flashing("individual")} /><Metric label="최종 발송" value={`${event.finalCount}명`} accent flash={metricFlash.flashing("final")} /></div>
     </section>
 
     <div className="thank-you-guide">
@@ -311,7 +320,7 @@ export function PersonalMailPage() {
     {recipients.length === 0 ? <section className="mail-card"><EmptyState message="이 행사에는 맞춤 메일 초안이 있는 참가자가 없습니다. 모두 감사 메일만 받아요." /></section> : <div className="personal-work">
       <aside className="mail-card personal-people" aria-label="받는 사람">
         <div className="personal-people-chips-row">
-          <div className="thank-you-chips" role="group" aria-label="승인 방식으로 보기">{(["all", "individual", "bulk"] as TypeFilter[]).map((type) => <button key={type} type="button" className={typeFilter === type ? "active" : ""} aria-pressed={typeFilter === type} onClick={() => setTypeFilter(type)}>{{ all: "전체", individual: "개별 승인", bulk: "일괄 승인" }[type]} <span>{typeCount(type)}</span></button>)}</div>
+          <div className="thank-you-chips" role="group" aria-label="상태로 보기">{(["all", "important", "review", "sent"] as TypeFilter[]).map((type) => <button key={type} type="button" className={typeFilter === type ? "active" : ""} aria-pressed={typeFilter === type} onClick={() => setTypeFilter(type)}>{TYPE_LABEL[type]} <span>{typeCount(type)}</span></button>)}</div>
           {filtered && <button className="icon-button personal-filter-reset" type="button" onClick={resetFilters} aria-label="필터 초기화" title="필터 초기화"><RotateCcw size={15} /></button>}
         </div>
         <div className="personal-people-filters">
@@ -328,7 +337,7 @@ export function PersonalMailPage() {
               <strong>{person.name}{person.title ? <small> {person.title}</small> : null}{unsaved && <span className="personal-unsaved" title="저장 안 된 편집이 있어요" aria-label="저장 안 됨">•</span>}</strong>
               <small>{person.company || "회사 미등록"} · {person.branchLabel}</small>
             </span>
-            <span className="personal-person-badges"><StatusText tone={st.tone}>{st.label}</StatusText>{person.approvalType === "individual" && <span className="personal-individual-mark" title={INDIVIDUAL_TIP} aria-label={`개별 승인: ${INDIVIDUAL_TIP}`}><UserCheck size={12} aria-hidden="true" /> 개별</span>}</span>
+            <span className="personal-person-badges"><span className="personal-person-status">{isImportant(person) && canApprove(person) && <span className="personal-important-mark" title={IMPORTANT_TIP} aria-label="중요">★</span>}<StatusText tone={st.tone}>{st.label}</StatusText></span></span>
           </button></li>;
         })}</ul>}
       </aside>
@@ -338,7 +347,7 @@ export function PersonalMailPage() {
         {current.approvalInvalid && <div className="info-banner"><AlertTriangle size={16} /><span>승인 뒤 내용이 바뀌었어요. 다시 확인하고 승인해 주세요</span></div>}
         <div className="personal-mail-head">
           <div className="personal-mail-who">
-            <h2>{current.name}{current.title ? <span> {current.title}</span> : null}{current.approvalType === "individual" && <span className="personal-individual-badge" title={INDIVIDUAL_TIP}><StatusText tone="warning">개별 승인</StatusText>{current.approvalTags.length > 0 && <small className="personal-individual-why">{current.approvalTags.join(" · ")}</small>}</span>}{current.excluded && <span className="personal-individual-badge"><StatusText tone="muted">발송 제외</StatusText></span>}</h2>
+            <h2>{current.name}{current.title ? <span> {current.title}</span> : null}{isImportant(current) && <span className="personal-individual-badge" title={IMPORTANT_TIP}><StatusText tone="warning">중요</StatusText>{current.approvalTags.length > 0 && <small className="personal-individual-why">{current.approvalTags.join(" · ")}</small>}</span>}{current.excluded && <span className="personal-individual-badge"><StatusText tone="muted">발송 제외</StatusText></span>}</h2>
             <p>{current.company || "회사 미등록"} · <span className="email-cell">{current.email}</span></p>
           </div>
           <div className="personal-mail-nav" role="group" aria-label="받는 사람 이동">
@@ -354,7 +363,7 @@ export function PersonalMailPage() {
         {current.warnings.length > 0 && <ul className="personal-warnings">{current.warnings.map((line) => <li key={line}><AlertTriangle size={14} aria-hidden="true" />{line}</li>)}</ul>}
 
         <div className="personal-compose">
-          <div className="card-heading"><div className="thank-you-card-title"><h2>메일 내용</h2>{dirty && <StatusText tone="warning">저장 안 됨</StatusText>}</div><div className="personal-compose-badges">{current.edited && <StatusText tone="muted">직접 고침</StatusText>}<StatusText tone="muted">{current.sentenceSource === "ai" ? "AI 문장 포함" : "템플릿 문장"}</StatusText></div></div>
+          <div className="card-heading"><div className="thank-you-card-title"><h2>메일 내용</h2>{dirty && <StatusText tone="warning">저장 안 됨</StatusText>}</div><div className="personal-compose-badges">{current.edited && <StatusText tone="muted">직접 고침</StatusText>}</div></div>
           {isLocked(current) && <div className="info-banner muted-banner"><span>{current.status === "sent" ? "발송한 메일은 고칠 수 없어요." : "발송 예정인 메일은 고칠 수 없어요. 고치려면 [예약 취소]를 눌러 주세요."}</span></div>}
           <label className="personal-field"><span>제목</span><input value={text.subject} disabled={isLocked(current)} onChange={(e) => setDrafts((value) => ({ ...value, [key(current.email)]: { ...text, subject: e.target.value } }))} /></label>
           <label className="personal-field"><span>본문</span><textarea value={text.body} disabled={isLocked(current)} rows={16} onChange={(e) => setDrafts((value) => ({ ...value, [key(current.email)]: { ...text, body: e.target.value } }))} /></label>
@@ -413,7 +422,7 @@ export function PersonalMailPage() {
     </details>
     </div>
 
-    {editorOpen && <RecipientEditorDialog eventName={event.eventName} recipients={editorRows} initialExcluded={new Set(recipients.filter((person) => person.excluded).map((person) => person.email))} readOnly={allLocked} readOnlyReason={event.status === "sent" ? "발송 완료(보기 전용)" : "발송 예정(보기 전용 · 고치려면 예약 취소)"} draftLabel="맞춤 메일 초안" extraMetric={INDIVIDUAL_METRIC} columns={EDITOR_COLUMNS}
+    {editorOpen && <RecipientEditorDialog eventName={event.eventName} recipients={editorRows} initialExcluded={new Set(recipients.filter((person) => person.excluded).map((person) => person.email))} readOnly={allLocked} readOnlyReason={event.status === "sent" ? "발송 완료(보기 전용)" : "발송 예정(보기 전용 · 고치려면 예약 취소)"} draftLabel="맞춤 메일 초안" extraMetric={IMPORTANT_METRIC} columns={EDITOR_COLUMNS}
       footerNote={<Link className="text-button" href={`/follow-up/thank-you?event=${encodeURIComponent(event.eventId)}`}>참석 명단 수정은 감사 메일에서 해요 ›</Link>}
       onClose={() => setEditorOpen(false)}
       onApply={async (excluded) => { const result = await savePersonalMailExclusions(event.eventId, [...excluded]); applyDetail(event.eventId, result); setEditorOpen(false); /* 완료 안내 없이 바뀐 숫자 상자만 강조. 실패하면 창 안에 오류 */ metricFlash.flash({ excluded: event.excludedCount, individual: event.individualCount, final: event.finalCount }, { excluded: result.excludedCount, individual: result.individualCount, final: result.finalCount }); }} />}
@@ -434,10 +443,10 @@ function Header() {
 }
 
 type EditorRow = PersonalRecipient & { key: string };
-const INDIVIDUAL_METRIC = { label: "개별 승인", count: (included: EditorRow[]) => included.filter((person) => person.approvalType === "individual").length };
+const IMPORTANT_METRIC = { label: "중요", count: (included: EditorRow[]) => included.filter(isImportant).length };
 const EDITOR_COLUMNS = [
   { label: "답변 방식", cell: (person: EditorRow) => person.branchLabel },
-  { label: "승인 방식", cell: (person: EditorRow) => person.approvalType === "individual" ? "개별 승인" : "일괄 승인" },
+  { label: "중요", cell: (person: EditorRow) => isImportant(person) ? <span className="personal-important-mark" title={IMPORTANT_TIP} aria-label="중요">★</span> : null },
   { label: "상태", cell: (person: EditorRow) => { const st = personStatus(person); return <StatusText tone={st.tone}>{st.label}</StatusText>; } },
 ];
 
@@ -480,7 +489,7 @@ function Evidence({ person, departments, busy, onHistory, onRequest }: { person:
   </div> : null;
   if (e.article) rows.push({ label: "답한 방법", value: <>추천 글 「{e.article.title}」{e.article.publishedDate ? <small className="personal-evidence-sub"> {md(e.article.publishedDate)} 발행</small> : null}{request}</> });
   else if (e.staff || e.articleReason) rows.push({ label: "답한 방법", value: <>{request ?? "추천 글 없음"}{e.articleReason && <small className="personal-evidence-sub personal-evidence-reason">{e.articleReason}</small>}</> });
-  if (person.approvalType === "individual" && person.approvalReason) rows.push({ label: "개별 승인 이유", value: person.approvalReason });
+  if (isImportant(person) && person.approvalReason) rows.push({ label: "중요 이유", value: person.approvalReason });
   if (e.consent === "N") rows.push({ label: "수신 동의", value: "미동의 · 질문 관련 글 1편까지만" });
   return <div className="personal-evidence">
     <div className="personal-evidence-head"><h3>이 메일의 근거</h3><StatusText tone="muted">{person.branchLabel}</StatusText></div>

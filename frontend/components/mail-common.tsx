@@ -68,7 +68,8 @@ export function NoticeBanner({ notice }: { notice: { tone: NoticeTone; lines: st
   return <div className={`info-banner ${notice.tone === "warning" ? "" : "muted-banner"}`}><StatusText tone={notice.tone}>{notice.tone === "danger" ? "오류" : notice.tone === "warning" ? "확인 필요" : "완료"}</StatusText><span>{notice.lines.map((line, index) => <span key={`${index}-${line}`}>{index > 0 && <br />}{line}</span>)}</span></div>;
 }
 
-export function Metric({ label, value, accent, flash }: { label: string; value: string; accent?: boolean; flash?: boolean }) { return <div className={`metric ${accent ? "metric-accent" : ""} ${flash ? "metric-flash" : ""}`}><span>{label}</span><strong>{value}</strong></div>; }
+/** sub: 숫자 아래 작은 글씨 (선택) */
+export function Metric({ label, value, sub, accent, flash }: { label: string; value: string; sub?: string; accent?: boolean; flash?: boolean }) { return <div className={`metric ${accent ? "metric-accent" : ""} ${flash ? "metric-flash" : ""}`}><span>{label}</span><strong>{value}</strong>{sub && <small>{sub}</small>}</div>; }
 
 /** 대상 편집 [적용] 뒤 값이 바뀐 Metric 상자만 잠깐 테두리 강조 (완료 안내 대신). flash(전, 후) → 바뀐 키만 ms 동안 flashing(key)=true.
  *  움직임 줄이기(prefers-reduced-motion)면 CSS 에서 강조를 끔 */
