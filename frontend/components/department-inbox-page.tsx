@@ -124,7 +124,7 @@ function RequestDetail({ request, subject }: { request: DepartmentRequest; subje
 
     <div className="mail-card inquiry-reply-card">
       <div className="card-heading"><h2>회신</h2><span className="inquiry-note">마케팅 팀에게 가는 내부 회신</span></div>
-      {request.status === "checking" ? <ReplyForm busy={flow.busy} onTransfer={() => setTransferOpen(true)} onSend={(reply) => flow.replyRequest(request.id, reply)} />
+      {request.status === "checking" ? <ReplyForm today={flow.today} busy={flow.busy} onTransfer={() => setTransferOpen(true)} onSend={(reply) => flow.replyRequest(request.id, reply)} />
         : request.status === "replied" && request.reply ? <ReplySummary reply={request.reply} repliedAt={request.repliedAt} />
           : <p className="inquiry-note">{request.transferredTo}(으)로 이관했어요 · {request.transferReason}</p>}
     </div>
@@ -133,7 +133,7 @@ function RequestDetail({ request, subject }: { request: DepartmentRequest; subje
   </section>;
 }
 
-function ReplyForm({ busy, onTransfer, onSend }: { busy: boolean; onTransfer: () => void; onSend: (reply: DepartmentReply) => Promise<boolean> }) {
+function ReplyForm({ today, busy, onTransfer, onSend }: { today: string; busy: boolean; onTransfer: () => void; onSend: (reply: DepartmentReply) => Promise<boolean> }) {
   const [mode, setMode] = useState<DepartmentReply["mode"] | null>(null);
   const [text, setText] = useState("");
   const [contactedAt, setContactedAt] = useState("");
@@ -153,7 +153,7 @@ function ReplyForm({ busy, onTransfer, onSend }: { busy: boolean; onTransfer: ()
     {mode === "marketing" && <label className="inquiry-form-field"><span>회신 내용</span><textarea rows={5} value={text} onChange={(event) => setText(event.target.value)} /></label>}
     {mode === "direct" && <div className="inquiry-direct-form">
       <div className="inquiry-direct-row">
-        <div className="inquiry-form-field"><span>연락한 날 <b className="inquiry-required">*</b></span><DatePicker value={contactedAt} onChange={setContactedAt} ariaLabel="연락한 날" /></div>
+        <div className="inquiry-form-field"><span>연락한 날 <b className="inquiry-required">*</b></span><DatePicker value={contactedAt} onChange={setContactedAt} max={today} ariaLabel="연락한 날" /></div>
         <label className="inquiry-form-field inquiry-direct-result"><span>결과 <b className="inquiry-required">*</b></span>
           <select value={result} onChange={(event) => setResult(event.target.value as DirectResult)}>
             <option value="" disabled>결과 선택</option>

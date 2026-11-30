@@ -329,6 +329,7 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .calendar-grid button { color: var(--text); background: transparent; border: 0; border-radius: 5px; cursor: pointer; font-size: 11px; }
 .calendar-grid button:hover { color: var(--heading); background: var(--active); }
 .calendar-grid button.selected { color: var(--on-accent); background: var(--accent); font-weight: 700; }
+.calendar-grid button:disabled, .calendar-grid button:disabled:hover { color: var(--icon-muted); background: transparent; cursor: not-allowed; }
 .time-picker { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
 .time-picker select { width: 100%; }
 
