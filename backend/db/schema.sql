@@ -4,7 +4,7 @@
 -- - 여러 번 실행해도 됩니다 (CREATE ... IF NOT EXISTS).
 -- - 외래 키는 SQLite 연결마다 켜야 합니다:  PRAGMA foreign_keys = ON;
 -- - 데이터 넣는 순서: events → companies → customers → participation → surveys → interactions, contents → mail_drafts
--- - load.py 가 비우지 않는 표: mail_approvals, thanks_exclusions, thanks_settings, event_uploads, event_mail_settings, survey_connections,
+-- - load.py 가 비우지 않는 표: mail_approvals, thanks_exclusions, thanks_settings, event_uploads, event_mail_settings, survey_connections, inquiries, inquiry_messages, department_requests,
 --   surveys(처음 한 번만 초기 적재), 화면에서 업로드한 행사의 participation(그대로 다시 넣음)
 -- - 날짜는 TEXT 'YYYY-MM-DD', Y/N 값은 TEXT 'Y' / 'N' (빈 값은 NULL)
 
@@ -446,3 +446,88 @@ CREATE TABLE IF NOT EXISTS personal_mail_drafts (
     updated_at     TEXT NOT NULL,
     PRIMARY KEY (event_id, email)
 );
+
+-- 문의 (문의 답변 화면, backend/app/inquiries.py). 고객 회신을 들여오거나(backend/inquiry/import_replies.py) 화면에서 등록
+-- 상태·분류 값은 화면(frontend/lib/inquiry-data.ts) 코드값 그대로. 목록·JSON 칸은 JSON 배열 문자열
+-- 외래 키 없음 (load.py 가 customers·events 를 비우고 다시 넣기 때문). load.py 는 문의 표 세 개를 비우지 않음
+CREATE TABLE IF NOT EXISTS inquiries (
+    inquiry_id             TEXT PRIMARY KEY,                                -- 들여온 건 = 회신 ID(R01), 화면 등록 건 = N001…
+    source_reply_id        TEXT UNIQUE,                                     -- 원본 회신 ID (같은 회신 두 번 안 들어가게). 화면 등록 건은 NULL
+    email                  TEXT NOT NULL,                                   -- 소문자. customers.email
+    name                   TEXT,                                            -- 접수 때 customers 값 복사
+    company                TEXT,
+    title                  TEXT,
+    event_id               TEXT,                                            -- 회신한 메일의 행사 (events.event_id)
+    channel                TEXT NOT NULL CHECK (channel IN ('감사 메일', '맞춤 메일', '뉴스레터', '기타')),  -- 접수 경로
+    subject                TEXT,
+    body                   TEXT NOT NULL,
+    received_at            TEXT NOT NULL,                                   -- 'YYYY-MM-DD HH:MM'
+    category               TEXT NOT NULL,                                   -- 영업 문의 / 자료 요청 / 사실 확인 / 담당자 확인 / 수신 거부 / 자동 회신 / 감사 인사
+    classified_by          TEXT CHECK (classified_by IN ('rule', 'llm', 'manual')),  -- 규칙 / AI / 화면에서 사람이 고름
+    confidence             REAL,
+    ai_reasons             TEXT NOT NULL DEFAULT '[]',                      -- JSON: 분류 근거
+    ai_todo                TEXT NOT NULL DEFAULT '[]',                      -- JSON: 할 일
+    ai_checks              TEXT NOT NULL DEFAULT '[]',                      -- JSON: 확인 항목 (승인 방식·담당자 확인·수신 미동의 등)
+    recommended_department TEXT,                                            -- backend/config/org.json 부서 이름
+    draft_subject          TEXT,
+    draft_body             TEXT NOT NULL DEFAULT '',
+    draft_attachments      TEXT NOT NULL DEFAULT '[]',                      -- JSON [{id, name, size}] (파일 이름·크기만, 실제 업로드 없음)
+    status                 TEXT NOT NULL DEFAULT 'answer_pending'
+                           CHECK (status IN ('answer_pending', 'review', 'department', 'answered', 'no_reply')),
+                           -- 답변 대기 / 검토 대기 / 부서 확인중 / 답변 완료 / 답변 불필요
+    revision_note          TEXT,                                            -- 수정 요청 메모 (검토 요청하면 지움)
+    revision_at            TEXT,
+    interim_sent_at        TEXT,                                            -- 중간 답변 보낸 시각 (한 번만)
+    answered_at            TEXT,                                            -- 승인 후 발송 시각 (발송 시뮬레이션)
+    answered_by            TEXT,                                            -- backend/app/users.py current_user_name()
+    created_at             TEXT NOT NULL,                                   -- 'YYYY-MM-DD HH:MM:SS'
+    updated_at             TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_inquiries_email ON inquiries (email);
+
+-- 문의별 주고받은 내용 (이전에 보낸 메일 + 받은 문의 + 중간 답변·답변)
+CREATE TABLE IF NOT EXISTS inquiry_messages (
+    message_id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    inquiry_id   TEXT NOT NULL,                                             -- inquiries.inquiry_id
+    direction    TEXT NOT NULL CHECK (direction IN ('in', 'out')),          -- 받음 / 보냄
+    kind         TEXT NOT NULL CHECK (kind IN ('thanks_mail', 'custom_mail', 'newsletter', 'inquiry', 'interim', 'answer')),
+                 -- 감사 메일 / 맞춤 메일 / 뉴스레터 / 고객 문의 / 중간 답변 / 답변
+    subject      TEXT,
+    body         TEXT NOT NULL,
+    sent_at      TEXT NOT NULL,                                             -- 'YYYY-MM-DD HH:MM'
+    attachments  TEXT NOT NULL DEFAULT '[]',                                -- JSON [{id, name, size}]
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_inquiry_messages_inquiry ON inquiry_messages (inquiry_id, sent_at);
+
+-- 부서 확인 요청 (문의 답변의 [부서 확인 요청], 맞춤 메일의 [부서 ▾] 요청함에 보내기)
+-- 1단계(지금): 만들기·읽기만. 회신·이관·답변에 반영·완료 칸은 다음 단계에서 씀
+CREATE TABLE IF NOT EXISTS department_requests (
+    request_id       TEXT PRIMARY KEY,                                      -- Q001…
+    inquiry_id       TEXT,                                                  -- 문의 답변에서 보낸 요청 (inquiries.inquiry_id)
+    case_id          TEXT,                                                  -- 맞춤 메일에서 보낸 요청 (예: PM-E01-허기현)
+    origin           TEXT NOT NULL CHECK (origin IN ('문의 답변', '맞춤 메일')),
+    requester        TEXT NOT NULL,                                         -- 예: '마케팅 · 한서윤'
+    department       TEXT NOT NULL,                                         -- org.json 부서 이름
+    ask              TEXT NOT NULL,                                         -- 요청 사항
+    due_date         TEXT NOT NULL,                                         -- 회신 기한 'YYYY-MM-DD'
+    requested_at     TEXT NOT NULL,                                         -- 요청일 'YYYY-MM-DD HH:MM:SS'
+    status           TEXT NOT NULL DEFAULT 'checking' CHECK (status IN ('checking', 'replied', 'transferred')),  -- 확인중 / 회신 완료 / 이관됨
+    unread           INTEGER NOT NULL DEFAULT 1 CHECK (unread IN (0, 1)),  -- 1 = 요청함에서 안 열어 봄 (빨간 N)
+    reply_mode       TEXT CHECK (reply_mode IN ('marketing', 'direct')),   -- 마케팅 팀에 회신 / 고객에게 직접 연락
+    reply_text       TEXT,                                                  -- 마케팅 팀에 회신한 내용
+    contacted_at     TEXT,                                                  -- 직접 연락한 날 'YYYY-MM-DD'
+    contact_result   TEXT,                                                  -- 안내 완료 / 추가 진행 예정 / 연락 안 닿음
+    sales_lead       INTEGER CHECK (sales_lead IN (0, 1)),                 -- 영업 문의로 집계
+    contact_memo     TEXT,
+    replied_at       TEXT,
+    transferred_to   TEXT,                                                  -- 이관한 부서 (이 행은 transferred)
+    transferred_from TEXT,                                                  -- 이관받은 요청이면 원래 부서
+    transfer_reason  TEXT,
+    closure_kind     TEXT CHECK (closure_kind IN ('reflected', 'direct')), -- 답변에 반영 / 답변 완료(직접 연락으로 끝)
+    closed_at        TEXT,
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL,
+    CHECK (inquiry_id IS NOT NULL OR case_id IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_department_requests_inquiry ON department_requests (inquiry_id);

@@ -207,6 +207,21 @@ E03·E06의 `No`(순번) 열은 무시합니다.
   - **`load.py`는 이 표를 비우지 않습니다** (`mail_approvals`와 같은 보호). 외래 키도 걸지 않았습니다. 행이 있는 행사의 감사 메일 초안은 `load.py`가 이 문안으로 다시 만들어 넣습니다.
   - 자리 표시·검사 규칙은 [thank-you-mail.md](thank-you-mail.md)의 "화면에서 문안·링크 고치기"
 
+### 문의 표
+
+문의 답변 화면(`/requests/replies`, API `backend/app/inquiries.py`)이 씁니다. 표 정의는 `backend/db/schema.sql` 끝에 있고, 서버를 시작할 때 `event_data.ensure_schema`가 없으면 만듭니다. **`load.py`는 이 세 표를 비우지 않고**, `customers`·`events`를 다시 넣기 때문에 외래 키는 걸지 않았습니다. 상태·분류 값은 화면 코드값(`frontend/lib/inquiry-data.ts`)과 같습니다.
+
+- **inquiries** — 문의 한 건당 1행. 고객 회신을 들여오거나(`backend/inquiry/import_replies.py`, [reply-classifier.md](reply-classifier.md)) 화면 [문의 등록]으로 만듭니다.
+  - 열: `inquiry_id`(들여온 건 = 회신 ID `R01`, 등록 건 = `N001`…), `source_reply_id`(원본 회신 ID, UNIQUE → 같은 회신은 두 번 안 들어감), `email`·`name`·`company`·`title`(접수 때 `customers` 값 복사), `event_id`, `channel`(감사 메일 / 맞춤 메일 / 뉴스레터 / 기타), `subject`, `body`, `received_at`(`YYYY-MM-DD HH:MM`), `category`(영업 문의 / 자료 요청 / 사실 확인 / 담당자 확인 / 수신 거부 / 자동 회신 / 감사 인사), `classified_by`(`rule` 규칙 / `llm` AI / `manual` 화면 등록), `confidence`, `ai_reasons`·`ai_todo`·`ai_checks`(JSON 배열: 근거·할 일·확인 항목), `recommended_department`, `draft_subject`, `draft_body`, `draft_attachments`(JSON `[{id, name, size}]`, 파일 이름·크기만), `status`, `revision_note`·`revision_at`(수정 요청 메모), `interim_sent_at`(중간 답변, 한 번만), `answered_at`·`answered_by`(승인 후 발송), `created_at`, `updated_at`
+  - `status`: `answer_pending` 답변 대기 → `review` 검토 대기 → `answered` 답변 완료. `department` 부서 확인중, `no_reply` 답변 불필요. 수정 요청은 `review` → `answer_pending`, 승인 후 발송은 `review`에서만.
+  - 답변 기한(답변 늦음 3영업일 / 기한 지남 7영업일)은 저장하지 않고 `received_at` + `backend/config/org.json` `deadline` + 기준일(`today()`)로 API가 계산합니다.
+- **inquiry_messages** — 문의별 주고받은 내용. 그 고객에게 이전에 보낸 메일 + 받은 문의 + 중간 답변·답변.
+  - 열: `message_id`, `inquiry_id`, `direction`(`in` 받음 / `out` 보냄), `kind`(`thanks_mail` 감사 메일 / `custom_mail` 맞춤 메일 / `newsletter` 뉴스레터 / `inquiry` 고객 문의 / `interim` 중간 답변 / `answer` 답변), `subject`, `body`, `sent_at`(`YYYY-MM-DD HH:MM`), `attachments`(JSON), `created_at`
+  - 실제 메일은 보내지 않습니다. 중간 답변·답변은 '보냄' 기록만 남깁니다 (발송 시뮬레이션).
+- **department_requests** — 부서 확인 요청. 문의 답변의 [부서 확인 요청]과 맞춤 메일의 [부서 ▾] 요청함에 보내기가 같이 씁니다.
+  - 열: `request_id`(`Q001`…), `inquiry_id` 또는 `case_id`(맞춤 메일 건), `origin`(문의 답변 / 맞춤 메일), `requester`, `department`, `ask`(요청 사항), `due_date`(회신 기한), `requested_at`, `status`(`checking` 확인중 / `replied` 회신 완료 / `transferred` 이관됨), `unread`(1 = 요청함에서 안 열어 봄), `reply_mode`(`marketing` 마케팅 팀에 회신 / `direct` 고객에게 직접 연락), `reply_text`, `contacted_at`, `contact_result`(안내 완료 / 추가 진행 예정 / 연락 안 닿음), `sales_lead`(영업 문의로 집계), `contact_memo`, `replied_at`, `transferred_to`·`transferred_from`·`transfer_reason`, `closure_kind`(`reflected` 답변에 반영 / `direct` 답변 완료), `closed_at`, `created_at`, `updated_at`
+  - 지금은 만들기·읽기만 씁니다. 회신·이관·반영 칸은 부서별 요청함·모아보기를 연결하는 다음 단계에서 씁니다.
+
 - **실행 순서**: `build_profile.py` → `build_thanks.py` → `load.py` (명령은 [backend/README.md](../backend/README.md))
   - `load.py`는 실행할 때마다 schema.sql 적용 → 표 비우기 → CSV 다시 넣기를 한 번에 처리합니다. 중간에 실패하면 전부 되돌려 DB는 실행 전 상태 그대로 남습니다.
   - 감사 메일 초안: `out/thanks_mails.csv`(`build_thanks.py` 결과)를 읽어 `mail_drafts`의 `mail_type='thanks'` 행만 지우고 다시 넣습니다. 다른 종류(`custom`, `content`) 행은 지우지 않습니다. 파일이 없으면 안내만 하고 기존 thanks 초안은 그대로 둔 채 나머지 표를 정상 처리합니다.
