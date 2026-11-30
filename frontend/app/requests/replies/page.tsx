@@ -1,2 +1,4 @@
-import { PlaceholderPage } from "@/components/placeholder-page";
-export default function Page() { return <PlaceholderPage path="/requests/replies" />; }
+import { Suspense } from "react";
+import { InquiryRepliesPage } from "@/components/inquiry-replies-page";
+
+export default function Page() { return <Suspense><InquiryRepliesPage /></Suspense>; }
