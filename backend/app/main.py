@@ -17,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app import mail_approvals
 from backend.app.dashboard import router as dashboard_router
+from backend.app.inquiries import router as inquiries_router
 from backend.app.personal_content import role_of, router as personal_content_router
 from backend.app.personal_mail import router as personal_mail_router
 from backend.app.sales import router as sales_router
@@ -58,6 +59,7 @@ app.include_router(thanks_router)  # 감사 메일 승인 (backend/app/thanks.py
 app.include_router(uploads_router)  # 참석 명단·설문 응답 업로드, 설문 응답 가져오기 (backend/app/uploads.py)
 app.include_router(dashboard_router)  # 홈 화면 집계 (backend/app/dashboard.py)
 app.include_router(sales_router)  # 영업 후보 조회 및 행사별 성과 집계 (backend/app/sales.py)
+app.include_router(inquiries_router)  # 문의 답변 화면 (backend/app/inquiries.py)
 
 
 def query(sql, params=()):
