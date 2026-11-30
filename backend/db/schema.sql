@@ -501,7 +501,8 @@ CREATE TABLE IF NOT EXISTS inquiry_messages (
 CREATE INDEX IF NOT EXISTS idx_inquiry_messages_inquiry ON inquiry_messages (inquiry_id, sent_at);
 
 -- 부서 확인 요청 (문의 답변의 [부서 확인 요청], 맞춤 메일의 [부서 ▾] 요청함에 보내기)
--- 1단계(지금): 만들기·읽기만. 회신·이관·답변에 반영·완료 칸은 다음 단계에서 씀
+-- 만들기 = backend/app/inquiries.py, 열람·회신·이관 = backend/app/department_requests.py (부서별 요청함),
+-- 답변에 반영·답변 완료(closure_kind) = backend/app/inquiries.py. 규칙은 backend/inquiry/department_requests.py
 CREATE TABLE IF NOT EXISTS department_requests (
     request_id       TEXT PRIMARY KEY,                                      -- Q001…
     inquiry_id       TEXT,                                                  -- 문의 답변에서 보낸 요청 (inquiries.inquiry_id)
@@ -521,6 +522,7 @@ CREATE TABLE IF NOT EXISTS department_requests (
     sales_lead       INTEGER CHECK (sales_lead IN (0, 1)),                 -- 영업 문의로 집계
     contact_memo     TEXT,
     replied_at       TEXT,
+    replied_by       TEXT,                                                  -- 회신한 사람. 로그인 전까지 '<부서> 담당자' (backend/inquiry/department_requests.py replier_name)
     transferred_to   TEXT,                                                  -- 이관한 부서 (이 행은 transferred)
     transferred_from TEXT,                                                  -- 이관받은 요청이면 원래 부서
     transfer_reason  TEXT,

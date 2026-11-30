@@ -185,6 +185,7 @@ def _request_out(r):
         "department": r["department"], "ask": r["ask"], "dueDate": r["due_date"], "sentAt": r["requested_at"][:10],
         "status": r["status"], "unread": bool(r["unread"]), "reply": reply,
         "repliedAt": r["replied_at"][:10] if r["replied_at"] else None,
+        "repliedBy": r["replied_by"],
         "transferredTo": r["transferred_to"], "transferredFrom": r["transferred_from"], "transferReason": r["transfer_reason"],
     })
 
@@ -389,7 +390,7 @@ def send_interim(inquiry_id: str, body: InterimBody):
 
 @router.post("/inquiries/{inquiry_id}/department-requests")
 def send_department_request(inquiry_id: str, body: DepartmentRequestBody):
-    """[부서 확인 요청] 부서마다 요청 한 건 → 문의는 부서 확인중. (부서별 요청함 연결은 다음 단계)"""
+    """[부서 확인 요청] 부서마다 요청 한 건 → 문의는 부서 확인중. 부서별 요청함(backend/app/department_requests.py)에 N 으로 뜸."""
     names = org.department_names()
     errors = [f"없는 부서예요: {i.department}" for i in body.items if i.department not in names]
     if len({i.department for i in body.items}) != len(body.items):

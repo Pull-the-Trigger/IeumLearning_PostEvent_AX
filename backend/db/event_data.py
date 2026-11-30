@@ -218,6 +218,10 @@ def ensure_schema(con):
         cols = {r[1] for r in con.execute("PRAGMA table_info(mail_approvals)")}
         if "approved_by" not in cols:
             con.execute("ALTER TABLE mail_approvals ADD COLUMN approved_by TEXT")
+    if "department_requests" in tables:
+        cols = {r[1] for r in con.execute("PRAGMA table_info(department_requests)")}
+        if "replied_by" not in cols:
+            con.execute("ALTER TABLE department_requests ADD COLUMN replied_by TEXT")
     if "thanks_exclusions" not in tables:
         con.execute("CREATE TABLE IF NOT EXISTS thanks_exclusions (event_id TEXT NOT NULL, email TEXT NOT NULL,"
                     " updated_at TEXT NOT NULL, PRIMARY KEY (event_id, email))")

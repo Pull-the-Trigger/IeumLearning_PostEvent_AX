@@ -1,0 +1,76 @@
+"""부서 확인 요청 규칙: 회신 결과·기한 지남·답변에 반영/답변 완료 판단·정식 답변 초안. DB 는 모름 (행은 sqlite3.Row 또는 dict).
+
+화면 규칙과 같게 맞춤 (frontend/lib/inquiry-data.ts activeRequests · needsMailAnswer · caseStatus · finalDraft · directNote).
+API: backend/app/department_requests.py (부서별 요청함), backend/app/inquiries.py (답변에 반영·답변 완료).
+"""
+from datetime import date
+
+# 고객에게 직접 연락한 결과. 화면 용어 그대로 저장한다 (코드값 매핑 없음, frontend DIRECT_RESULTS)
+CONTACT_RESULTS = ("안내 완료", "추가 진행 예정", "연락 안 닿음")
+NO_CONTACT = "연락 안 닿음"
+NO_CONTACT_LINE = "담당자가 연락드렸으나 닿지 않아 메일로 안내드립니다."
+
+
+def replier_name(department: str) -> str:
+    """회신한 사람 (department_requests.replied_by).
+    로그인을 붙이기 전까지는 "선택한 부서 탭 = 내 부서"라서 사람 이름을 모름 → '<부서> 담당자'로 기록.
+    로그인을 붙이면 여기서 로그인 사용자 이름을 돌려주도록 바꾼다."""
+    return f"{department} 담당자"
+
+
+def active(rows):
+    """이관되지 않은(지금 살아 있는) 요청."""
+    return [r for r in rows if r["status"] != "transferred"]
+
+
+def all_replied(rows) -> bool:
+    """활성 요청이 있고 전부 회신 완료."""
+    live = active(rows)
+    return bool(live) and all(r["status"] == "replied" for r in live)
+
+
+def needs_mail_answer(rows) -> bool:
+    """마케팅 팀에 회신 또는 연락 안 닿음이 하나라도 있으면 메일로 답변해야 함 → [답변에 반영]. 아니면 [답변 완료]."""
+    return any(r["reply_mode"] == "marketing" or (r["reply_mode"] == "direct" and r["contact_result"] == NO_CONTACT)
+               for r in active(rows))
+
+
+def overdue(row, today: date) -> bool:
+    """확인중인데 회신 기한일이 기준일보다 앞."""
+    return row["status"] == "checking" and row["due_date"] < today.isoformat()
+
+
+def closure_of(rows):
+    """끝낸 방식: 활성 요청이 있고 전부 closure_kind 가 있으면 {kind, at(YYYY-MM-DD)}. 아니면 None.
+    끝낸 뒤 부서 확인 요청을 다시 보내면 새 요청엔 closure 가 없어서 None 이 됨 (화면 예시 동작과 같음)."""
+    live = active(rows)
+    if not live or any(not r["closure_kind"] for r in live):
+        return None
+    last = max(live, key=lambda r: r["closed_at"] or "")
+    return {"kind": last["closure_kind"], "at": (last["closed_at"] or "")[:10]}
+
+
+def _md(value: str) -> str:
+    return f"{value[5:7]}.{value[8:10]}" if value else "—"
+
+
+def direct_summary(row) -> str:
+    """직접 연락 결과 한 줄: '추가 진행 예정 · 영업 문의 집계 · 메모'."""
+    return " · ".join(p for p in [row["contact_result"] or "", "영업 문의 집계" if row["sales_lead"] else "",
+                                  (row["contact_memo"] or "").strip()] if p)
+
+
+def direct_note(row) -> str:
+    """답변 초안 아래 참고 줄 (frontend directNote)."""
+    return f"{row['department']} · {_md(row['contacted_at'] or '')} 고객에게 직접 연락 · {direct_summary(row)}"
+
+
+def final_draft(name: str, title: str, rows, signature: str) -> str:
+    """[답변에 반영] 정식 답변 초안 (frontend finalDraft).
+    연락 안 닿음이 있으면 첫 문단에 메일로 안내한다는 말 + 그 부서 메모, 그 뒤 마케팅 팀에 회신한 내용."""
+    live = active(rows)
+    memos = [(r["contact_memo"] or "").strip() for r in live if r["reply_mode"] == "direct" and r["contact_result"] == NO_CONTACT]
+    blocks = ["\n".join([NO_CONTACT_LINE, *[m for m in memos if m]])] if memos else []
+    blocks += [(r["reply_text"] or "").strip() for r in live if r["reply_mode"] == "marketing"]
+    honorific = f"{name}{f' {title}' if title else ''}님"
+    return f"{honorific}, 문의 주셔서 감사합니다.\n\n" + "\n\n".join(blocks) + f"\n\n더 궁금하신 점이 있으면 편하게 회신 주세요.\n\n{signature}"
