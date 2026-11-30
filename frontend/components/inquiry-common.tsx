@@ -20,12 +20,14 @@ export function matchesQuery(query: string, ...fields: (string | undefined)[]) {
 export type ChipOption<K extends string> = { key: K; label: string; count: number };
 
 /** onOverdueOnly 를 안 넘기면 "기한 지남만 보기"를 그리지 않음 (문의 답변은 기한 드롭다운으로 대신함) */
-export function InquiryFilterBar<K extends string>({ chips, active, onChip, extra, query, onQuery, period, onPeriod, periodBasis, overdueOnly = false, onOverdueOnly, overdueCount = 0, onReset, canReset }: {
+export function InquiryFilterBar<K extends string>({ chips, active, onChip, extra, query, onQuery, period, onPeriod, periodBasis, today, overdueOnly = false, onOverdueOnly, overdueCount = 0, onReset, canReset }: {
   chips: ChipOption<K>[]; active: K; onChip: (key: K) => void;
   extra?: React.ReactNode;
   query: string; onQuery: (value: string) => void;
   /** 기간 필터. periodBasis = 팝오버 맨 위 "접수일 기준" 등 */
   period: Period; onPeriod: (value: Period) => void; periodBasis: string;
+  /** 기간 빠른 선택(최근 7일·30일)의 기준일. 없으면 예시 데이터 기준일 */
+  today?: string;
   overdueOnly?: boolean; onOverdueOnly?: (value: boolean) => void; overdueCount?: number;
   /** ↺: 그 화면의 필터 전부 처음으로. canReset=false 면 흐리게 */
   onReset: () => void; canReset: boolean;
@@ -37,7 +39,7 @@ export function InquiryFilterBar<K extends string>({ chips, active, onChip, extr
     <div className="inquiry-filter-row">
       {extra}
       <label className="search-input inquiry-search"><Search size={16} aria-hidden="true" /><input value={query} onChange={(event) => onQuery(event.target.value)} placeholder={SEARCH_PLACEHOLDER} aria-label={SEARCH_PLACEHOLDER} /></label>
-      <PeriodFilter value={period} onChange={onPeriod} basis={periodBasis} />
+      <PeriodFilter value={period} onChange={onPeriod} basis={periodBasis} today={today} />
       {onOverdueOnly && <label className="inquiry-overdue-check"><input type="checkbox" checked={overdueOnly} onChange={(event) => onOverdueOnly(event.target.checked)} /> 기한 지남만 보기 <b className={overdueCount ? "" : "is-zero"}>{overdueCount}</b></label>}
       <button type="button" className="inquiry-reset" onClick={onReset} disabled={!canReset} aria-label="필터 초기화" title="필터 초기화"><RotateCcw size={15} /></button>
     </div>
@@ -110,7 +112,7 @@ function usePopoverFit(open: boolean, menuRef: React.RefObject<HTMLElement | nul
 function periodText(period: Period) { return `${period.from ? md(period.from) : ""} ~ ${period.to ? md(period.to) : ""}`.trim(); }
 
 /** [기간] 버튼 + 팝오버: 최근 7일·30일 / 시작일 ~ 종료일(하나만 골라도 됨) / [적용]. 기간 풀기는 필터 줄 ↺ */
-export function PeriodFilter({ value, onChange, basis }: { value: Period; onChange: (value: Period) => void; basis: string }) {
+export function PeriodFilter({ value, onChange, basis, today }: { value: Period; onChange: (value: Period) => void; basis: string; today?: string }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Period>(value);
   const ref = useRef<HTMLDivElement>(null);
@@ -120,7 +122,7 @@ export function PeriodFilter({ value, onChange, basis }: { value: Period; onChan
   usePopoverFit(open, menuRef);
   const active = isPeriodSet(value);
   const invalid = Boolean(draft.from && draft.to && draft.from > draft.to);
-  const quick = [{ label: "최근 7일", period: recentPeriod(7) }, { label: "최근 30일", period: recentPeriod(30) }];
+  const quick = [{ label: "최근 7일", period: recentPeriod(7, today) }, { label: "최근 30일", period: recentPeriod(30, today) }];
   return <div className="inquiry-dropdown inquiry-period" ref={ref}>
     <button type="button" className={`inquiry-dropdown-trigger ${active ? "has-value" : ""}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => { if (!open) setDraft(value); setOpen((current) => !current); }}>
       <CalendarDays size={14} aria-hidden="true" />{active ? `기간 · ${periodText(value)}` : "기간"}<ChevronDown size={14} aria-hidden="true" />

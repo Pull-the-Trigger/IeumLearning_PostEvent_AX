@@ -92,6 +92,13 @@ export type Inquiry = CaseSubject & {
   /** 부서가 고객에게 직접 연락한 결과 — 정식 초안 아래 참고로 보여 줌 */
   directNotes?: string[];
   interimSentAt?: string;
+  /** API(backend/app/inquiries.py)에서만 오는 값: 분류 방식(규칙·AI·직접 등록), 근거, 기한(백엔드 기준일로 계산), 요청 현황 */
+  classifiedBy?: "rule" | "llm" | "manual";
+  aiReasons?: string[];
+  deadline?: InquiryDeadline;
+  requests?: DepartmentRequest[];
+  answeredAt?: string;
+  answeredBy?: string;
 };
 
 export type RequestOrigin = "문의 답변" | "맞춤 메일";
@@ -146,12 +153,12 @@ export const CASE_STATUS_LABEL: Record<CaseStatus, string> = { waiting: "회신 
 
 function toUtc(value: string) { const [y, m, d] = value.slice(0, 10).split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)); }
 function fromUtc(date: Date) { return date.toISOString().slice(0, 10); }
-export function isBusinessDay(value: string) { const day = toUtc(value).getUTCDay(); return day !== 0 && day !== 6 && !HOLIDAYS.includes(value.slice(0, 10)); }
-/** value 다음 영업일부터 n 영업일 뒤 날짜 (주말·공휴일 제외) */
-export function addBusinessDays(value: string, n: number) {
+export function isBusinessDay(value: string, holidays: string[] = HOLIDAYS) { const day = toUtc(value).getUTCDay(); return day !== 0 && day !== 6 && !holidays.includes(value.slice(0, 10)); }
+/** value 다음 영업일부터 n 영업일 뒤 날짜 (주말·공휴일 제외). holidays 를 넘기면 그 목록(백엔드 org.json)을 씀 */
+export function addBusinessDays(value: string, n: number, holidays: string[] = HOLIDAYS) {
   const date = toUtc(value);
   let left = n;
-  while (left > 0) { date.setUTCDate(date.getUTCDate() + 1); if (isBusinessDay(fromUtc(date))) left -= 1; }
+  while (left > 0) { date.setUTCDate(date.getUTCDate() + 1); if (isBusinessDay(fromUtc(date), holidays)) left -= 1; }
   return fromUtc(date);
 }
 /** "MM.DD" */
@@ -197,7 +204,7 @@ export function caseStatus(requests: DepartmentRequest[], closed: boolean): Case
 // ---------------------------------------------------------------------------
 
 export function honorific(subject: Pick<CaseSubject, "name" | "title">) { return `${subject.name}${subject.title ? ` ${subject.title}` : ""}님`; }
-export function interimText(subject: Pick<CaseSubject, "name" | "title">) { return `${honorific(subject)}, 회신 주셔서 감사합니다. 문의 주신 내용은 담당 부서와 확인 후 안내드리겠습니다.\n\n${SIGNATURE}`; }
+export function interimText(subject: Pick<CaseSubject, "name" | "title">, signature = SIGNATURE) { return `${honorific(subject)}, 회신 주셔서 감사합니다. 문의 주신 내용은 담당 부서와 확인 후 안내드리겠습니다.\n\n${signature}`; }
 /** 직접 연락 결과 한 줄: "추가 진행 예정 · 영업 문의 집계 · 메모" */
 export function directSummary(reply: Extract<DepartmentReply, { mode: "direct" }>, withDate = false) {
   return [withDate ? `${md(reply.contactedAt)} 연락` : "", reply.result, reply.salesLead ? "영업 문의 집계" : "", reply.memo].filter(Boolean).join(" · ");
@@ -233,12 +240,13 @@ const CHANNEL_OF: Record<Via, InquiryChannel> = { thank_you: "감사 메일", cu
 const SENT_OF: Record<Via, string[]> = { thank_you: ["감사 메일"], custom_followup: ["감사 메일", "맞춤 메일"], periodic: ["감사 메일", "뉴스레터"] };
 const CATEGORY_OF = { SALES: "영업 문의", MATERIAL: "자료 요청", FACT: "사실 확인", STAFF: "담당자 확인", UNSUBSCRIBE: "수신 거부", AUTO_REPLY: "자동 회신", THANKS_ONLY: "감사 인사" } as const satisfies Record<string, InquiryCategory>;
 
-const TODO_SALES = ["영업 담당자에게 전달 (근거: 참석 행사·사전 질문·설문·보낸 연락)", "이 사람의 정기 발송 중단", "영업 담당자 연락 기한 2026-12-01 — 기한 지나면 담당자 리마인더"];
-const TODO_MATERIAL = ["요청 자료 바로 발송 + 발송 기록"];
-const TODO_FACT = ["확보된 사실 정보로 답장 초안 작성 → 본부장 승인", "확보 정보에 답이 없으면 담당자 확인으로 전환 (AI가 지어내지 않음)"];
-const TODO_STAFF = ["담당자 확인 후 답변 (할 일 등록)", "AI 초안은 근거 글이 있을 때만, 담당자 화면에만 표시"];
-const TODO_UNSUB = ["수신 동의 상태를 N으로 변경, 이후 정기 발송 제외"];
-const TODO_OF: Record<keyof typeof CATEGORY_OF, string[]> = { SALES: TODO_SALES, MATERIAL: TODO_MATERIAL, FACT: TODO_FACT, STAFF: TODO_STAFF, UNSUBSCRIBE: TODO_UNSUB, AUTO_REPLY: ["처리 없음 (재발송·반복 연락 안 함)"], THANKS_ONLY: ["처리 종료 (답장 안 함)"] };
+// 할 일 문구는 backend/reply_classifier/classify_replies.py decide_actions 와 같음
+const TODO_SALES = ["영업에 부서 확인 요청 (근거: 참석 행사·사전 질문·설문·보낸 연락)", "이 참가자 정기 발송 중단", "영업 연락은 접수 후 3영업일 안에"];
+const TODO_MATERIAL = ["요청 자료를 답변에 첨부해 발송"];
+const TODO_FACT = ["확보된 정보로 답변 초안 작성 → 검토 요청", "확보된 정보에 답이 없으면 부서 확인 요청 (AI가 지어내지 않음)"];
+const TODO_STAFF = ["부서 확인 요청 후 답변", "확인이 길어지면 중간 답변 보내기"];
+const TODO_UNSUB = ["수신 동의를 N으로 바꾸고 정기 발송에서 제외"];
+const TODO_OF: Record<keyof typeof CATEGORY_OF, string[]> = { SALES: TODO_SALES, MATERIAL: TODO_MATERIAL, FACT: TODO_FACT, STAFF: TODO_STAFF, UNSUBSCRIBE: TODO_UNSUB, AUTO_REPLY: ["답변 불필요 (다시 보내거나 연락하지 않음)"], THANKS_ONLY: ["답변 불필요"] };
 
 const DRAFT_SALES = "말씀하신 내용은 담당자가 확인해 12월 1일까지 직접 연락드리겠습니다.";
 const DRAFT_MATERIAL = "요청하신 자료를 첨부해 드립니다.\n[자료 첨부/링크]";
@@ -263,7 +271,7 @@ type Row = {
   /** reply_results.csv needs_human / flags, test_replies.json expected.count_as_inquiry */
   human?: true; flags?: string[]; counted?: true;
 };
-const FLAG_NO_CONSENT = "수신 미동의: 답장에 서비스 소개·다음 행사·뉴스레터 권유 넣지 말 것";
+const FLAG_NO_CONSENT = "수신 미동의: 답변에 서비스 소개·다음 행사·뉴스레터 권유 넣지 말 것";
 const FLAG_BROCHURE = "소개서 요청 시 영업 판단 참고 표시";
 
 // 접수일(at)·상태·추천 부서·답변 기록은 예시 값. 나머지는 test_replies.json / reply_results.csv 에서 옮김
@@ -271,7 +279,7 @@ const ROWS: Row[] = [
   { id: "R01", ev: "E04", via: "custom_followup", name: "임예린", title: "전무", company: "영진메디칼", email: "user188@co22med.example", consent: true, pq: "전 직원 대상으로 진단하면 기간이 얼마나 걸리나요?", subject: "RE: 지난 세미나 질문 관련 안내드립니다", body: "보내주신 글 잘 읽었습니다. 저희가 내년 상반기에 전 직원 대상 AI 교육을 검토 중인데, 300명 기준으로 대략적인 견적을 받아볼 수 있을까요?", cat: "SALES", at: "2026-11-26 10:12", status: "department", dept: "영업", counted: true },
   { id: "R02", ev: "E02", via: "custom_followup", name: "윤건우", title: "인사팀장", company: "성진기공", email: "user125@co17eng.example", consent: true, pq: "1년 계획을 세울 때 참고할 단계가 있나요?", subject: "RE: 문의하신 내용 관련", body: "관련 글 감사합니다. 혹시 다음 주 중에 30분 정도 온라인 미팅 가능할까요? 저희 팀 상황을 설명드리고 어떤 과정이 맞을지 상의드리고 싶습니다.", cat: "SALES", at: "2026-11-27 14:40", status: "department", dept: "영업" },
   { id: "R03", ev: "E02", via: "custom_followup", name: "윤경민", title: "인사팀장", company: "청운금속", email: "user116@co06metal.example", consent: false, pq: "작은 회사는 무엇부터 해야 하나요?", subject: "RE: 질문 주신 내용 안내", body: "직원이 20명 정도인 작은 회사인데요, 비개발 직군도 들을 수 있는 과정이 있다면 구성과 비용을 알고 싶습니다.", cat: "SALES", at: "2026-11-23 09:35", status: "review", dept: "영업", flags: [FLAG_NO_CONSENT] },
-  { id: "R04", ev: "E01", via: "thank_you", name: "성수빈", title: "대표", company: "세림모빌리티", email: "user080@co02mob.example", consent: true, pq: "예산이 한정적일 때의 순서가 궁금합니다.", subject: "RE: 참석해 주셔서 감사합니다", body: "발표 자료 잘 받았습니다. 회사 소개서도 같이 받아볼 수 있을까요? 그리고 팀장님께 보고드리려는데 1년 과정 운영 시 대략 비용 범위도 알려주시면 좋겠습니다.", cat: "SALES", at: "2026-11-24 16:05", status: "department", dept: "영업", extraTodo: ["요청한 자료·소개서는 마케팅이 바로 발송하고 기록"] },
+  { id: "R04", ev: "E01", via: "thank_you", name: "성수빈", title: "대표", company: "세림모빌리티", email: "user080@co02mob.example", consent: true, pq: "예산이 한정적일 때의 순서가 궁금합니다.", subject: "RE: 참석해 주셔서 감사합니다", body: "발표 자료 잘 받았습니다. 회사 소개서도 같이 받아볼 수 있을까요? 그리고 팀장님께 보고드리려는데 1년 과정 운영 시 대략 비용 범위도 알려주시면 좋겠습니다.", cat: "SALES", at: "2026-11-24 16:05", status: "department", dept: "영업", extraTodo: ["요청한 자료·소개서는 답변에 첨부해 바로 발송"] },
   { id: "R05", ev: "E04", via: "periodic", name: "곽정훈", title: "전무", company: "일신에너지", email: "user194@co26energy.example", consent: true, pq: "어느 부서부터 시작하는 것이 좋을까요?", subject: "RE: 이번 주 추천 글", body: "글 재밌게 봤습니다. 저희도 도입을 진지하게 고민하고 있어서요, 진행 절차가 어떻게 되는지 궁금합니다.", cat: "SALES", at: "2026-11-25 11:20", status: "department", dept: "영업" },
   { id: "R06", ev: "E02", via: "custom_followup", name: "노혜원", title: "인사팀장", company: "성진바이오", email: "user127@co17bio.example", consent: true, pq: "부서별 수준 차이를 어떻게 비교하나요?", subject: "RE: 문의 관련 안내", body: "답변 감사합니다. 저희 쪽에서 맞춤형으로 진단부터 교육까지 묶어서 진행하는 게 가능한지요? 가능하면 제안서를 받아보고 싶습니다.", cat: "SALES", at: "2026-11-27 09:50", status: "answered", dept: "영업" },
   { id: "R07", ev: "E02", via: "thank_you", name: "윤수아", title: "HRD 파트장", company: "보광물산", email: "user103@co18corp.example", consent: true, subject: "RE: 참석해 주셔서 감사합니다", body: "메일에 있는 발표 자료 링크가 열리지 않네요. 다시 보내주실 수 있을까요?", cat: "MATERIAL", at: "2026-11-30 13:15", status: "review", dept: "마케팅", flags: [FLAG_BROCHURE] },

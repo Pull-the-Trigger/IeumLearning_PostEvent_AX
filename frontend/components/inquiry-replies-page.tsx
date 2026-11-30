@@ -1,33 +1,37 @@
 "use client";
 
-/** 문의 답변 (마케팅이 보는 화면). 예시 데이터 — components/inquiry-flow-provider.tsx */
+/** 문의 답변 (마케팅이 보는 화면). 데이터·동작 — components/inquiry-reply-flow.tsx (API, 안 되면 예시 데이터) */
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Plus, Search, Send, X } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { AttachmentChips, AttachmentPicker, CheckDropdown, CountBoxes, CustomerEvidence, DeadlineBadge, InquiryFilterBar, StarName, matchesQuery } from "@/components/inquiry-common";
-import { useInquiryFlow, type NewInquiryInput } from "@/components/inquiry-flow-provider";
+import { type NewInquiryInput } from "@/components/inquiry-flow-provider";
+import { ReplyFlowProvider, useReplyFlow } from "@/components/inquiry-reply-flow";
 import { ConfirmDialog, DatePicker } from "@/components/mail-common";
 import { PageHeader } from "@/components/page-header";
 import { SimulationBadge, StatusText } from "@/components/status-text";
 import {
-  DEPARTMENTS, INQUIRY_CATEGORIES, INQUIRY_TODAY, INQUIRY_CHANNELS, INQUIRY_STATUS_LABEL, INQUIRY_STATUS_ORDER, INQUIRY_STATUS_TONE, EMPTY_PERIOD, REPLY_MODE_LABEL, activeRequests, inPeriod, isPeriodSet, addBusinessDays, caseStatus, directSummary, needsMailAnswer, exampleExtraAttendances, inquiryDeadline, interimText, md, requestOverdue,
-  type Attachment, type Attendance, type CaseSubject, type DepartmentName, type DepartmentRequest, type Inquiry, type InquiryCategory, type InquiryMessage, type InquiryChannel, type InquiryStatus, type Period,
+  DEPARTMENTS, INQUIRY_CATEGORIES, INQUIRY_CHANNELS, INQUIRY_STATUS_LABEL, INQUIRY_STATUS_ORDER, INQUIRY_STATUS_TONE, EMPTY_PERIOD, REPLY_MODE_LABEL, activeRequests, inPeriod, isPeriodSet, addBusinessDays, caseStatus, directSummary, needsMailAnswer, interimText, md, requestOverdue,
+  type Attachment, type Attendance, type CaseSubject, type DepartmentName, type DepartmentRequest, type Inquiry, type InquiryCategory, type InquiryDeadline, type InquiryMessage, type InquiryChannel, type InquiryStatus, type Period,
 } from "@/lib/inquiry-data";
 import { useModalClose } from "@/lib/use-modal-close";
 
 const DEADLINE_OPTIONS = ["답변 늦음", "기한 지남"] as const;
 type DeadlineOption = (typeof DEADLINE_OPTIONS)[number];
-function deadlineOption(inquiry: Inquiry): DeadlineOption | null {
-  const kind = inquiryDeadline(inquiry);
+function deadlineOption(kind: InquiryDeadline): DeadlineOption | null {
   return kind === "overdue" ? "기한 지남" : kind === "late" ? "답변 늦음" : null;
 }
 function firstLine(text: string) { return text.split("\n").find((line) => line.trim()) ?? ""; }
 
 export function InquiryRepliesPage() {
-  const flow = useInquiryFlow();
+  return <ReplyFlowProvider><RepliesScreen /></ReplyFlowProvider>;
+}
+
+function RepliesScreen() {
+  const flow = useReplyFlow();
   const params = useSearchParams();
   // ?id= (모아보기 [문의 보기]) 또는 예전 ?inquiry= 로 들어오면 그 문의를 선택
   const [selectedId, setSelectedId] = useState<string | null>(() => params.get("id") ?? params.get("inquiry"));
@@ -41,13 +45,13 @@ export function InquiryRepliesPage() {
   const [requestOpen, setRequestOpen] = useState(false);
 
   const { inquiries } = flow;
-  const overdue = (item: Inquiry) => inquiryDeadline(item) === "overdue";
+  const overdue = (item: Inquiry) => flow.deadlineOf(item) === "overdue";
   const counts = useMemo(() => Object.fromEntries(INQUIRY_STATUS_ORDER.map((key) => [key, inquiries.filter((item) => item.status === key).length])) as Record<InquiryStatus, number>, [inquiries]);
   const overdueCount = inquiries.filter(overdue).length;
   const filtered = inquiries.filter((item) => (status === "all" || item.status === status)
     && (!categories.length || categories.includes(item.category))
     && (!channels.length || channels.includes(item.channel))
-    && (!deadlines.length || deadlines.includes(deadlineOption(item) as DeadlineOption))
+    && (!deadlines.length || deadlines.includes(deadlineOption(flow.deadlineOf(item)) as DeadlineOption))
     && inPeriod(item.receivedAt, period)
     && matchesQuery(query, item.name, item.title, item.email, item.company, item.subject, item.body))
     .sort((x, y) => y.receivedAtTime.localeCompare(x.receivedAtTime)); // 접수 일시 최신순
@@ -55,8 +59,15 @@ export function InquiryRepliesPage() {
   const hasFilter = status !== "all" || categories.length + channels.length + deadlines.length > 0 || Boolean(query) || isPeriodSet(period);
   const resetFilters = () => { setStatus("all"); setCategories([]); setChannels([]); setDeadlines([]); setQuery(""); setPeriod(EMPTY_PERIOD); };
 
+  const header = <PageHeader href="/requests/replies" badge={flow.mode === "sample" ? "예시 데이터" : undefined} actions={<>
+    {flow.loadError && <span className="inquiry-load-error" title={`백엔드 연결 실패: ${flow.loadError}`}><StatusText tone="danger">데이터를 불러오지 못했습니다</StatusText><button type="button" className="text-button" onClick={flow.reload}>다시 시도하기</button></span>}
+    <button type="button" className="primary-button" disabled={flow.mode === "loading"} onClick={() => setRegisterOpen(true)}><Plus size={15} /> 문의 등록</button>
+  </>} />;
+  if (flow.mode === "loading") return <div className="mail-page inquiry-page inquiry-replies-page">{header}<section className="mail-card"><p className="inquiry-note">불러오는 중…</p></section></div>;
+
   return <div className="mail-page inquiry-page inquiry-replies-page">
-    <PageHeader href="/requests/replies" badge="예시 데이터" actions={<button type="button" className="primary-button" onClick={() => setRegisterOpen(true)}><Plus size={15} /> 문의 등록</button>} />
+    {header}
+    {flow.actionError && <div className="info-banner inquiry-action-error" role="alert"><StatusText tone="danger">저장하지 못했습니다</StatusText><span>{flow.actionError}</span><button type="button" className="text-button" onClick={flow.clearActionError}>닫기</button></div>}
     <CountBoxes items={[
       { label: "답변 대기", count: counts.answer_pending },
       { label: "검토 대기", count: counts.review },
@@ -71,7 +82,7 @@ export function InquiryRepliesPage() {
         <CheckDropdown label="접수 경로" options={INQUIRY_CHANNELS} selected={channels} onChange={setChannels} />
         <CheckDropdown label="기한" options={DEADLINE_OPTIONS} selected={deadlines} onChange={setDeadlines} />
       </div>}
-      query={query} onQuery={setQuery} period={period} onPeriod={setPeriod} periodBasis="접수일 기준" onReset={resetFilters} canReset={hasFilter} />
+      query={query} onQuery={setQuery} period={period} onPeriod={setPeriod} periodBasis="접수일 기준" today={flow.today} onReset={resetFilters} canReset={hasFilter} />
 
     <div className="inquiry-work">
       <section className="mail-card inquiry-list-card" aria-label="문의 목록">
@@ -81,7 +92,7 @@ export function InquiryRepliesPage() {
               <strong><StarName name={item.name} title={item.title} /></strong>
               <small>{[item.title, item.company].filter(Boolean).join(" · ")}</small>
               <span className="inquiry-row-text">{firstLine(item.body)}</span>
-              <span className="inquiry-row-meta">{item.channel} · {item.category} · {md(item.receivedAt)}<DeadlineBadge kind={inquiryDeadline(item)} /></span>
+              <span className="inquiry-row-meta">{item.channel} · {item.category} · {md(item.receivedAt)}<DeadlineBadge kind={flow.deadlineOf(item)} /></span>
             </span>
             <StatusText tone={INQUIRY_STATUS_TONE[item.status]}>{INQUIRY_STATUS_LABEL[item.status]}</StatusText>
           </button>
@@ -90,8 +101,8 @@ export function InquiryRepliesPage() {
       {selected ? <InquiryDetail key={selected.id} inquiry={selected} onRequest={() => setRequestOpen(true)} /> : <section className="mail-card"><EmptyState message="왼쪽에서 문의를 골라 주세요." /></section>}
     </div>
 
-    {requestOpen && selected && <DepartmentRequestModal subject={selected} recommended={selected.recommendedDepartment} onClose={() => setRequestOpen(false)} onSend={(items, due) => { flow.sendDepartmentRequest(selected.id, items, due); setRequestOpen(false); }} />}
-    {registerOpen && <RegisterInquiryModal people={inquiries} onClose={() => setRegisterOpen(false)} onSave={(input) => { const id = flow.registerInquiry(input); setStatus("all"); setSelectedId(id); setRegisterOpen(false); }} />}
+    {requestOpen && selected && <DepartmentRequestModal subject={selected} recommended={selected.recommendedDepartment} onClose={() => setRequestOpen(false)} onSend={async (items, due) => { if (await flow.sendDepartmentRequest(selected.id, items, due)) setRequestOpen(false); }} />}
+    {registerOpen && <RegisterInquiryModal people={inquiries} onClose={() => setRegisterOpen(false)} onSave={async (input) => { const id = await flow.registerInquiry(input); if (!id) return; setStatus("all"); setSelectedId(id); setRegisterOpen(false); }} />}
   </div>;
 }
 
@@ -100,7 +111,7 @@ export function InquiryRepliesPage() {
 // ---------------------------------------------------------------------------
 
 function InquiryDetail({ inquiry, onRequest }: { inquiry: Inquiry; onRequest: () => void }) {
-  const flow = useInquiryFlow();
+  const flow = useReplyFlow();
   const closure = flow.closures[inquiry.id];
   return <section className="inquiry-detail" aria-label="문의 상세">
     <div className="mail-card inquiry-head-card">
@@ -111,7 +122,7 @@ function InquiryDetail({ inquiry, onRequest }: { inquiry: Inquiry; onRequest: ()
       <StatusText tone={INQUIRY_STATUS_TONE[inquiry.status]}>{INQUIRY_STATUS_LABEL[inquiry.status]}</StatusText>
       <dl className="inquiry-head-facts">
         <div><dt>접수 경로</dt><dd>{inquiry.channel}</dd></div>
-        <div><dt>접수일</dt><dd>{inquiry.receivedAt.replaceAll("-", ".")}<DeadlineBadge kind={inquiryDeadline(inquiry)} /></dd></div>
+        <div><dt>접수일</dt><dd>{inquiry.receivedAt.replaceAll("-", ".")}<DeadlineBadge kind={flow.deadlineOf(inquiry)} /></dd></div>
         {inquiry.eventName && <div><dt>참석 행사</dt><dd>{inquiry.eventName}</dd></div>}
       </dl>
     </div>
@@ -157,7 +168,7 @@ function Thread({ inquiry }: { inquiry: Inquiry }) {
 
 /** AI 분류와 할 일 (라벨-값 표) + 아래 띠: 추천 부서 또는 요청 현황 */
 function AiCard({ inquiry, onRequest }: { inquiry: Inquiry; onRequest: () => void }) {
-  const flow = useInquiryFlow();
+  const flow = useReplyFlow();
   const requests = flow.requestsOf(inquiry.id);
   const canRequest = inquiry.status === "answer_pending" || inquiry.status === "review";
   const rows: { label: string; value: React.ReactNode }[] = [
@@ -178,22 +189,22 @@ function AiCard({ inquiry, onRequest }: { inquiry: Inquiry; onRequest: () => voi
   </div>;
 }
 
-function requestState(item: DepartmentRequest): { text: string; tone: "is-complete" | "is-danger" | "is-muted" } {
+function requestState(item: DepartmentRequest, today: string): { text: string; tone: "is-complete" | "is-danger" | "is-muted" } {
   if (item.status === "transferred") return { text: `이관됨 → ${item.transferredTo}`, tone: "is-muted" };
   if (item.status === "replied") return { text: "회신 완료", tone: "is-complete" };
-  if (requestOverdue(item)) return { text: "기한 지남", tone: "is-danger" };
+  if (requestOverdue(item, today)) return { text: "기한 지남", tone: "is-danger" };
   return { text: "확인중", tone: "is-muted" };
 }
 
 function RequestStatus({ caseId, requests }: { caseId: string; requests: DepartmentRequest[] }) {
-  const flow = useInquiryFlow();
+  const flow = useReplyFlow();
   const closure = flow.closures[caseId];
   const status = caseStatus(requests, Boolean(closure));
   const mailAnswer = needsMailAnswer(requests);
   return <div className="inquiry-request-status">
     <div className="inquiry-request-status-head"><strong>요청 현황</strong><Link className="text-button" href={`/requests/department-replies?case=${encodeURIComponent(caseId)}`}>모아보기에서 보기 ›</Link></div>
     <ul className="inquiry-req-list">{requests.map((item) => {
-      const state = requestState(item);
+      const state = requestState(item, flow.today);
       return <li key={item.id}>
         <div className="inquiry-req-line"><strong>{item.department}</strong><span>요청 {md(item.sentAt)} · 기한 {md(item.dueDate)}</span><em className={`inquiry-req-state ${state.tone}`}>{state.text}</em></div>
         {item.reply && <p className="inquiry-req-reply">{REPLY_MODE_LABEL[item.reply.mode]} · {item.reply.mode === "marketing" ? item.reply.text : directSummary(item.reply, true)}</p>}
@@ -232,8 +243,8 @@ function DirectContactCard({ requests }: { requests: DepartmentRequest[] }) {
 }
 
 function InterimCard({ inquiry }: { inquiry: Inquiry }) {
-  const flow = useInquiryFlow();
-  const [text, setText] = useState(() => interimText(inquiry));
+  const flow = useReplyFlow();
+  const [text, setText] = useState(() => interimText(inquiry, flow.signature));
   const [files, setFiles] = useState<Attachment[]>([]);
   return <div className="mail-card inquiry-compose">
     <div className="card-heading"><h2>중간 답변</h2><SimulationBadge label="발송 시뮬레이션" tip="실제 메일은 발송되지 않아요" /></div>
@@ -242,7 +253,7 @@ function InterimCard({ inquiry }: { inquiry: Inquiry }) {
       <AttachmentPicker files={files} onChange={setFiles} />
       <div className="inquiry-compose-actions">
         <p className="inquiry-note">보내도 상태는 부서 확인중 그대로예요 · 한 번만 보낼 수 있어요</p>
-        <button type="button" className="primary-button" disabled={!text.trim()} onClick={() => flow.sendInterim(inquiry.id, text.trim(), files)}><Send size={15} /> 중간 답변 보내기</button>
+        <button type="button" className="primary-button" disabled={!text.trim() || flow.busy} onClick={() => flow.sendInterim(inquiry.id, text.trim(), files)}><Send size={15} /> 중간 답변 보내기</button>
       </div>
     </>}
   </div>;
@@ -252,7 +263,7 @@ function sameFiles(a: Attachment[], b: Attachment[]) { return a.length === b.len
 
 /** 답변 초안. 답변 대기: [임시 저장][검토 요청] / 검토 대기: [수정 요청][승인 후 발송]. 왼쪽은 둘 다 [답변 불필요] */
 function DraftCard({ inquiry, reflected }: { inquiry: Inquiry; reflected: boolean }) {
-  const flow = useInquiryFlow();
+  const flow = useReplyFlow();
   const [text, setText] = useState(inquiry.draft);
   const [files, setFiles] = useState<Attachment[]>(inquiry.draftAttachments);
   const [confirm, setConfirm] = useState(false);
@@ -266,34 +277,34 @@ function DraftCard({ inquiry, reflected }: { inquiry: Inquiry; reflected: boolea
     <AttachmentPicker files={files} onChange={setFiles} />
     {inquiry.directNotes?.length ? <div className="inquiry-direct-notes"><strong>참고 · 부서가 고객에게 직접 연락한 결과</strong><ul>{inquiry.directNotes.map((line) => <li key={line}>{line}</li>)}</ul></div> : null}
     <div className="inquiry-compose-actions">
-      <button type="button" className="secondary-button" onClick={() => flow.markNoReply(inquiry.id)}>답변 불필요</button>
+      <button type="button" className="secondary-button" disabled={flow.busy} onClick={() => flow.markNoReply(inquiry.id)}>답변 불필요</button>
       <span className="inquiry-spacer" />
       {review ? <>
-        <button type="button" className="secondary-button" onClick={() => setRevisionOpen(true)}>수정 요청</button>
-        <button type="button" className="primary-button" disabled={!text.trim()} onClick={() => setConfirm(true)}><Send size={15} /> 승인 후 발송</button>
+        <button type="button" className="secondary-button" disabled={flow.busy} onClick={() => setRevisionOpen(true)}>수정 요청</button>
+        <button type="button" className="primary-button" disabled={!text.trim() || flow.busy} onClick={() => setConfirm(true)}><Send size={15} /> 승인 후 발송</button>
       </> : <>
-        <button type="button" className="secondary-button" disabled={!dirty} onClick={() => flow.saveDraft(inquiry.id, text, files)}>임시 저장</button>
-        <button type="button" className="primary-button" disabled={!text.trim()} onClick={() => flow.requestReview(inquiry.id, text, files)}>검토 요청</button>
+        <button type="button" className="secondary-button" disabled={!dirty || flow.busy} onClick={() => flow.saveDraft(inquiry.id, text, files)}>임시 저장</button>
+        <button type="button" className="primary-button" disabled={!text.trim() || flow.busy} onClick={() => flow.requestReview(inquiry.id, text, files)}>검토 요청</button>
       </>}
     </div>
-    {confirm && <ConfirmDialog title="승인 후 발송" confirmLabel="승인 후 발송" busy={false} onClose={() => setConfirm(false)} onConfirm={() => { flow.sendAnswer(inquiry.id, text.trim(), files); setConfirm(false); }}>
+    {confirm && <ConfirmDialog title="승인 후 발송" confirmLabel="승인 후 발송" busy={flow.busy} onClose={() => setConfirm(false)} onConfirm={async () => { await flow.sendAnswer(inquiry.id, text.trim(), files); setConfirm(false); }}>
       <p><strong>{inquiry.name}</strong>님에게 이 답변을 보낼까요? 보내면 답변 완료가 돼요.</p>
       <p className="send-confirm-note">실제 메일은 보내지 않고 주고받은 내용에 기록만 해요.</p>
     </ConfirmDialog>}
-    {revisionOpen && <RevisionDialog onClose={() => setRevisionOpen(false)} onConfirm={(note) => { flow.saveDraft(inquiry.id, text, files); flow.requestRevision(inquiry.id, note); setRevisionOpen(false); }} />}
+    {revisionOpen && <RevisionDialog busy={flow.busy} onClose={() => setRevisionOpen(false)} onConfirm={async (note) => { if (await flow.requestRevision(inquiry.id, note, text, files)) setRevisionOpen(false); }} />}
   </div>;
 }
 
 /** [수정 요청] 메모 한 줄(필수) → 답변 대기로 돌아감 */
-function RevisionDialog({ onClose, onConfirm }: { onClose: () => void; onConfirm: (note: string) => void }) {
-  useModalClose({ onClose });
+function RevisionDialog({ busy, onClose, onConfirm }: { busy: boolean; onClose: () => void; onConfirm: (note: string) => void }) {
+  useModalClose({ onClose, busy });
   const [note, setNote] = useState("");
   if (typeof document === "undefined") return null;
   return createPortal(<div className="modal-backdrop confirmation-backdrop" role="presentation"><div className="send-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="revision-title">
     <div className="send-confirm-head"><h2 id="revision-title">수정 요청</h2></div>
     <p>무엇을 고쳐야 하는지 한 줄로 적어 주세요. 이 문의는 답변 대기로 돌아가요.</p>
     <label className="inquiry-form-field"><span>메모 <b className="inquiry-required">*</b></span><input className="inquiry-revision-input" value={note} onChange={(event) => setNote(event.target.value)} /></label>
-    <div className="send-confirm-actions"><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" disabled={!note.trim()} onClick={() => onConfirm(note)}>수정 요청</button></div>
+    <div className="send-confirm-actions"><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" disabled={!note.trim() || busy} onClick={() => onConfirm(note)}>수정 요청</button></div>
   </div></div>, document.body);
 }
 
@@ -302,7 +313,9 @@ function RevisionDialog({ onClose, onConfirm }: { onClose: () => void; onConfirm
 // ---------------------------------------------------------------------------
 
 function DepartmentRequestModal({ subject, recommended, onClose, onSend }: { subject: CaseSubject; recommended?: DepartmentName; onClose: () => void; onSend: (items: { department: DepartmentName; ask: string }[], dueDate: string) => void }) {
-  useModalClose({ onClose });
+  const flow = useReplyFlow();
+  useModalClose({ onClose, busy: flow.busy });
+  const after = (n: number) => addBusinessDays(flow.today, n, flow.holidays);
   const [picked, setPicked] = useState<DepartmentName[]>(recommended ? [recommended] : []);
   const [asks, setAsks] = useState<Partial<Record<DepartmentName, string>>>({});
   const [due, setDue] = useState("");
@@ -319,14 +332,14 @@ function DepartmentRequestModal({ subject, recommended, onClose, onSend }: { sub
         <div className="inquiry-ask-list">{picked.map((name) => <label key={name}><span>{name}</span><textarea rows={2} value={asks[name] ?? ""} onChange={(event) => setAsks((value) => ({ ...value, [name]: event.target.value }))} placeholder={`${name}에 확인할 내용을 적어 주세요`} /></label>)}</div>
       </section>}
       <section><h3>회신 기한 <b className="inquiry-required">*</b></h3>
-        <div className="inquiry-due-row"><DatePicker value={due} onChange={setDue} ariaLabel="회신 기한" />{[1, 2, 3].map((n) => <button key={n} type="button" className={`secondary-button ${due === addBusinessDays(INQUIRY_TODAY, n) ? "is-on" : ""}`} onClick={() => setDue(addBusinessDays(INQUIRY_TODAY, n))}>{n}영업일 후</button>)}</div>
+        <div className="inquiry-due-row"><DatePicker value={due} onChange={setDue} ariaLabel="회신 기한" />{[1, 2, 3].map((n) => <button key={n} type="button" className={`secondary-button ${due === after(n) ? "is-on" : ""}`} onClick={() => setDue(after(n))}>{n}영업일 후</button>)}</div>
         <p className="inquiry-note">고른 부서 모두 같은 기한이에요. 주말·공휴일은 빼고 계산해요.</p>
       </section>
       <section><h3>함께 보내는 고객 근거 <small>자동</small></h3><CustomerEvidence subject={subject} compact /></section>
     </div>
     <div className="modal-footer">
       <p className="inquiry-note">요청을 보내면 이 문의는 &lsquo;부서 확인중&rsquo;이 돼요. 고객에게 중간 답변이 필요하면 문의 답변 화면에서 보낼 수 있어요.</p>
-      <div><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" disabled={!ready} onClick={() => onSend(picked.map((name) => ({ department: name, ask: asks[name] ?? "" })), due)}><Send size={15} /> 요청 보내기</button></div>
+      <div><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" disabled={!ready || flow.busy} onClick={() => onSend(picked.map((name) => ({ department: name, ask: asks[name] ?? "" })), due)}><Send size={15} /> 요청 보내기</button></div>
     </div>
   </div></div>, document.body);
 }
@@ -338,8 +351,8 @@ function DepartmentRequestModal({ subject, recommended, onClose, onSend }: { sub
 type Person = Attendance;
 
 function RegisterInquiryModal({ people, onClose, onSave }: { people: Inquiry[]; onClose: () => void; onSave: (input: NewInquiryInput) => void }) {
-  useModalClose({ onClose });
-  const flow = useInquiryFlow();
+  const flow = useReplyFlow();
+  useModalClose({ onClose, busy: flow.busy });
   const [search, setSearch] = useState("");
   const [person, setPerson] = useState<Person>({ name: "", title: "", company: "", email: "" });
   const [linked, setLinked] = useState(false);
@@ -347,12 +360,14 @@ function RegisterInquiryModal({ people, onClose, onSave }: { people: Inquiry[]; 
   const [category, setCategory] = useState<InquiryCategory>("영업 문의");
   const [receivedAt, setReceivedAt] = useState(flow.today);
   const [body, setBody] = useState("");
-  // 기존 참석자 = 사람 + 행사 한 줄씩 (같은 사람이 여러 행사에 참석했으면 행사마다 한 줄)
-  const directory = useMemo(() => {
-    const seen = new Set<string>();
-    const rows: Attendance[] = [...people.map((item): Attendance => ({ name: item.name, title: item.title, company: item.company, email: item.email, consent: item.consent, eventId: item.eventId, eventName: item.eventName, preQuestion: item.preQuestion })), ...exampleExtraAttendances];
-    return rows.filter((item) => { const key = `${item.email || item.name}|${item.eventId ?? ""}`; if (!item.eventId || seen.has(key)) return false; seen.add(key); return true; });
-  }, [people]);
+  // 기존 참석자 = 사람 + 행사 한 줄씩 (같은 사람이 여러 행사에 참석했으면 행사마다 한 줄). API 모드면 참석 명단(participation)
+  const [directory, setDirectory] = useState<Attendance[]>([]);
+  const { loadAttendees } = flow;
+  useEffect(() => {
+    let cancelled = false;
+    loadAttendees(people).then((rows) => { if (!cancelled) setDirectory(rows); }).catch(() => { if (!cancelled) setDirectory([]); });
+    return () => { cancelled = true; };
+  }, [loadAttendees, people]);
   const matches = search.trim() ? directory.filter((item) => matchesQuery(search, item.name, item.company, item.email, item.title, item.eventName)).slice(0, 8) : [];
   const setField = (field: "name" | "title" | "company" | "email", value: string) => { setPerson((current) => ({ ...current, [field]: value })); setLinked(false); };
   const ready = person.name.trim() && receivedAt && body.trim();
@@ -380,8 +395,8 @@ function RegisterInquiryModal({ people, onClose, onSave }: { people: Inquiry[]; 
       <section><label className="inquiry-form-field"><span>문의 내용 <b className="inquiry-required">*</b></span><textarea rows={6} value={body} onChange={(event) => setBody(event.target.value)} /></label></section>
     </div>
     <div className="modal-footer">
-      <p className="inquiry-note">등록하면 답변 대기로 목록 맨 위에 추가돼요. 예시 데이터라 새로고침하면 사라져요.</p>
-      <div><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" disabled={!ready} onClick={() => onSave({ ...person, name: person.name.trim(), company: person.company.trim(), title: person.title.trim(), email: person.email.trim(), channel, category, receivedAt, body: body.trim() })}><Plus size={15} /> 문의 등록</button></div>
+      <p className="inquiry-note">등록하면 답변 대기로 목록 맨 위에 추가돼요.{flow.mode === "sample" ? " 예시 데이터라 새로고침하면 사라져요." : ""}</p>
+      <div><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" disabled={!ready || flow.busy} onClick={() => onSave({ ...person, name: person.name.trim(), company: person.company.trim(), title: person.title.trim(), email: person.email.trim(), channel, category, receivedAt, body: body.trim() })}><Plus size={15} /> 문의 등록</button></div>
     </div>
   </div></div>, document.body);
 }
