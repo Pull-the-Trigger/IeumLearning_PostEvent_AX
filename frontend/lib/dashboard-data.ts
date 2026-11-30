@@ -12,8 +12,9 @@ export type DashboardEvent = {
   thanks: DashboardStatus; survey: { responses: number; attended: number; label: string };
   personalMail: DashboardStatus & { total: number; done: number; pending: number };
 };
-export type DashboardScheduleKind = "thanksDeadline" | "personalMailDeadline" | "personalContentRound" | "eventDay";
-export type DashboardSchedule = { date: string; kind: DashboardScheduleKind; title: string; eventId?: string; eventName?: string; label: string; tone: StatusTone; overdue: boolean; href: string };
+export type DashboardScheduleKind = "thanksDeadline" | "personalMailDeadline" | "personalContentRound" | "departmentReplyDue" | "eventDay";
+/** departmentReplyDue: 같은 날·같은 부서의 확인중 요청을 한 줄로 (department, count 건) */
+export type DashboardSchedule = { date: string; kind: DashboardScheduleKind; title: string; eventId?: string; eventName?: string; department?: string; count?: number; label: string; tone: StatusTone; overdue: boolean; href: string };
 export type DashboardResponse = { today: string; tasks: DashboardTask[]; events: { total: number; items: DashboardEvent[] }; schedules: DashboardSchedule[] };
 
 export function getDashboard() { return apiGet<DashboardResponse>("/dashboard"); }

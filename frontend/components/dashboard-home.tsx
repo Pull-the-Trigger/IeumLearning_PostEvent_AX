@@ -11,14 +11,15 @@ import { getNavigationGroup, getNavigationLabel } from "@/lib/navigation";
 
 type LoadState = { status: "loading" } | { status: "error" } | { status: "ready"; data: DashboardResponse };
 
-/** 메뉴 이름이 아닌 할 일 이름 (부서 회신 모아보기 화면에서 처리할 '회신 대기' 건수, 감사 메일 중 참석 명단을 기다리는 행사 수) */
-const TASK_LABEL_OVERRIDE: Partial<Record<DashboardTaskKey, string>> = { thanksDraft: "감사 메일 작성 대기", departmentReplies: "부서 회신 대기" };
+/** 메뉴 이름이 아닌 할 일 이름 (부서 회신 모아보기의 '반영 필요' 카드 수, 감사 메일 중 참석 명단을 기다리는 행사 수) */
+const TASK_LABEL_OVERRIDE: Partial<Record<DashboardTaskKey, string>> = { thanksDraft: "감사 메일 작성 대기", departmentReplies: "부서 회신 반영 필요" };
 
-const TASK_CARDS: { title: () => string; titleHref?: string; keys?: DashboardTaskKey[]; note?: string }[] = [
+const TASK_CARDS: { title: () => string; titleHref?: string; keys: DashboardTaskKey[] }[] = [
   { title: () => getNavigationGroup("followUp").label, keys: ["thanks", "thanksDraft", "personalMail"] },
   { title: () => getNavigationGroup("broadcast").label, keys: ["newsletter", "personalContent"] },
   { title: () => getNavigationGroup("requests").label, keys: ["inquiryReplies", "departmentReplies"] },
-  { title: () => getNavigationLabel("/requests/collaboration"), titleHref: "/requests/collaboration", note: "문의 처리 기능이 연결되면 팀별 요청 수가 표시됩니다" },
+  // 부서마다 한 줄 (task.team, 확인중 요청 수)
+  { title: () => getNavigationLabel("/requests/collaboration"), titleHref: "/requests/collaboration", keys: ["departmentRequests"] },
 ];
 
 export function DashboardHome() {
@@ -44,15 +45,15 @@ export function DashboardHome() {
 
 function TaskCard({ card, tasks }: { card: (typeof TASK_CARDS)[number]; tasks: DashboardTask[] }) {
   const title = card.title();
-  const rows = (card.keys ?? []).map((key) => tasks.find((task) => task.key === key)).filter((task): task is DashboardTask => Boolean(task));
+  const rows = card.keys.flatMap((key) => tasks.filter((task) => task.key === key));
   return <article className="home-task-card">
     <h3>{card.titleHref ? <Link href={card.titleHref}>{title}</Link> : title}</h3>
-    {card.note ? <p className="home-task-note">{card.note}</p> : <div className="home-task-rows">{rows.map((task) => <TaskRow task={task} key={task.key} />)}</div>}
+    <div className="home-task-rows">{rows.map((task) => <TaskRow task={task} key={`${task.key}-${task.team ?? ""}`} />)}</div>
   </article>;
 }
 
 function TaskRow({ task }: { task: DashboardTask }) {
-  const label = TASK_LABEL_OVERRIDE[task.key] ?? getNavigationLabel(task.href.split("?")[0]); // href 에 ?event= 가 붙을 수 있음
+  const label = task.team ?? TASK_LABEL_OVERRIDE[task.key] ?? getNavigationLabel(task.href.split("?")[0]); // href 에 ?event= · ?dept= 가 붙을 수 있음
   const showProgress = task.ready && task.total !== undefined && task.done !== undefined;
   return <Link className="home-task-row" href={task.href}>
     <span className="home-task-label">{label}</span>
@@ -93,13 +94,13 @@ function ScheduleList({ items }: { items: DashboardSchedule[] }) {
   </div>;
 }
 
-function scheduleKey(item: DashboardSchedule) { return `${item.kind}-${item.date}-${item.eventId ?? ""}`; }
+function scheduleKey(item: DashboardSchedule) { return `${item.kind}-${item.date}-${item.eventId ?? ""}-${item.department ?? ""}`; }
 
 function ScheduleRow({ item }: { item: DashboardSchedule }) {
   const date = formatMonthDay(item.date);
   return <Link className="home-schedule-row" href={item.href}>
     <span className="date-box"><span>{date.month}</span><strong>{date.day}</strong></span>
-    <span className="home-schedule-copy"><strong>{item.title}</strong>{item.eventName && <span>{item.eventName}</span>}</span>
+    <span className="home-schedule-copy"><strong>{item.title}</strong>{item.eventName ? <span>{item.eventName}</span> : item.count ? <span>{`확인중 ${item.count}건`}</span> : null}</span>
     <StatusText tone={item.tone}>{item.label}</StatusText>
     <ChevronRight className="home-row-arrow" size={16} aria-hidden />
   </Link>;

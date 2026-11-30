@@ -24,17 +24,32 @@
   thanksDraft  작성 대기 (참석 명단 미업로드). 0개면 줄을 내보내지 않음
   링크는 /follow-up/thank-you?event=행사ID (여러 행사면 발송 기한이 가장 이른 행사)
 
+문의 처리 (문의 답변·모아보기·요청함 화면과 같은 규칙 함수, 읽기만)
+  inquiryReplies     답변 대기 + 검토 대기 문의 수. 그중 접수 + 7영업일 기한 지남(backend/inquiry/rules.py deadline_of)이
+                     하나라도 있으면 danger, 있으면 pending, 0이면 complete
+  departmentReplies  모아보기 '반영 필요' 카드 수 (backend/app/department_replies.py _cases 의 status == reflect).
+                     기한과 상관없이 pending / complete
+  departmentRequests 부서(backend/config/org.json 5개)마다 한 줄: 확인중 요청 수. 그 부서에 회신 기한 지난 요청
+                     (backend/inquiry/department_requests.py overdue)이 있으면 danger. 링크 /requests/collaboration?dept=부서
+  일정 departmentReplyDue  확인중 요청의 회신 기한. 같은 날·같은 부서는 한 줄(count 건). 기한 지남이면 danger.
+                     문의 답변 기한(3·7영업일)은 일정에 넣지 않음
+
 tone 은 frontend/DESIGN_RULES.md 3-2장 (danger / warning / pending / complete / muted).
 """
+import sqlite3
 from datetime import date, timedelta
 
 from fastapi import APIRouter, HTTPException
 
 from backend.app import mail_approvals as ma
+from backend.app.department_replies import _cases as department_cases
 from backend.app.thanks import event_status, load_context, send_by_info
 from backend.app.personal_content import build_personal_content
 from backend.app.personal_mail import event_summaries
+from backend.config import org
 from backend.db.conn import today
+from backend.inquiry import department_requests as dept_rules
+from backend.inquiry import rules as inquiry_rules
 
 router = APIRouter()
 
@@ -44,12 +59,14 @@ PM_HREF = "/follow-up/personal-mail"
 CONTENT_START_DAYS = 7   # 맞춤 콘텐츠 첫 회차 = 첫 행사일 + 7일
 CONTENT_INTERVAL = 14    # 그 뒤 14일마다
 EVENT_LIMIT = 3          # 행사별 후속 진행 표에 보여 줄 행사 수
-DEPARTMENTS = ["영업팀", "콘텐츠팀", "개발팀"]
+INQUIRY_HREF = "/requests/replies"
+DEPT_REPLIES_HREF = "/requests/department-replies"
+REQUESTS_HREF = "/requests/collaboration"
 STAGE = {  # mail_approvals 행사 상태 → (문구, tone)
     "draft": ("작성 대기", "warning"), "review": ("검토 대기", "pending"),
     "scheduled": ("발송 예정", "pending"), "sent": ("발송 완료", "complete"),
 }
-KIND_ORDER = {"thanksDeadline": 0, "personalMailDeadline": 1, "personalContentRound": 2, "eventDay": 3}
+KIND_ORDER = {"thanksDeadline": 0, "personalMailDeadline": 1, "personalContentRound": 2, "departmentReplyDue": 3, "eventDay": 4}
 
 
 def _d(value):
@@ -148,6 +165,60 @@ def _content_recommendations(con, t, round_from, now):
     return [r for r in rows if r["customer"]["id"] not in sent_people]
 
 
+def requests_href(department=None):
+    return f"{REQUESTS_HREF}?dept={department}" if department else REQUESTS_HREF
+
+
+def _calm(count, overdue, calm="pending"):
+    return "danger" if overdue else calm if count else "complete"
+
+
+def _inquiry_work(con, t):
+    """문의 처리 숫자 (문의 답변·모아보기·요청함과 같은 규칙). 표가 없으면 None."""
+    try:
+        dl = inquiry_rules.deadline_rules()
+        open_rows = con.execute("SELECT received_at, status FROM inquiries WHERE status IN ('answer_pending', 'review')").fetchall()
+        requests = con.execute("SELECT * FROM department_requests ORDER BY requested_at, request_id").fetchall()
+        _, cases = department_cases(con)
+    except sqlite3.OperationalError:
+        return None
+    replies_overdue = any(inquiry_rules.deadline_of(date.fromisoformat(r["received_at"][:10]), t, r["status"], dl) == "overdue"
+                          for r in open_rows)
+    checking = [r for r in requests if r["status"] == "checking"]
+    return {"inquiries": len(open_rows), "inquiriesOverdue": replies_overdue,
+            "reflect": sum(1 for c in cases if c["status"] == "reflect"), "checking": checking}
+
+
+def _inquiry_tasks(work):
+    """문의 처리 줄 3종 (문의 답변 1 · 부서 회신 반영 필요 1 · 부서별 요청함 부서마다)."""
+    names = org.department_names()
+    if work is None:
+        reason = "문의 표를 읽지 못했습니다."
+        return [_not_ready("inquiryReplies", INQUIRY_HREF, reason), _not_ready("departmentReplies", DEPT_REPLIES_HREF, reason),
+                *[_not_ready("departmentRequests", requests_href(n), reason, team=n) for n in names]]
+    tasks = [
+        {"key": "inquiryReplies", "href": INQUIRY_HREF, "count": work["inquiries"], "unit": "건",
+         "tone": _calm(work["inquiries"], work["inquiriesOverdue"]), "ready": True},
+        {"key": "departmentReplies", "href": DEPT_REPLIES_HREF, "count": work["reflect"], "unit": "건",
+         "tone": _calm(work["reflect"], False), "ready": True},
+    ]
+    for name in names:
+        rows = [r for r in work["checking"] if r["department"] == name]
+        tasks.append({"key": "departmentRequests", "team": name, "href": requests_href(name), "count": len(rows), "unit": "건",
+                      "tone": _calm(len(rows), any(r["overdue"] for r in rows)), "ready": True})
+    return tasks
+
+
+def _reply_due_schedules(work):
+    """확인중 요청의 회신 기한. 같은 날·같은 부서는 한 줄 + 건수."""
+    groups = {}
+    for r in (work or {}).get("checking", []):
+        groups.setdefault((r["due_date"], r["department"]), []).append(r)
+    return [{"date": due, "kind": "departmentReplyDue", "title": "부서 회신 기한", "department": dept, "label": dept,
+             "count": len(rows), "tone": "danger" if rows[0]["overdue"] else "pending", "overdue": rows[0]["overdue"],
+             "href": requests_href(dept)} for (due, dept), rows in groups.items()]
+
+
 def _sort_key(item, t):
     """① 기한 지난 행사(최근 행사 먼저) → ② 남은 기한이 가까운 순 → ③ 최근 행사 먼저."""
     deadlines = [_d(x["deadline"]) for x in (item["thanks"], item["personalMail"]) if x["status"] != "sent" and x.get("deadline")]
@@ -185,6 +256,10 @@ def dashboard():
         first_day = _d(next(iter(events.values()))["event_date"]) if events else None
         round_day, round_from = _content_round(first_day, t) if first_day else (None, None)
         content = _content_recommendations(con, t, round_from, now) if first_day else []
+        work = _inquiry_work(con, t)
+        if work:  # 기한 지남은 확인중 요청마다 같은 함수로 (요청함 overdue 와 같음)
+            work["checking"] = [{"department": r["department"], "due_date": r["due_date"], "overdue": dept_rules.overdue(r, t)}
+                                for r in work["checking"]]
     finally:
         con.close()
 
@@ -205,9 +280,7 @@ def dashboard():
     tasks.append({"key": "personalContent", "href": "/broadcast/personal-content", "count": len(content), "unit": "건",
                   "tone": "pending" if content else "complete", "ready": True})
     tasks.append(_not_ready("newsletter", "/broadcast/newsletter", "뉴스레터 발송 기록이 DB에 없습니다."))
-    tasks.append(_not_ready("inquiryReplies", "/requests/replies", "문의 데이터가 DB에 없습니다."))
-    tasks.append(_not_ready("departmentReplies", "/requests/department-replies", "부서 회신 데이터가 DB에 없습니다."))
-    tasks += [_not_ready("departmentRequests", "/requests/collaboration", "부서 요청 데이터가 DB에 없습니다.", team=team) for team in DEPARTMENTS]
+    tasks += _inquiry_tasks(work)
 
     # ---- 행사별 후속 진행 ----
     empty_pm = {"status": "sent", "label": "대상 없음", "tone": "muted", "deadline": None, "overdue": False, "total": 0, "done": 0, "pending": 0}
@@ -239,10 +312,11 @@ def dashboard():
     if content and round_day:
         schedules.append({"date": _iso(round_day), "kind": "personalContentRound", "title": "맞춤 콘텐츠 발송 회차",
                           "label": f"추천 {len(content)}건", "tone": "pending", "overdue": False, "href": "/broadcast/personal-content"})
+    schedules += _reply_due_schedules(work)
     for e in upcoming:
         schedules.append({"date": e["event_date"], "kind": "eventDay", "title": "행사 개최", "eventId": e["event_id"],
                           "eventName": e["event_name"], "label": "개최 예정", "tone": "muted", "overdue": False, "href": "/data/events"})
-    schedules.sort(key=lambda x: (x["date"], KIND_ORDER[x["kind"]], x.get("eventId") or ""))
+    schedules.sort(key=lambda x: (x["date"], KIND_ORDER[x["kind"]], x.get("eventId") or "", x.get("department") or ""))
 
     return {"today": t.isoformat(), "tasks": tasks,
             "events": {"total": len(items), "items": items[:EVENT_LIMIT]}, "schedules": schedules}

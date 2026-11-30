@@ -1,6 +1,7 @@
 "use client";
 
 /** 부서별 요청함 (부서 담당자가 보는 화면). 데이터·동작은 components/department-inbox-flow.tsx (API, 안 되면 예시 데이터) */
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowRightLeft, Send, X } from "lucide-react";
@@ -22,7 +23,10 @@ const STATUS_CHIPS: RequestStatus[] = ["checking", "replied", "transferred"];
  * 처음 선택하는 부서 탭. 로그인 붙이기 전까지는 "선택한 부서 탭 = 내 부서"로 보고 그 탭의 요청에 회신·이관한다.
  * 로그인을 붙이면 여기서 로그인 사용자의 부서를 돌려주도록 바꾼다.
  */
-function initialDepartment(): DepartmentName { return "영업"; }
+/** 처음 탭: ?dept=부서 (홈 부서별 요청함 줄에서 들어옴)가 있는 부서면 그 부서, 아니면 영업 */
+function initialDepartment(dept: string | null): DepartmentName {
+  return DEPARTMENTS.find((item) => item.name === dept)?.name ?? "영업";
+}
 
 export function DepartmentInboxPage() {
   return <InboxFlowProvider><InboxScreen /></InboxFlowProvider>;
@@ -31,7 +35,8 @@ export function DepartmentInboxPage() {
 function InboxScreen() {
   const flow = useInboxFlow();
   /** 선택한 부서 탭 = 내 부서 */
-  const [tab, setTab] = useState<DepartmentName>(initialDepartment);
+  const dept = useSearchParams().get("dept");
+  const [tab, setTab] = useState<DepartmentName>(() => initialDepartment(dept));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [status, setStatus] = useState<RequestStatus | "all">("all");
   const [query, setQuery] = useState("");
