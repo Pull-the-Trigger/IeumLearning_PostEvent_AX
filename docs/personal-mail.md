@@ -41,12 +41,12 @@ CSV는 옵션 없이 `python backend/custom_mail/build_mails.py`로 만듭니다
 - 행사 전(행사일 > 기준일) → **행사 전**, 참석 명단 업로드 기록이 없음 → **작성 대기** (CSV에 초안이 있어도 보여 주지 않음).
 - 명단엔 있는데 CSV에 없는 사람은 목록에서 빼고 개수만 `unmatchedCount`로 내려 줍니다. 화면 안내 줄: "참석 명단 n명 중 질문·설문 응답이 있는 m명에게 맞춤 메일을 써요. 나머지는 감사 메일만 받아요."
 
-### 개별 승인 · 일괄 승인
+### 중요 · 선택 승인
 
-- CSV `approval`이 `한 통씩 승인`이면 **개별 승인**, 나머지(`묶음 승인`)는 **일괄 승인**. 이 값은 `backend/pre_question/plan_followups.py`가 정합니다 (대표·임원 직함 `EXEC_TITLES`, 설문 연락 희망).
-- 개별 승인 이유는 같은 `EXEC_TITLES`(import)로 직함을 보고, 설문 Q7 연락 희망과 함께 "대표·임원 직함(전무)", "설문에서 연락을 원함"처럼 보여 줍니다.
-- [승인 후 다음]은 개별·일괄 모두 한 건씩 승인할 수 있습니다. [일괄 승인 n건]은 일괄 승인 대상 중 제외·발송(예정)·이미 승인한 사람을 뺀 나머지만 승인합니다.
-- **승인 취소**: 승인한 사람(발송 전)은 [승인 후 다음] 자리에 [승인 취소]가 떠서 그 사람 승인만 풉니다. 일괄 승인 대상이 모두 승인되면 [일괄 승인 n건]이 [일괄 승인 취소]로 바뀌고, 일괄 승인 대상의 승인만 풉니다 (개별 승인은 그대로). 감사 메일의 [승인 취소](예약·승인 함께 취소)와 뜻이 다릅니다. 예약은 [예약 취소]로 따로 풉니다.
+- CSV `approval`이 `한 통씩 승인`이면 **중요**(API `approvalType: "individual"`), 나머지(`묶음 승인`)는 `"bulk"`. 이 값은 `backend/pre_question/plan_followups.py`가 정합니다 (대표·임원 직함 `EXEC_TITLES`, 설문 연락 희망). 화면에는 "개별 승인/일괄 승인"이라는 말을 쓰지 않고 "중요"만 표시합니다.
+- 중요 이유는 같은 `EXEC_TITLES`(import)로 직함을 보고, 설문 Q7 연락 희망과 함께 "대표·임원 직함(전무)", "설문에서 연락을 원함"처럼 보여 줍니다.
+- 승인은 중요 여부와 상관없이 같습니다. [승인 후 다음]은 한 건씩, **[선택 승인 n건]**은 목록 체크박스로 고른 사람 중 검토 대기(재승인 필요 포함, 제외 아님)만 승인합니다 (`approve-selected`, 나머지는 건너뛰고 `result.skipped`).
+- **승인 취소**: 승인한 사람(발송 전)은 [승인 후 다음] 자리에 [승인 취소]가 떠서 그 사람 승인만 풉니다. 아래 바의 **[승인 취소 n건]**은 아직 발송 예정이 아닌 승인 완료 전체(중요 포함)를 풉니다 (`unapprove-all`). 감사 메일의 [승인 취소](예약·승인 함께 취소)와 뜻이 다릅니다. 예약은 [예약 취소]로 따로 풉니다.
 - **재승인 필요**: 승인한 뒤 제목·본문이 바뀌면(직접 편집, 또는 CSV가 다시 만들어짐) 승인 당시 hash와 달라져 승인이 무효가 됩니다. 사람 목록 배지는 "재승인 필요", 메일 칸·머리 카드 맨 위에 "승인 뒤 내용이 바뀌었어요. 다시 확인하고 승인해 주세요" 안내가 뜨고(카드 안 맨 위에 고정, 감사 메일 info-banner와 같음), 승인 수에서 빠집니다. [초안 복원]으로 승인 때 내용과 같아지면 승인이 다시 유효해집니다.
 - [발송 제외]하면 승인이 풀리고 목록·메일 칸에 "발송 제외" 상태가 보입니다 (감사 메일은 그대로 감). [다시 포함]하면 다시 승인해야 합니다.
 
@@ -125,8 +125,8 @@ DB에 있으면 DB, DB 표를 읽지 못할 때만 `data/processed/profiles.json
 | `GET /personal-mail/{event_id}` | — | 요약 + `recipients[]`(`email, name, company, title, approvalType, approvalReason, approvalTags, branch, branchLabel, questionTopic, status, approved, approvalInvalid, excluded, edited, approvedBy, subject, body, sentenceSource, evidence{…}, warnings[], request{send, dept, due}, validEmail`) + `history[]` + `departments[]` |
 | `POST /personal-mail/{id}/recipients/{email}/approve` | — | 상세 |
 | `POST /personal-mail/{id}/recipients/{email}/unapprove` | — | 상세 + `result.unapproved` (승인 취소, 검토 대기인 사람만. 아니면 409) |
-| `POST /personal-mail/{id}/approve-bulk` | — | 상세 + `result.approved` |
-| `POST /personal-mail/{id}/unapprove-bulk` | — | 상세 + `result.unapproved` (일괄 승인 취소: 일괄 승인 대상만. 없으면 409) |
+| `POST /personal-mail/{id}/approve-selected` | `{emails[]}` | 상세 + `result{approved, skipped}` (선택 승인: 검토 대기만 승인, 나머지는 건너뜀. 빈 목록 400, 승인한 사람 0명이면 409) |
+| `POST /personal-mail/{id}/unapprove-all` | — | 상세 + `result.unapproved` (승인 취소 n건: 검토 대기 중 승인 완료 전체, 중요 포함. 없으면 409) |
 | `PUT /personal-mail/{id}/recipients/{email}/excluded` | `{excluded}` | 상세 |
 | `PUT /personal-mail/{id}/exclusions` | `{excludedEmails[]}` | 상세 (대상 편집 창 [적용]) |
 | `PUT /personal-mail/{id}/recipients/{email}/draft` | `{subject, body}` | 상세 |

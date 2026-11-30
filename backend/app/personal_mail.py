@@ -14,7 +14,8 @@
   실제 메일은 보내지 않고 상태만 기록합니다 (발송 시뮬레이션).
 행사 상태: draft / review(안 보낸 사람이 있음) / scheduled(남은 사람이 모두 예약) / sent(포함한 사람 모두 발송)
 발송 기한: mail_approvals.personal_mail_deadline (행사 다음 날부터 영업일 3일째, 그날 23:59까지). 홈(/dashboard)도 같은 함수.
-개별 승인 = CSV approval '한 통씩 승인' (대표·임원 직함, 설문 연락 희망 — backend/pre_question/plan_followups.py 가 정함). 나머지 일괄 승인.
+중요 = CSV approval '한 통씩 승인' (approvalType individual. 대표·임원 직함, 설문 연락 희망 — backend/pre_question/plan_followups.py 가 정함).
+  화면 승인은 중요 여부와 상관없이 [승인 후 다음](한 명) / [선택 승인](고른 사람) / [승인 취소 n건](승인 완료 전체 해제).
 기존 발송 기록: personal_mail_config.json record_sent 의 행사는 발송 기한 날짜가 기준일 이하이면 받는 사람 모두 발송 완료로 봄
   (감사 메일 events.thanks_mail_sent 처럼 읽을 때 판정, DB 에 쓰지 않음. 원본에 맞춤 메일 발송 칸이 없어 시연용 가정)
 """
@@ -37,7 +38,7 @@ from backend.pre_question.plan_followups import EXEC_TITLES
 
 router = APIRouter()
 
-INDIVIDUAL = "한 통씩 승인"   # CSV approval 값 (화면 표시는 '개별 승인')
+INDIVIDUAL = "한 통씩 승인"   # CSV approval 값 (화면 표시는 '중요')
 BRANCH_LABEL = {   # 화면 이름. SALES·STAFF 는 같은 '담당자 연결' (부서 기본값으로 구분: SALES 영업팀, STAFF 콘텐츠팀)
     "SALES": "담당자 연결", "ARTICLE": "글 안내", "STAFF": "담당자 연결",
     "CUSTOM_TOPIC": "관심 글 추천", "THANKS_ONLY": "감사 메일만",
@@ -288,11 +289,11 @@ def _approval_reason(title, survey):
         reasons.append(f"대표·임원 직함({title})")
     if survey and survey.get("q7_contact_wish") == "Y":
         reasons.append("설문에서 연락을 원함")
-    return " · ".join(reasons) or "개별 확인 대상"
+    return " · ".join(reasons) or "중요 대상"
 
 
 def _approval_tags(title, survey):
-    """개별 승인 배지 옆 짧은 이유: 대표·임원 / 설문 연락 요청 (_approval_reason 과 같은 기준)."""
+    """중요 배지 옆 짧은 이유: 대표·임원 / 설문 연락 요청 (_approval_reason 과 같은 기준)."""
     tags = []
     if any(word in (title or "") for word in EXEC_TITLES):
         tags.append("대표·임원")
@@ -476,6 +477,10 @@ class ExcludedBody(BaseModel):
     excluded: bool
 
 
+class SelectedBody(BaseModel):
+    emails: list[str]
+
+
 class ExclusionsBody(BaseModel):
     excludedEmails: list[str]
 
@@ -514,6 +519,11 @@ def personal_mail_detail(event_id: str):
         con.close()
 
 
+def _approve(con, event_id, email, s, now):
+    """승인 기록: 승인 당시 제목·본문 hash 를 남김 (한 명 승인·선택 승인 공통)."""
+    _upsert(con, event_id, email, now, approved=1, approved_hash=s["hash"], approved_by=current_user_name(), approved_at=now)
+
+
 @router.post("/personal-mail/{event_id}/recipients/{email}/approve")
 def personal_mail_approve(event_id: str, email: str):
     def fn(con, ev, mails, states, now):
@@ -521,7 +531,7 @@ def personal_mail_approve(event_id: str, email: str):
         s = _editable(states, event_id, e, m, now, "다시 승인할")
         if s["excluded"]:
             raise HTTPException(409, "발송 제외한 사람은 승인할 수 없어요. 먼저 [다시 포함]을 눌러 주세요.")
-        _upsert(con, event_id, e, now, approved=1, approved_hash=s["hash"], approved_by=current_user_name(), approved_at=now)
+        _approve(con, event_id, e, s, now)
         return {"approved": 1}
     return _write(event_id, fn)
 
@@ -539,35 +549,43 @@ def personal_mail_unapprove(event_id: str, email: str):
     return _write(event_id, fn)
 
 
-@router.post("/personal-mail/{event_id}/unapprove-bulk")
-def personal_mail_unapprove_bulk(event_id: str):
-    """일괄 승인 취소: 일괄 승인 대상 중 승인한 검토 대기 사람만 해제. 개별 승인 대상은 그대로."""
+@router.post("/personal-mail/{event_id}/approve-selected")
+def personal_mail_approve_selected(event_id: str, body: SelectedBody):
+    """선택 승인: 고른 사람 중 검토 대기(재승인 필요 포함, 제외 아님)만 승인. 나머지는 건너뛰고 skipped 에 개수."""
+    wanted = list(dict.fromkeys(ma.norm_email(e) for e in body.emails))
+    if not wanted:
+        raise HTTPException(400, "승인할 메일을 골라 주세요.")
+
+    def fn(con, ev, mails, states, now):
+        n = 0
+        for e in wanted:
+            if e not in mails:
+                continue
+            s = person_state(mails[e], states.get((event_id, e)), now)
+            if s["excluded"] or s["status"] != "review" or s["approved"]:
+                continue
+            _approve(con, event_id, e, s, now)
+            n += 1
+        if not n:
+            raise HTTPException(409, "승인할 메일이 없어요.")
+        return {"approved": n, "skipped": len(wanted) - n}
+    return _write(event_id, fn)
+
+
+@router.post("/personal-mail/{event_id}/unapprove-all")
+def personal_mail_unapprove_all(event_id: str):
+    """승인 취소 n건: 검토 대기 중 승인 완료(유효)인 사람 전체(중요 포함) 승인 해제. 발송 예정은 [예약 취소]."""
     def fn(con, ev, mails, states, now):
         n = 0
         for e, m in mails.items():
             s = person_state(m, states.get((event_id, e)), now)
-            if s["individual"] or s["status"] != "review" or not (s["approved"] or s["approvalInvalid"]):
+            if s["excluded"] or s["status"] != "review" or not s["approved"]:
                 continue
             _upsert(con, event_id, e, now, approved=0, approved_hash=None, approved_by=None, approved_at=None)
             n += 1
         if not n:
-            raise HTTPException(409, "취소할 일괄 승인이 없어요.")
+            raise HTTPException(409, "취소할 승인이 없어요.")
         return {"unapproved": n}
-    return _write(event_id, fn)
-
-
-@router.post("/personal-mail/{event_id}/approve-bulk")
-def personal_mail_approve_bulk(event_id: str):
-    """일괄 승인: 일괄 승인 대상 중 제외·발송(예정)·이미 승인한 사람을 뺀 나머지. 개별 승인 대상은 건드리지 않음."""
-    def fn(con, ev, mails, states, now):
-        n = 0
-        for e, m in mails.items():
-            s = person_state(m, states.get((event_id, e)), now)
-            if s["individual"] or s["excluded"] or s["status"] != "review" or s["approved"]:
-                continue
-            _upsert(con, event_id, e, now, approved=1, approved_hash=s["hash"], approved_by=current_user_name(), approved_at=now)
-            n += 1
-        return {"approved": n}
     return _write(event_id, fn)
 
 
