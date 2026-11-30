@@ -2,9 +2,9 @@
 
 /** 문의 처리 세 화면(문의 답변 · 부서별 요청함 · 부서 회신 모아보기) 공통 부품 */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CalendarDays, ChevronDown, FileText, Paperclip, Search, X } from "lucide-react";
+import { CalendarDays, ChevronDown, FileText, Paperclip, RotateCcw, Search, X } from "lucide-react";
 import { DatePicker } from "@/components/mail-common";
-import { EMPTY_PERIOD, evidenceRows, isImportant, isPeriodSet, md, recentPeriod, type Attachment, type CaseSubject, type InquiryDeadline, type Period } from "@/lib/inquiry-data";
+import { evidenceRows, isImportant, isPeriodSet, md, recentPeriod, type Attachment, type CaseSubject, type InquiryDeadline, type Period } from "@/lib/inquiry-data";
 
 export const SEARCH_PLACEHOLDER = "고객, 회사, 내용 검색";
 
@@ -15,18 +15,20 @@ export function matchesQuery(query: string, ...fields: (string | undefined)[]) {
   return fields.some((field) => field?.toLowerCase().includes(q));
 }
 
-// ---- 필터 줄: 상태 칩 → (extra) → 검색창 → 기간 → 기한 지남만 보기 ----
+// ---- 필터 줄: 상태 칩 → (extra) → 검색창 → 기간 → 기한 지남만 보기 → ↺(맨 오른쪽) ----
 
 export type ChipOption<K extends string> = { key: K; label: string; count: number };
 
 /** onOverdueOnly 를 안 넘기면 "기한 지남만 보기"를 그리지 않음 (문의 답변은 기한 드롭다운으로 대신함) */
-export function InquiryFilterBar<K extends string>({ chips, active, onChip, extra, query, onQuery, period, onPeriod, periodBasis, overdueOnly = false, onOverdueOnly, overdueCount = 0 }: {
+export function InquiryFilterBar<K extends string>({ chips, active, onChip, extra, query, onQuery, period, onPeriod, periodBasis, overdueOnly = false, onOverdueOnly, overdueCount = 0, onReset, canReset }: {
   chips: ChipOption<K>[]; active: K; onChip: (key: K) => void;
   extra?: React.ReactNode;
   query: string; onQuery: (value: string) => void;
   /** 기간 필터. periodBasis = 팝오버 맨 위 "접수일 기준" 등 */
   period: Period; onPeriod: (value: Period) => void; periodBasis: string;
   overdueOnly?: boolean; onOverdueOnly?: (value: boolean) => void; overdueCount?: number;
+  /** ↺: 그 화면의 필터 전부 처음으로. canReset=false 면 흐리게 */
+  onReset: () => void; canReset: boolean;
 }) {
   return <div className="inquiry-filter-bar">
     <div className="inquiry-chips" role="group" aria-label="상태">
@@ -37,6 +39,7 @@ export function InquiryFilterBar<K extends string>({ chips, active, onChip, extr
       <label className="search-input inquiry-search"><Search size={16} aria-hidden="true" /><input value={query} onChange={(event) => onQuery(event.target.value)} placeholder={SEARCH_PLACEHOLDER} aria-label={SEARCH_PLACEHOLDER} /></label>
       <PeriodFilter value={period} onChange={onPeriod} basis={periodBasis} />
       {onOverdueOnly && <label className="inquiry-overdue-check"><input type="checkbox" checked={overdueOnly} onChange={(event) => onOverdueOnly(event.target.checked)} /> 기한 지남만 보기 <b className={overdueCount ? "" : "is-zero"}>{overdueCount}</b></label>}
+      <button type="button" className="inquiry-reset" onClick={onReset} disabled={!canReset} aria-label="필터 초기화" title="필터 초기화"><RotateCcw size={15} /></button>
     </div>
   </div>;
 }
@@ -55,7 +58,7 @@ function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLE
 
 function periodText(period: Period) { return `${period.from ? md(period.from) : ""} ~ ${period.to ? md(period.to) : ""}`.trim(); }
 
-/** [기간] 버튼 + 팝오버: 최근 7일·30일 / 시작일 ~ 종료일(하나만 골라도 됨) / [초기화] [적용] */
+/** [기간] 버튼 + 팝오버: 최근 7일·30일 / 시작일 ~ 종료일(하나만 골라도 됨) / [적용]. 기간 풀기는 필터 줄 ↺ */
 export function PeriodFilter({ value, onChange, basis }: { value: Period; onChange: (value: Period) => void; basis: string }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Period>(value);
@@ -82,7 +85,6 @@ export function PeriodFilter({ value, onChange, basis }: { value: Period; onChan
       </div>
       {invalid && <p className="inquiry-period-error">시작일이 종료일보다 늦어요.</p>}
       <div className="inquiry-period-actions">
-        <button type="button" className="text-button" onClick={() => { setDraft(EMPTY_PERIOD); onChange(EMPTY_PERIOD); setOpen(false); }}>초기화</button>
         <button type="button" className="primary-button" disabled={invalid} onClick={() => { onChange(draft); setOpen(false); }}>적용</button>
       </div>
     </div>}

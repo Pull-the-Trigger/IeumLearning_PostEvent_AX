@@ -11,7 +11,7 @@ import { useInquiryFlow } from "@/components/inquiry-flow-provider";
 import { PageHeader } from "@/components/page-header";
 import { StatusText } from "@/components/status-text";
 import {
-  CASE_STATUS_LABEL, EMPTY_PERIOD, REPLY_MODE_LABEL, activeRequests, inPeriod, caseStatus, directSummary, md, needsMailAnswer, requestOverdue,
+  CASE_STATUS_LABEL, EMPTY_PERIOD, REPLY_MODE_LABEL, activeRequests, inPeriod, isPeriodSet, caseStatus, directSummary, md, needsMailAnswer, requestOverdue,
   type CaseStatus, type CaseSubject, type DepartmentRequest, type Period,
 } from "@/lib/inquiry-data";
 
@@ -33,6 +33,8 @@ export function DepartmentRepliesPage() {
   const [period, setPeriod] = useState<Period>(EMPTY_PERIOD);
   const focusRef = useRef<HTMLElement>(null);
 
+  const hasFilter = status !== "all" || Boolean(query) || overdueOnly || isPeriodSet(period);
+  const resetFilters = () => { setStatus("all"); setQuery(""); setOverdueOnly(false); setPeriod(EMPTY_PERIOD); };
   const caseIds = [...new Set(flow.requests.map((item) => item.caseId))];
   const cards: CaseCard[] = caseIds.map((id) => {
     const requests = flow.requestsOf(id);
@@ -57,7 +59,7 @@ export function DepartmentRepliesPage() {
     ]} />
     <InquiryFilterBar
       chips={[{ key: "all" as const, label: "전체", count: cards.length }, ...STATUS_CHIPS.map((key) => ({ key, label: CASE_STATUS_LABEL[key], count: count(key) }))]}
-      active={status} onChip={setStatus} query={query} onQuery={setQuery} period={period} onPeriod={setPeriod} periodBasis="요청일 기준 (처음 요청을 보낸 날)" overdueOnly={overdueOnly} onOverdueOnly={setOverdueOnly} overdueCount={overdueCount} />
+      active={status} onChip={setStatus} query={query} onQuery={setQuery} period={period} onPeriod={setPeriod} periodBasis="요청일 기준 (처음 요청을 보낸 날)" overdueOnly={overdueOnly} onOverdueOnly={setOverdueOnly} overdueCount={overdueCount} onReset={resetFilters} canReset={hasFilter} />
 
     {filtered.length === 0 ? <section className="mail-card"><EmptyState message={cards.length ? "조건에 맞는 문의가 없어요. 필터를 바꿔 보세요." : "부서 확인 요청을 보낸 문의가 없어요. 문의 답변에서 [부서 확인 요청]을 보내면 여기에 모여요."} /></section>
       : <div className="inquiry-case-list">{filtered.map((card) => <CaseCardView key={card.id} card={card} focused={card.id === focusId} focusRef={card.id === focusId ? focusRef : undefined} />)}</div>}

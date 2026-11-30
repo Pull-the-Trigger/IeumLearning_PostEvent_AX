@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, RotateCcw, Search, Send, X } from "lucide-react";
+import { Plus, Search, Send, X } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { AttachmentChips, AttachmentPicker, CheckDropdown, CountBoxes, CustomerEvidence, DeadlineBadge, InquiryFilterBar, StarName, matchesQuery } from "@/components/inquiry-common";
 import { useInquiryFlow, type NewInquiryInput } from "@/components/inquiry-flow-provider";
@@ -52,7 +52,8 @@ export function InquiryRepliesPage() {
     && matchesQuery(query, item.name, item.title, item.email, item.company, item.subject, item.body))
     .sort((x, y) => y.receivedAtTime.localeCompare(x.receivedAtTime)); // 접수 일시 최신순
   const selected = filtered.find((item) => item.id === selectedId) ?? filtered[0];
-  const hasDropdownFilter = categories.length + channels.length + deadlines.length > 0 || isPeriodSet(period);
+  const hasFilter = status !== "all" || categories.length + channels.length + deadlines.length > 0 || Boolean(query) || isPeriodSet(period);
+  const resetFilters = () => { setStatus("all"); setCategories([]); setChannels([]); setDeadlines([]); setQuery(""); setPeriod(EMPTY_PERIOD); };
 
   return <div className="mail-page inquiry-page inquiry-replies-page">
     <PageHeader href="/requests/replies" badge="예시 데이터" actions={<button type="button" className="primary-button" onClick={() => setRegisterOpen(true)}><Plus size={15} /> 문의 등록</button>} />
@@ -69,9 +70,8 @@ export function InquiryRepliesPage() {
         <CheckDropdown label="분류" options={INQUIRY_CATEGORIES} selected={categories} onChange={setCategories} />
         <CheckDropdown label="접수 경로" options={INQUIRY_CHANNELS} selected={channels} onChange={setChannels} />
         <CheckDropdown label="기한" options={DEADLINE_OPTIONS} selected={deadlines} onChange={setDeadlines} />
-        <button type="button" className="inquiry-reset" onClick={() => { setCategories([]); setChannels([]); setDeadlines([]); setPeriod(EMPTY_PERIOD); }} disabled={!hasDropdownFilter} aria-label="분류·접수 경로·기한·기간 초기화" title="초기화"><RotateCcw size={15} /></button>
       </div>}
-      query={query} onQuery={setQuery} period={period} onPeriod={setPeriod} periodBasis="접수일 기준" />
+      query={query} onQuery={setQuery} period={period} onPeriod={setPeriod} periodBasis="접수일 기준" onReset={resetFilters} canReset={hasFilter} />
 
     <div className="inquiry-work">
       <section className="mail-card inquiry-list-card" aria-label="문의 목록">

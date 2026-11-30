@@ -11,7 +11,7 @@ import { DatePicker } from "@/components/mail-common";
 import { PageHeader } from "@/components/page-header";
 import { StatusText } from "@/components/status-text";
 import {
-  DEPARTMENTS, DIRECT_RESULTS, REPLY_MODE_LABEL, REQUEST_STATUS_LABEL, REQUEST_STATUS_TONE, SALES_LEAD_LABEL, EMPTY_PERIOD, inPeriod, md, requestOverdue,
+  DEPARTMENTS, DIRECT_RESULTS, REPLY_MODE_LABEL, REQUEST_STATUS_LABEL, REQUEST_STATUS_TONE, SALES_LEAD_LABEL, EMPTY_PERIOD, inPeriod, isPeriodSet, md, requestOverdue,
   type CaseSubject, type DepartmentName, type DepartmentReply, type DepartmentRequest, type DirectResult, type Period, type RequestStatus,
 } from "@/lib/inquiry-data";
 import { useModalClose } from "@/lib/use-modal-close";
@@ -34,6 +34,8 @@ export function DepartmentInboxPage() {
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [period, setPeriod] = useState<Period>(EMPTY_PERIOD);
 
+  const hasFilter = status !== "all" || Boolean(query) || overdueOnly || isPeriodSet(period);
+  const resetFilters = () => { setStatus("all"); setQuery(""); setOverdueOnly(false); setPeriod(EMPTY_PERIOD); };
   const inTab = flow.requests.filter((item) => item.department === tab);
   const count = (statusKey: RequestStatus) => inTab.filter((item) => item.status === statusKey).length;
   const overdueCount = inTab.filter((item) => requestOverdue(item)).length;
@@ -64,7 +66,7 @@ export function DepartmentInboxPage() {
     ]} />
     <InquiryFilterBar
       chips={[{ key: "all" as const, label: "전체", count: inTab.length }, ...STATUS_CHIPS.map((key) => ({ key, label: REQUEST_STATUS_LABEL[key], count: count(key) }))]}
-      active={status} onChip={setStatus} query={query} onQuery={setQuery} period={period} onPeriod={setPeriod} periodBasis="요청일 기준" overdueOnly={overdueOnly} onOverdueOnly={setOverdueOnly} overdueCount={overdueCount} />
+      active={status} onChip={setStatus} query={query} onQuery={setQuery} period={period} onPeriod={setPeriod} periodBasis="요청일 기준" overdueOnly={overdueOnly} onOverdueOnly={setOverdueOnly} overdueCount={overdueCount} onReset={resetFilters} canReset={hasFilter} />
 
     <div className="inquiry-work">
       <section className="mail-card inquiry-list-card" aria-label="요청 목록">

@@ -1402,7 +1402,7 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .inquiry-chips button.active { color: var(--accent); background: var(--active); border-color: var(--accent); }
 .inquiry-chips button.active span { color: var(--accent); }
 .inquiry-filter-row { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; }
-.inquiry-filter-row .inquiry-search { flex: 0 1 240px; min-width: 160px; height: 36px; background: var(--bg-card); border-radius: var(--radius); }
+.inquiry-filter-row .inquiry-search { flex: 1 1 240px; min-width: 240px; height: 36px; background: var(--bg-card); border-radius: var(--radius); }
 .inquiry-filter-row .inquiry-search input { font-size: 13px; }
 .inquiry-overdue-check { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-size: 13px; white-space: nowrap; cursor: pointer; }
 .inquiry-overdue-check input { accent-color: var(--danger); }
