@@ -14,7 +14,7 @@ import { ConfirmDialog, DatePicker } from "@/components/mail-common";
 import { PageHeader } from "@/components/page-header";
 import { SimulationBadge, StatusText } from "@/components/status-text";
 import {
-  DEPARTMENTS, INQUIRY_CATEGORIES, INQUIRY_CHANNELS, INQUIRY_STATUS_LABEL, INQUIRY_STATUS_ORDER, INQUIRY_STATUS_TONE, EMPTY_PERIOD, REPLY_MODE_LABEL, activeRequests, inPeriod, isPeriodSet, addBusinessDays, caseStatus, directSummary, needsMailAnswer, interimText, md, requestOverdue,
+  DEPARTMENTS, INQUIRY_CATEGORIES, INQUIRY_CHANNELS, INQUIRY_STATUS_LABEL, INQUIRY_STATUS_ORDER, INQUIRY_STATUS_TONE, EMPTY_PERIOD, REPLY_MODE_LABEL, activeRequests, inPeriod, isPeriodSet, addBusinessDays, caseStatus, directSummary, needsMailAnswer, readyForReflect, interimText, md, requestOverdue,
   type Attachment, type Attendance, type CaseSubject, type DepartmentName, type DepartmentRequest, type Inquiry, type InquiryCategory, type InquiryDeadline, type InquiryMessage, type InquiryChannel, type InquiryStatus, type Period,
 } from "@/lib/inquiry-data";
 import { useModalClose } from "@/lib/use-modal-close";
@@ -113,6 +113,7 @@ function RepliesScreen() {
 function InquiryDetail({ inquiry, onRequest }: { inquiry: Inquiry; onRequest: () => void }) {
   const flow = useReplyFlow();
   const closure = flow.closures[inquiry.id];
+  const editable = inquiry.status === "answer_pending" || inquiry.status === "review";
   return <section className="inquiry-detail" aria-label="문의 상세">
     <div className="mail-card inquiry-head-card">
       <div className="inquiry-head-who">
@@ -135,7 +136,9 @@ function InquiryDetail({ inquiry, onRequest }: { inquiry: Inquiry; onRequest: ()
 
     <AiCard inquiry={inquiry} onRequest={onRequest} />
 
-    {(inquiry.status === "answer_pending" || inquiry.status === "review") && <DraftCard inquiry={inquiry} reflected={closure?.kind === "reflected"} />}
+    {editable && readyForReflect(flow.requestsOf(inquiry.id), Boolean(closure)) && <div className="info-banner inquiry-reflect-banner"><span>부서 회신이 도착했어요. [답변에 반영]을 누르면 초안에 들어가요.</span></div>}
+    {/* [답변에 반영]으로 초안이 바뀌면 다시 그림 */}
+    {editable && <DraftCard key={closure ? `${closure.kind}-${closure.at}` : "draft"} inquiry={inquiry} reflected={closure?.kind === "reflected"} />}
     {inquiry.status === "department" && <InterimCard inquiry={inquiry} />}
     {inquiry.status === "answered" && (closure?.kind === "direct" ? <DirectContactCard requests={flow.requestsOf(inquiry.id)} /> : <SentAnswerCard inquiry={inquiry} />)}
 
@@ -185,7 +188,7 @@ function AiCard({ inquiry, onRequest }: { inquiry: Inquiry; onRequest: () => voi
         <span>추천 부서: <strong>{inquiry.recommendedDepartment}</strong></span>
         {canRequest && <button type="button" className="secondary-button" onClick={onRequest}>부서 확인 요청</button>}
       </div>
-      : <RequestStatus caseId={inquiry.id} requests={requests} />}
+      : <RequestStatus caseId={inquiry.id} requests={requests} inquiryStatus={inquiry.status} />}
   </div>;
 }
 
@@ -196,11 +199,13 @@ function requestState(item: DepartmentRequest, today: string): { text: string; t
   return { text: "확인중", tone: "is-muted" };
 }
 
-function RequestStatus({ caseId, requests }: { caseId: string; requests: DepartmentRequest[] }) {
+/** 요청 현황. 모두 회신하면 [답변에 반영](메일 답변 필요, 답변 대기·검토 대기일 때) / [답변 완료](모두 직접 연락, 부서 확인중일 때) */
+function RequestStatus({ caseId, requests, inquiryStatus }: { caseId: string; requests: DepartmentRequest[]; inquiryStatus: Inquiry["status"] }) {
   const flow = useReplyFlow();
   const closure = flow.closures[caseId];
   const status = caseStatus(requests, Boolean(closure));
   const mailAnswer = needsMailAnswer(requests);
+  const canAct = mailAnswer ? inquiryStatus === "answer_pending" || inquiryStatus === "review" : inquiryStatus === "department";
   return <div className="inquiry-request-status">
     <div className="inquiry-request-status-head"><strong>요청 현황</strong><Link className="text-button" href={`/requests/department-replies?case=${encodeURIComponent(caseId)}`}>모아보기에서 보기 ›</Link></div>
     <ul className="inquiry-req-list">{requests.map((item) => {
@@ -211,7 +216,7 @@ function RequestStatus({ caseId, requests }: { caseId: string; requests: Departm
       </li>;
     })}</ul>
     {closure ? <p className="inquiry-request-status-foot"><span className="inquiry-req-state is-complete">{closure.kind === "reflected" ? "답변 초안에 반영함" : "부서 직접 연락"} {md(closure.at)}</span></p>
-      : status === "reflect" && <p className="inquiry-request-status-foot">{mailAnswer
+      : status === "reflect" && canAct && <p className="inquiry-request-status-foot">{mailAnswer
         ? <button type="button" className="secondary-button" disabled={flow.busy} onClick={() => flow.reflectCase(caseId)}>답변에 반영</button>
         : <button type="button" className="secondary-button" disabled={flow.busy} onClick={() => flow.closeCase(caseId)}>답변 완료</button>}</p>}
   </div>;

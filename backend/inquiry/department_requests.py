@@ -36,6 +36,12 @@ def needs_mail_answer(rows) -> bool:
                for r in active(rows))
 
 
+def ready_for_review(rows) -> bool:
+    """모든 부서가 회신했고 메일로 답변해야 하는데 아직 반영 안 함 → 문의를 검토 대기로 (회신 보낼 때 자동),
+    문의 답변 화면에 안내 띠 + [답변에 반영] (frontend readyForReflect)."""
+    return all_replied(rows) and needs_mail_answer(rows) and not closure_of(rows)
+
+
 def overdue(row, today: date) -> bool:
     """확인중인데 회신 기한일이 기준일보다 앞."""
     return row["status"] == "checking" and row["due_date"] < today.isoformat()

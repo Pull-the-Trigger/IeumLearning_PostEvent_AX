@@ -1629,6 +1629,7 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .inquiry-attach-chips li small { color: var(--muted); font-size: 12px; }
 .inquiry-attach-chips .icon-button { width: 22px; height: 22px; }
 .inquiry-revision-note { margin: 0 0 12px; }
+.inquiry-reflect-banner { margin: 0; }
 .inquiry-load-error { display: inline-flex; align-items: center; gap: 8px; }
 .inquiry-action-error { margin: 0 0 16px; color: var(--danger); background: var(--danger-bg); }
 .inquiry-action-error > span { flex: 1; min-width: 0; }

@@ -12,7 +12,9 @@
   review --[수정 요청]--> answer_pending (+ 메모)
   answer_pending·review --[부서 확인 요청]--> department 부서 확인중 (--[중간 답변 보내기] 한 번만)
   answer_pending·review --[답변 불필요]--> no_reply
-  department --(모든 부서 회신)--> [답변에 반영] review (정식 초안) / [답변 완료] answered (부서 직접 연락, 메일 안 보냄)
+  department --(모든 부서 회신 + 메일 답변 필요, 요청함 회신 때 자동)--> review (초안 그대로)
+      answer_pending·review --[답변에 반영]--> 상태 그대로, 정식 답변 초안으로 채움 (답변 대기면 다시 검토 요청)
+  department --(모든 부서가 직접 연락: 안내 완료·추가 진행 예정)--> [답변 완료] answered (메일 안 보냄)
 """
 import json
 import re
@@ -396,7 +398,7 @@ def send_interim(inquiry_id: str, body: InterimBody):
 
 
 def _case_requests(con, inquiry_id):
-    """[답변에 반영]·[답변 완료] 공통 검사: 부서 확인중 + 모든 활성 요청 회신 완료 + 아직 안 끝냄. 활성 요청들을 돌려줌."""
+    """[답변에 반영]·[답변 완료] 공통 검사: 모든 활성 요청 회신 완료 + 아직 안 끝냄 (문의 상태는 각 API 가 봄). 요청들을 돌려줌."""
     rows = con.execute("SELECT * FROM department_requests WHERE inquiry_id = ? ORDER BY requested_at, request_id",
                        [inquiry_id]).fetchall()
     if dept_rules.closure_of(rows):
@@ -414,15 +416,16 @@ def _close_requests(con, rows, kind, at):
 
 @router.post("/inquiries/{inquiry_id}/reflect")
 def reflect_replies(inquiry_id: str):
-    """[답변에 반영] 부서 회신(마케팅 팀에 회신·연락 안 닿음)으로 정식 답변 초안 → 검토 대기."""
+    """[답변에 반영] 부서 회신(마케팅 팀에 회신·연락 안 닿음)으로 정식 답변 초안을 채움. 상태는 그대로
+    (모든 부서 회신 때 이미 검토 대기로 바뀜, 반영 전에 수정 요청했으면 답변 대기 그대로 → 다시 검토 요청)."""
     def fn(con, row):
-        _guard(row, ("department",), "부서 확인중인 문의만 답변에 반영할 수 있어요.")
+        _guard(row, EDITABLE, "답변 대기·검토 대기 문의만 답변에 반영할 수 있어요.")
         rows = _case_requests(con, inquiry_id)
         if not dept_rules.needs_mail_answer(rows):
             raise HTTPException(409, "모든 부서가 고객에게 직접 연락했어요. [답변 완료]로 처리해 주세요.")
         at = _now()
         draft = dept_rules.final_draft(row["name"] or "", row["title"] or "", rows, _signature())
-        con.execute("UPDATE inquiries SET status = 'review', draft_body = ?, updated_at = ? WHERE inquiry_id = ?",
+        con.execute("UPDATE inquiries SET draft_body = ?, updated_at = ? WHERE inquiry_id = ?",
                     [draft, at, inquiry_id])
         _close_requests(con, rows, "reflected", at)
     return _write(inquiry_id, fn)

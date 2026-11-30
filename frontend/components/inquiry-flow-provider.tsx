@@ -9,7 +9,7 @@
  */
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import {
-  INQUIRY_TODAY, REQUESTER, directNote, exampleClosures, exampleInquiries, examplePersonalMailCases, exampleRequests, finalDraft, activeRequests,
+  INQUIRY_TODAY, REQUESTER, directNote, exampleClosures, exampleInquiries, examplePersonalMailCases, exampleRequests, finalDraft, activeRequests, readyForReflect,
   type Attachment, type CaseClosure, type CaseSubject, type DepartmentName, type DepartmentReply, type DepartmentRequest, type Inquiry, type InquiryCategory, type InquiryChannel,
 } from "@/lib/inquiry-data";
 
@@ -94,7 +94,15 @@ export function InquiryFlowProvider({ children }: { children: React.ReactNode })
 
     openRequest: (id) => setRequests((list) => list.map((item) => item.id === id && item.unread ? { ...item, unread: false } : item)),
 
-    replyRequest: (id, reply) => setRequests((list) => list.map((item) => item.id === id ? { ...item, status: "replied", reply, repliedAt: INQUIRY_TODAY, unread: false } : item)),
+    /** 회신 뒤 그 문의의 모든 부서가 회신했고 메일 답변이 필요하면 부서 확인중 → 검토 대기 (초안은 그대로, backend reply_request 와 같음) */
+    replyRequest: (id, reply) => {
+      const next = requests.map((item) => item.id === id ? { ...item, status: "replied" as const, reply, repliedAt: INQUIRY_TODAY, unread: false } : item);
+      setRequests(next);
+      const caseId = next.find((item) => item.id === id)?.caseId;
+      if (caseId && readyForReflect(next.filter((item) => item.caseId === caseId), Boolean(closures[caseId]))) {
+        patchInquiry(caseId, (item) => item.status === "department" ? { ...item, status: "review" } : item);
+      }
+    },
 
     transferRequest: (id, to, reason) => setRequests((list) => {
       const source = list.find((item) => item.id === id);
@@ -108,7 +116,8 @@ export function InquiryFlowProvider({ children }: { children: React.ReactNode })
     reflectCase: (caseId) => {
       const caseRequests = requests.filter((item) => item.caseId === caseId);
       const notes = activeRequests(caseRequests).flatMap((item) => item.reply?.mode === "direct" ? [directNote(item.department, item.reply)] : []);
-      patchInquiry(caseId, (item) => ({ ...item, status: "review", draft: finalDraft(item, caseRequests), directNotes: notes.length ? notes : undefined }));
+      // 상태는 그대로 (검토 대기 / 답변 대기), 초안만 정식 답변으로
+      patchInquiry(caseId, (item) => ({ ...item, draft: finalDraft(item, caseRequests), directNotes: notes.length ? notes : undefined }));
       setClosures((map) => ({ ...map, [caseId]: { kind: "reflected", at: INQUIRY_TODAY } }));
     },
 

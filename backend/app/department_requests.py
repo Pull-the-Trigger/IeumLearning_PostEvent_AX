@@ -8,6 +8,8 @@
 상태 흐름 (DESIGN_RULES.md 용어표)
   checking 확인중 --[회신 보내기]--> replied 회신 완료 (마케팅 팀에 회신 / 고객에게 직접 연락)
   checking --[다른 부서로 이관]--> transferred 이관됨 + 받은 부서에 새 요청(확인중, N)
+  회신으로 그 문의의 활성 요청이 전부 회신 완료 + 메일 답변 필요(rules.ready_for_review)가 되면
+  문의를 부서 확인중 → 검토 대기로 바꿈 (초안은 그대로, [답변에 반영]은 사람이 누름)
 """
 import sqlite3
 from datetime import date
@@ -80,6 +82,16 @@ def _checking(row, action):
         raise HTTPException(409, f"확인중인 요청만 {action} 수 있어요.")
 
 
+def _auto_review(con, inquiry_id, at):
+    """모든 부서 회신 + 메일 답변 필요 → 문의 부서 확인중 → 검토 대기 (맞춤 메일 case_id 요청은 문의가 없어서 안 함)."""
+    if not inquiry_id:
+        return
+    rows = con.execute("SELECT * FROM department_requests WHERE inquiry_id = ?", [inquiry_id]).fetchall()
+    if rules.ready_for_review(rows):
+        con.execute("UPDATE inquiries SET status = 'review', updated_at = ? WHERE inquiry_id = ? AND status = 'department'",
+                    [at, inquiry_id])
+
+
 @router.get("/department-requests")
 def list_requests():
     """요청 전체 (부서 상관없이) + 문의 요약 + 기준일."""
@@ -134,6 +146,7 @@ def reply_request(request_id: str, body: ReplyBody):
             [body.mode, body.text.strip() if marketing else None, None if marketing else body.contactedAt,
              None if marketing else body.result, None if marketing else int(body.salesLead),
              None if marketing else body.memo.strip(), at, rules.replier_name(row["department"]), at, request_id])
+        _auto_review(con, row["inquiry_id"], at)
         return [request_id]
     return _write(fn)[0]
 
