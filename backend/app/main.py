@@ -7,14 +7,20 @@
 현재 로그인·접근 제한이 없습니다. 로컬 개발·시연용이며 서버 배포 전 인증이 필요합니다.
 """
 import sqlite3
+import hashlib
+import re
+from collections import Counter
+from datetime import date
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.app.audience import router as audience_router
+from backend.app.audience import role_of, router as audience_router  # 직함 사전은 audience.py 한 곳에서
 from backend.app.personal_content import router as personal_content_router
 from backend.app.personal_mail import router as personal_mail_router
 from backend.app.thanks import router as thanks_router
+from backend.app.sales import router as sales_router
+from backend.app import mail_approvals
 from backend.db.conn import connect, demo_today, read_env, today
 
 DEFAULT_CORS_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
@@ -36,13 +42,14 @@ app.include_router(personal_mail_router)  # 개인 맞춤 메일 화면 (backend
 app.include_router(personal_content_router)  # 개인 맞춤 콘텐츠 화면 (backend/app/personal_content.py)
 app.include_router(audience_router)  # 뉴스레터 수신 대상 + 직함 사전 (backend/app/audience.py)
 app.include_router(thanks_router)  # 감사 메일 승인 (backend/app/thanks.py)
+app.include_router(sales_router)  # 영업 후보 조회 및 행사별 성과 집계 (backend/app/sales.py)
 
 
-def query(sql):
+def query(sql, params=()):
     """요청마다 새로 연결해서 실행하고 닫음 (SQLite 연결은 스레드끼리 같이 쓰지 않음)."""
     con = connect()
     try:
-        return [dict(r) for r in con.execute(sql)]
+        return [dict(r) for r in con.execute(sql, params)]
     except sqlite3.OperationalError as e:
         raise HTTPException(503, f"DB를 읽지 못했습니다 ({e}). python backend/db/load.py 를 먼저 실행해 주세요.")
     finally:
@@ -60,6 +67,243 @@ def drop_none(d):
     return {k: v for k, v in d.items() if v is not None}
 
 
+VALID_EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+
+
+def thank_you_stats(event_id):
+    """감사 메일 초안·승인 상태를 행사성과용으로 집계한다.
+
+    mail_drafts가 참석자 전체를 덮지 못한 경우 완료율을 임의로 계산하지 않고
+    partial로 반환한다. 예약 시각 도래에 따른 sent 판정은 mail_approvals.row_state를
+    그대로 사용하되, 소요 기간과 기한 준수에는 실제 sent_at만 사용한다.
+    """
+    con = connect()
+    try:
+        tables = {
+            row[0] for row in con.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (?, ?)",
+                ("mail_drafts", "mail_approvals"),
+            )
+        }
+        base = {
+            "status": "not_loaded",
+            "dataLoaded": False,
+            "expectedTargetCount": 0,
+            "draftCount": 0,
+            "excludedCount": 0,
+            "targetCount": 0,
+            "completedCount": 0,
+            "pendingCount": 0,
+            "completionRate": None,
+            "sendBy": None,
+            "sendByPassed": None,
+            "sentAt": None,
+            "durationDays": None,
+            "durationStatus": "not_loaded",
+            "deadlineStatus": "not_loaded",
+        }
+        if len(tables) != 2:
+            return base
+
+        expected_rows = con.execute(
+            """
+            SELECT DISTINCT LOWER(TRIM(email)) AS email
+            FROM participation
+            WHERE event_id = ? AND attended = 'Y'
+              AND email IS NOT NULL AND TRIM(email) <> ''
+              AND event_id <> 'E07'
+            """,
+            (event_id,),
+        ).fetchall()
+        expected = sum(bool(VALID_EMAIL.fullmatch(row["email"])) for row in expected_rows)
+        rows = mail_approvals.load_rows(con, "thanks", event_id)
+        now = mail_approvals.now_str()
+        base.update({
+            "dataLoaded": True,
+            "expectedTargetCount": expected,
+            "draftCount": len(rows),
+        })
+        if not rows:
+            if expected == 0:
+                return {**base, "status": "no_targets", "durationStatus": "not_applicable", "deadlineStatus": "not_applicable"}
+            return base
+
+        states = [mail_approvals.row_state(row, now) for row in rows]
+        excluded = sum(state == "excluded" for state, _ in states)
+        sendable = [item for item, (state, _) in zip(rows, states) if state != "excluded"]
+        completed = [item for item, (state, _) in zip(rows, states) if state == "sent"]
+        pending = [item for item, (state, _) in zip(rows, states) if state != "excluded" and state != "sent"]
+        invalid = any(invalid for _, invalid in states)
+        send_by = min((row["send_by"] for row in rows if row["send_by"]), default=None)
+        coverage_complete = len(rows) == expected and expected > 0
+        status = "partial" if not coverage_complete else "review"
+        if coverage_complete:
+            if not sendable:
+                status = "excluded"
+            elif len(completed) == len(sendable):
+                status = "sent"
+            elif completed:
+                status = "in_progress"
+            elif invalid or any(state == "none" for state, _ in states):
+                status = "review"
+            else:
+                status = "scheduled"
+
+        target = len(sendable) if coverage_complete else None
+        completion_rate = round(len(completed) / target * 100, 1) if target else None
+        sent_times = [row["sent_at"] for row in completed if row["sent_at"]]
+        final_sent_at = max(sent_times) if status == "sent" and len(sent_times) == len(completed) and completed else None
+        duration_status = "not_loaded"
+        duration_days = None
+        if not coverage_complete:
+            duration_status = "unknown"
+        elif not sendable:
+            duration_status = "not_applicable"
+        elif status != "sent":
+            duration_status = "in_progress"
+        elif not final_sent_at:
+            duration_status = "unknown"
+        else:
+            event_row = con.execute("SELECT event_date FROM events WHERE event_id = ?", (event_id,)).fetchone()
+            try:
+                duration_days = (date.fromisoformat(final_sent_at[:10]) - date.fromisoformat(event_row["event_date"])).days
+                duration_status = "complete"
+            except (TypeError, ValueError):
+                duration_status = "unknown"
+
+        deadline_status = "unknown"
+        if coverage_complete and not sendable:
+            deadline_status = "not_applicable"
+        elif coverage_complete and send_by:
+            if any(row["sent_at"] and row["sent_at"] > row["send_by"] for row in sendable):
+                deadline_status = "overdue"
+            elif any(not row["sent_at"] for row in sendable):
+                deadline_status = "overdue" if now > send_by else "in_progress"
+            else:
+                deadline_status = "compliant"
+
+        return {
+            **base,
+            "status": status,
+            "excludedCount": excluded,
+            "targetCount": target,
+            "completedCount": len(completed),
+            "pendingCount": len(pending),
+            "completionRate": completion_rate,
+            "sendBy": send_by,
+            "sendByPassed": bool(send_by and now[:16] > send_by),
+            "sentAt": final_sent_at,
+            "durationDays": duration_days,
+            "durationStatus": duration_status,
+            "deadlineStatus": deadline_status,
+        }
+    finally:
+        con.close()
+
+
+def stored_survey_topics(event_id, question_code):
+    """Read persisted Q4/Q5 topics without invoking the LLM on page reads."""
+    field = {"Q4": "q4_helpful_content", "Q5": "q5_wanted_topic"}[question_code]
+    con = connect()
+    try:
+        exists = con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='survey_analysis_items'"
+        ).fetchone()
+        if not exists:
+            return {"status": "not_started", "topics": [], "validResponses": 0}
+        valid = con.execute(
+            f"SELECT COUNT(*) FROM surveys WHERE event_id = ? AND TRIM(COALESCE({field}, '')) <> ''",
+            (event_id,),
+        ).fetchone()[0]
+        rows = con.execute(
+            """
+            SELECT t.topic_name AS label, COUNT(DISTINCT i.response_key) AS count
+            FROM survey_analysis_items i
+            JOIN survey_response_topics rt
+              ON rt.response_key = i.response_key
+             AND rt.question_code = i.question_code
+             AND rt.response_hash = i.successful_hash
+            JOIN survey_topics t ON t.topic_id = rt.topic_id
+            WHERE i.event_id = ? AND i.question_code = ? AND i.status = 'completed'
+            GROUP BY t.topic_id, t.topic_name
+            ORDER BY count DESC, label
+            """,
+            (event_id, question_code),
+        ).fetchall()
+        pending = con.execute(
+            "SELECT COUNT(*) FROM survey_analysis_items WHERE event_id=? AND question_code=? AND status IN ('pending','failed')",
+            (event_id, question_code),
+        ).fetchone()[0]
+        completed = con.execute(
+            "SELECT COUNT(*) FROM survey_analysis_items WHERE event_id=? AND question_code=? AND status = 'completed' AND successful_hash IS NOT NULL",
+            (event_id, question_code),
+        ).fetchone()[0]
+        total_items = con.execute(
+            "SELECT COUNT(*) FROM survey_analysis_items WHERE event_id=? AND question_code=?",
+            (event_id, question_code),
+        ).fetchone()[0]
+        status = "no_responses" if not valid else (
+            "completed" if completed == valid and not pending else
+            "not_started" if total_items == 0 else
+            "failed" if pending and not completed else "partial"
+        )
+        return {
+            "status": status,
+            "validResponses": valid,
+            "topics": [{"label": r["label"], "count": r["count"], "rate": round(r["count"] / valid * 100, 1)} for r in rows] if valid else [],
+        }
+    finally:
+        con.close()
+
+
+QUESTION_TYPE_LABELS = {
+    "Q01": "AI 활용 및 도입 사례", "Q02": "교육 과정 및 대상",
+    "Q03": "보안 및 AI 활용 정책", "Q04": "성과 측정 및 평가",
+    "Q05": "AI 도입 전략 및 로드맵", "Q06": "조직 운영",
+    "Q07": "서비스 세부 사항", "Q08": "기타",
+}
+
+
+def stored_question_types(event_id):
+    """Read persisted Q01~Q08 classifications; never classify on a GET."""
+    con = connect()
+    try:
+        exists = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='question_analysis_items'").fetchone()
+        if not exists:
+            return {"status": "not_started", "validRespondents": 0, "questionInputCount": 0,
+                    "classifiedCount": 0, "unclassifiedCount": 0, "unanalyzedCount": 0,
+                    "topTypes": [], "allTypes": []}
+        rows = con.execute("""SELECT email, pre_question FROM participation
+            WHERE event_id=? AND event_id <> 'E07' AND COALESCE(is_test,0)=0 AND attended='Y'
+              AND TRIM(COALESCE(pre_question,'')) <> ''""", (event_id,)).fetchall()
+        meaningful = [r for r in rows if re.sub(r"[.]$", "", (r[1] or "").strip()).lower() not in {"없음", "없습니다", "없어요", "없다", "none", "na", "-"}]
+        counts = Counter(); classified = unclassified = unanalyzed = 0
+        for row in meaningful:
+            key = hashlib.sha256(f"{event_id}|{row[0].strip().lower()}".encode()).hexdigest()
+            item = con.execute("SELECT status FROM question_analysis_items WHERE response_key=?", (key,)).fetchone()
+            if not item:
+                unanalyzed += 1; continue
+            if item[0] == "unclassified":
+                unclassified += 1; continue
+            if item[0] != "completed":
+                unanalyzed += 1; continue
+            codes = con.execute("SELECT DISTINCT question_code FROM question_response_types WHERE response_key=?", (key,)).fetchall()
+            if not codes:
+                unclassified += 1; continue
+            classified += 1
+            for code, in codes: counts[code] += 1
+        all_types = [{"code": code, "label": QUESTION_TYPE_LABELS[code], "count": counts[code],
+                      "rate": round(counts[code] / len(meaningful) * 100, 1) if meaningful else 0}
+                     for code in QUESTION_TYPE_LABELS]
+        all_types.sort(key=lambda item: (-item["count"], item["code"]))
+        status = "completed" if meaningful and unanalyzed == 0 else ("no_responses" if not meaningful else "partial")
+        return {"status": status, "validRespondents": len(meaningful), "questionInputCount": len(rows),
+                "classifiedCount": classified, "unclassifiedCount": unclassified, "unanalyzedCount": unanalyzed,
+                "topTypes": [item for item in all_types if item["count"] > 0][:3], "allTypes": all_types}
+    finally:
+        con.close()
+
+
 @app.get("/health")
 def health():
     query("SELECT COUNT(*) FROM events")
@@ -74,6 +318,136 @@ def events():
                thanks_mail_date AS thanksMailDate, survey_count AS surveyCount, note
         FROM events ORDER BY event_id
     """)
+
+
+@app.get("/event-performance/{event_id}")
+def event_performance(event_id: str):
+    """행사성과 확인 화면의 01~03 영역에 필요한 DB 집계와 원자료를 반환합니다."""
+    event_rows = query("""
+        SELECT event_id AS eventId, event_name AS eventName, event_date AS eventDate,
+               event_type AS eventType, applied_count AS appliedCount,
+               attended_count AS attendedCount, survey_count AS surveyCount
+        FROM events WHERE event_id = ?
+    """, (event_id,))
+    if not event_rows:
+        raise HTTPException(404, "행사를 찾을 수 없습니다.")
+
+    event = event_rows[0]
+    event["surveyResponseCount"] = query("""
+        SELECT COUNT(*) AS count FROM surveys WHERE event_id = ?
+    """, (event_id,))[0]["count"]
+    event["surveyIdentifiedCount"] = query("""
+        SELECT COUNT(*) AS count FROM surveys
+        WHERE event_id = ?
+          AND matched = 'Y'
+    """, (event_id,))[0]["count"]
+    event["surveyAnonymousCount"] = query("""
+        SELECT COUNT(*) AS count FROM surveys
+        WHERE event_id = ?
+          AND (email IS NULL OR TRIM(email) = '')
+    """, (event_id,))[0]["count"]
+    event["surveyStats"] = query("""
+        SELECT
+          AVG(q1_satisfaction) AS q1Average,
+          AVG(q2_helpfulness) AS q2Average,
+          AVG(q3_recommend) AS q3Average,
+          SUM(CASE WHEN q3_recommend >= 9 THEN 1 ELSE 0 END) AS q3Promoter,
+          SUM(CASE WHEN q3_recommend BETWEEN 7 AND 8 THEN 1 ELSE 0 END) AS q3Neutral,
+          SUM(CASE WHEN q3_recommend <= 6 THEN 1 ELSE 0 END) AS q3Detractor,
+          COALESCE(SUM(CASE WHEN q6_adoption IN ('Y', 'REVIEW', 'N') THEN 1 ELSE 0 END), 0) AS adoptionValid,
+          COALESCE(SUM(CASE WHEN q6_adoption = 'Y' THEN 1 ELSE 0 END), 0) AS adoptionYes,
+          COALESCE(SUM(CASE WHEN q6_adoption = 'REVIEW' THEN 1 ELSE 0 END), 0) AS adoptionReview,
+          COALESCE(SUM(CASE WHEN q6_adoption = 'N' THEN 1 ELSE 0 END), 0) AS adoptionNo,
+          COALESCE(SUM(CASE WHEN q7_contact_wish IN ('Y', 'N') THEN 1 ELSE 0 END), 0) AS contactValid,
+          COALESCE(SUM(CASE WHEN q7_contact_wish = 'Y' THEN 1 ELSE 0 END), 0) AS contactYes,
+          COALESCE(SUM(CASE WHEN q7_contact_wish = 'N' THEN 1 ELSE 0 END), 0) AS contactNo,
+          COALESCE(SUM(CASE WHEN q7_contact_wish = 'Y'
+                AND (email IS NULL OR TRIM(email) = '' OR matched <> 'Y')
+              THEN 1 ELSE 0 END), 0) AS contactNeedsVerification
+        FROM surveys WHERE event_id = ?
+    """, (event_id,))[0]
+    event["q4TopicAnalysis"] = stored_survey_topics(event_id, "Q4")
+    event["q5TopicAnalysis"] = stored_survey_topics(event_id, "Q5")
+    event["questionTypeAnalysis"] = stored_question_types(event_id)
+    event["thankYouStats"] = thank_you_stats(event_id)
+    # Keep the existing frontend field as a compatibility alias. It now contains
+    # persisted semantic topics when analysis has completed, never raw phrases.
+    event["positiveFactors"] = event["q4TopicAnalysis"]["topics"]
+    event["futureTopics"] = event["q5TopicAnalysis"]["topics"]
+    event["customerStats"] = query("""
+        SELECT
+          COUNT(DISTINCT CASE WHEN c.company_key IS NOT NULL AND co.company_key IS NOT NULL THEN c.company_key END) AS companyCount,
+          COUNT(DISTINCT CASE WHEN NOT EXISTS (
+            SELECT 1
+            FROM participation prior
+            JOIN events prior_event ON prior_event.event_id = prior.event_id
+            WHERE prior.email = p.email
+              AND prior.attended = 'Y'
+              AND prior_event.event_date < current_event.event_date
+              AND prior_event.event_id <> 'E07'
+          ) THEN p.email END) AS firstParticipationCount,
+          COUNT(DISTINCT CASE WHEN EXISTS (
+            SELECT 1
+            FROM participation prior
+            JOIN events prior_event ON prior_event.event_id = prior.event_id
+            WHERE prior.email = p.email
+              AND prior.attended = 'Y'
+              AND prior_event.event_date < current_event.event_date
+              AND prior_event.event_id <> 'E07'
+          ) THEN p.email END) AS returningParticipationCount,
+          COUNT(DISTINCT CASE WHEN p.consent = 'Y' THEN p.email END) AS consentCount
+        FROM participation p
+        JOIN events current_event ON current_event.event_id = p.event_id
+        LEFT JOIN customers c ON c.email = p.email
+        LEFT JOIN companies co ON co.company_key = c.company_key
+        WHERE p.event_id = ?
+          AND p.event_id <> 'E07'
+          AND p.attended = 'Y'
+    """, (event_id,))[0]
+    attendee_titles = query("""
+        SELECT email, title
+        FROM participation
+        WHERE event_id = ?
+          AND event_id <> 'E07'
+          AND attended = 'Y'
+          AND COALESCE(is_test, 0) = 0
+        ORDER BY source_row
+    """, (event_id,))
+    role_by_email = {}
+    for attendee in attendee_titles:
+        role_by_email.setdefault(attendee["email"], role_of(attendee.get("title")))
+    role_counts = Counter(role_by_email.values())
+    attendee_total = len(role_by_email)
+    event["roleDistribution"] = [
+        {"label": label, "count": count, "rate": round(count / attendee_total * 100, 1)}
+        for label, count in sorted(role_counts.items(), key=lambda item: (-item[1], item[0]))
+        if count > 0
+    ] if attendee_total else []
+    event["surveyResponses"] = query("""
+        SELECT survey_id AS responseId, event_id AS eventId, response_date AS responseDate,
+               q1_satisfaction AS q1, q2_helpfulness AS q2, q3_recommend AS q3,
+               q4_helpful_content AS q4, q5_wanted_topic AS q5,
+               q6_adoption AS q6, q7_contact_wish AS q7, email,
+               matched = 'Y' AS identified
+        FROM surveys WHERE event_id = ? ORDER BY response_date, survey_id
+    """, (event_id,))
+    event["recipients"] = query("""
+        WITH attendance AS (
+          SELECT email, SUM(attended = 'Y') AS attendanceCount
+          FROM participation GROUP BY email
+        )
+        SELECT p.email AS id, p.name, p.company, p.title, p.email,
+               p.attended = 'Y' AS attended, COALESCE(p.consent, 'UNKNOWN') AS consent,
+               a.attendanceCount, s.survey_id IS NOT NULL AS surveyResponded,
+               p.pre_question AS preQuestion, p.event_id AS eventId
+        FROM participation p
+        JOIN attendance a ON a.email = p.email
+        LEFT JOIN surveys s ON s.event_id = p.event_id AND s.email = p.email
+        WHERE p.event_id = ?
+          AND p.attended = 'Y'
+        ORDER BY p.source_row
+    """, (event_id,))
+    return event
 
 
 @app.get("/customers")

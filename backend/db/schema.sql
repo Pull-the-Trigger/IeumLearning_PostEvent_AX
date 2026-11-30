@@ -154,3 +154,221 @@ CREATE INDEX IF NOT EXISTS idx_surveys_email         ON surveys (email);
 CREATE INDEX IF NOT EXISTS idx_interactions_event_id ON interactions (event_id);
 CREATE INDEX IF NOT EXISTS idx_interactions_email    ON interactions (email);
 CREATE INDEX IF NOT EXISTS idx_mail_drafts_type_event ON mail_drafts (mail_type, event_id);
+
+-- Q4/Q5 free-text topic analysis. These tables are intentionally outside the
+-- core reload set in backend/db/load.py so a data reload does not erase analysis.
+CREATE TABLE IF NOT EXISTS survey_analysis_runs (
+    run_id TEXT PRIMARY KEY,
+    analysis_version TEXT NOT NULL,
+    model TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('running', 'completed', 'partial', 'failed')),
+    requested_count INTEGER NOT NULL DEFAULT 0,
+    analyzed_count INTEGER NOT NULL DEFAULT 0,
+    failed_count INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL,
+    completed_at TEXT,
+    error TEXT
+);
+
+CREATE TABLE IF NOT EXISTS survey_topics (
+    topic_id TEXT PRIMARY KEY,
+    question_code TEXT NOT NULL CHECK (question_code IN ('Q4', 'Q5')),
+    topic_key TEXT NOT NULL,
+    topic_name TEXT NOT NULL,
+    normalized_name TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at TEXT NOT NULL,
+    last_seen_run_id TEXT REFERENCES survey_analysis_runs (run_id),
+    UNIQUE (question_code, normalized_name)
+);
+
+CREATE TABLE IF NOT EXISTS survey_analysis_items (
+    response_key TEXT NOT NULL,
+    event_id TEXT NOT NULL REFERENCES events (event_id),
+    question_code TEXT NOT NULL CHECK (question_code IN ('Q4', 'Q5')),
+    survey_id TEXT,
+    response_hash TEXT NOT NULL,
+    successful_hash TEXT,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'completed', 'failed', 'empty')),
+    stable_identity INTEGER NOT NULL DEFAULT 1 CHECK (stable_identity IN (0, 1)),
+    run_id TEXT NOT NULL REFERENCES survey_analysis_runs (run_id),
+    error TEXT,
+    analyzed_at TEXT,
+    PRIMARY KEY (response_key, question_code)
+);
+
+CREATE TABLE IF NOT EXISTS survey_response_topics (
+    response_key TEXT NOT NULL,
+    question_code TEXT NOT NULL CHECK (question_code IN ('Q4', 'Q5')),
+    response_hash TEXT NOT NULL,
+    topic_id TEXT NOT NULL REFERENCES survey_topics (topic_id),
+    confidence REAL,
+    is_primary INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0, 1)),
+    run_id TEXT NOT NULL REFERENCES survey_analysis_runs (run_id),
+    PRIMARY KEY (response_key, question_code, response_hash, topic_id),
+    FOREIGN KEY (response_key, question_code)
+        REFERENCES survey_analysis_items (response_key, question_code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_survey_analysis_items_event_question
+    ON survey_analysis_items (event_id, question_code, status);
+CREATE INDEX IF NOT EXISTS idx_survey_response_topics_topic
+    ON survey_response_topics (topic_id);
+
+-- Deterministic Q01~Q08 pre-question classification. These tables are outside
+-- the core reload set so classification history survives data reloads.
+CREATE TABLE IF NOT EXISTS question_analysis_runs (
+    run_id TEXT PRIMARY KEY,
+    analysis_version TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('running','completed','partial','failed')),
+    requested_count INTEGER NOT NULL DEFAULT 0,
+    classified_count INTEGER NOT NULL DEFAULT 0,
+    unclassified_count INTEGER NOT NULL DEFAULT 0,
+    failed_count INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL,
+    completed_at TEXT,
+    error TEXT
+);
+CREATE TABLE IF NOT EXISTS question_analysis_items (
+    response_key TEXT PRIMARY KEY,
+    event_id TEXT NOT NULL REFERENCES events (event_id),
+    email_hash TEXT NOT NULL,
+    question_hash TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending','completed','unclassified','failed','empty')),
+    stable_identity INTEGER NOT NULL DEFAULT 1 CHECK (stable_identity IN (0,1)),
+    run_id TEXT NOT NULL REFERENCES question_analysis_runs (run_id),
+    error TEXT,
+    analyzed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS question_response_types (
+    response_key TEXT NOT NULL REFERENCES question_analysis_items (response_key),
+    question_code TEXT NOT NULL CHECK (question_code IN ('Q01','Q02','Q03','Q04','Q05','Q06','Q07','Q08')),
+    question_hash TEXT NOT NULL,
+    source TEXT NOT NULL CHECK (source IN ('rule','llm')),
+    run_id TEXT NOT NULL REFERENCES question_analysis_runs (run_id),
+    PRIMARY KEY (response_key, question_code, question_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_question_items_event_status
+    ON question_analysis_items (event_id, status);
+CREATE INDEX IF NOT EXISTS idx_question_types_code
+    ON question_response_types (question_code);
+
+-- 영업 후보 및 처리 이력. 생성 결과와 운영 처리 상태를 분리한다.
+-- SALES_MANAGEMENT_SCHEMA_START
+CREATE TABLE IF NOT EXISTS sales_candidates (
+    candidate_id TEXT PRIMARY KEY,
+    event_id TEXT REFERENCES events (event_id),
+    customer_email TEXT REFERENCES customers (email),
+    company_key TEXT REFERENCES companies (company_key),
+    source_type TEXT NOT NULL,
+    sales_status_raw TEXT NOT NULL,
+    contact_mode_raw TEXT NOT NULL,
+    contact_due_raw TEXT,
+    assigned_staff_raw TEXT,
+    staff_email_raw TEXT,
+    previous_event TEXT,
+    previous_candidate_id TEXT REFERENCES sales_candidates (candidate_id),
+    past_contacts_raw TEXT,
+    sent_article_raw TEXT,
+    sales_triggers_raw TEXT NOT NULL,
+    prerequisite_status TEXT NOT NULL CHECK (prerequisite_status IN ('waiting','reviewable','hold')) DEFAULT 'waiting',
+    handoff_status TEXT NOT NULL CHECK (handoff_status IN ('review_pending','transferred','excluded')) DEFAULT 'review_pending',
+    contact_status TEXT NOT NULL CHECK (contact_status IN ('not_applicable','reply_pending','contact_pending','contact_completed')) DEFAULT 'not_applicable',
+    current_assignee TEXT,
+    current_contact_due TEXT,
+    transferred_at TEXT,
+    contacted_at TEXT,
+    exclusion_reason TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (event_id, customer_email)
+);
+
+CREATE TABLE IF NOT EXISTS sales_candidate_evidence (
+    evidence_id TEXT PRIMARY KEY,
+    candidate_id TEXT NOT NULL REFERENCES sales_candidates (candidate_id),
+    source_type TEXT NOT NULL CHECK (source_type IN ('pre_question','survey_adoption','survey_contact_wish','interaction','inquiry','manual')),
+    source_record_key TEXT,
+    reason_text TEXT NOT NULL,
+    response_hash TEXT NOT NULL,
+    source_payload_json TEXT,
+    source_response_hash TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (candidate_id, source_type, response_hash)
+);
+
+CREATE TABLE IF NOT EXISTS sales_evidence_types (
+    evidence_id TEXT NOT NULL REFERENCES sales_candidate_evidence (evidence_id) ON DELETE CASCADE,
+    type_code TEXT NOT NULL CHECK (type_code IN ('S01','S02','S03','S04','S05','S06')),
+    classification_status TEXT NOT NULL CHECK (classification_status IN ('pending','classified','unclassified')) DEFAULT 'pending',
+    classification_method TEXT CHECK (classification_method IN ('rule','llm','manual')),
+    classification_reason TEXT,
+    classified_at TEXT,
+    PRIMARY KEY (evidence_id, type_code)
+);
+
+-- SALES_DEMAND_ANALYSIS_SCHEMA_START
+-- S01~S06 분석 실행과 응답별 상태를 매핑 테이블과 분리해 보존한다.
+CREATE TABLE IF NOT EXISTS sales_demand_analysis_runs (
+    run_id TEXT PRIMARY KEY,
+    analysis_version TEXT NOT NULL,
+    model TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('running','completed','partial','failed')),
+    requested_count INTEGER NOT NULL DEFAULT 0,
+    rule_count INTEGER NOT NULL DEFAULT 0,
+    llm_count INTEGER NOT NULL DEFAULT 0,
+    llm_calls INTEGER NOT NULL DEFAULT 0,
+    completed_count INTEGER NOT NULL DEFAULT 0,
+    no_match_count INTEGER NOT NULL DEFAULT 0,
+    needs_review_count INTEGER NOT NULL DEFAULT 0,
+    failed_count INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL,
+    completed_at TEXT,
+    error TEXT
+);
+
+CREATE TABLE IF NOT EXISTS sales_demand_analysis_items (
+    analysis_item_id TEXT PRIMARY KEY,
+    evidence_id TEXT NOT NULL REFERENCES sales_candidate_evidence (evidence_id),
+    response_hash TEXT NOT NULL,
+    analysis_version TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending','completed','no_match','needs_review','failed')),
+    classification_method TEXT NOT NULL CHECK (classification_method IN ('rule','llm','manual')),
+    run_id TEXT NOT NULL REFERENCES sales_demand_analysis_runs (run_id),
+    type_codes_json TEXT NOT NULL DEFAULT '[]',
+    classification_reason TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (evidence_id, analysis_version, response_hash)
+);
+
+CREATE INDEX IF NOT EXISTS idx_sales_demand_items_status
+    ON sales_demand_analysis_items (status, analysis_version);
+CREATE INDEX IF NOT EXISTS idx_sales_demand_items_evidence
+    ON sales_demand_analysis_items (evidence_id, response_hash);
+
+CREATE TABLE IF NOT EXISTS sales_activities (
+    activity_id TEXT PRIMARY KEY,
+    candidate_id TEXT NOT NULL REFERENCES sales_candidates (candidate_id),
+    activity_type TEXT NOT NULL CHECK (activity_type IN ('review','assign','handoff','exclude','reopen','customer_reply','new_inquiry','due_date_changed','contact_completed')),
+    occurred_at TEXT NOT NULL,
+    actor TEXT,
+    contact_method TEXT,
+    body TEXT,
+    result TEXT,
+    previous_status TEXT,
+    new_status TEXT,
+    execution_mode TEXT NOT NULL CHECK (execution_mode IN ('actual','mock')),
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_sales_candidates_event_status
+    ON sales_candidates (event_id, handoff_status, prerequisite_status);
+CREATE INDEX IF NOT EXISTS idx_sales_candidates_customer
+    ON sales_candidates (customer_email);
+CREATE INDEX IF NOT EXISTS idx_sales_evidence_candidate
+    ON sales_candidate_evidence (candidate_id);
+CREATE INDEX IF NOT EXISTS idx_sales_activities_candidate_time
+    ON sales_activities (candidate_id, occurred_at);

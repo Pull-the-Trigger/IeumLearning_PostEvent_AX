@@ -19,20 +19,25 @@ DEFAULT_DB_PATH = ROOT / "data" / "processed" / "ieum.db"
 TZ = ZoneInfo("Asia/Seoul")
 
 
-def read_env(name):
+def read_env(name, prefer_file=False):
     """환경변수 → .env 순서로 찾음. 없거나 빈 값이면 None."""
+    def from_file():
+        if not ENV_PATH.exists():
+            return None
+        for line in ENV_PATH.read_text(encoding="utf-8-sig").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            if k.strip() == name:
+                return v.strip().strip('"').strip("'") or None
+        return None
+
+    if prefer_file:
+        return from_file() or os.environ.get(name)
     if os.environ.get(name):
         return os.environ[name]
-    if not ENV_PATH.exists():
-        return None
-    for line in ENV_PATH.read_text(encoding="utf-8-sig").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        if k.strip() == name:
-            return v.strip().strip('"').strip("'") or None
-    return None
+    return from_file()
 
 
 def demo_today():
