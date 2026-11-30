@@ -1553,3 +1553,21 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .inquiry-result-options input { accent-color: var(--accent); }
 .inquiry-modal-sm { width: min(560px, 94vw); }
 @media (max-width: 680px) { .inquiry-mode-buttons { grid-template-columns: 1fr; } }
+
+/* ===== 부서 회신 모아보기 ===== */
+.inquiry-case-list { display: flex; flex-direction: column; gap: 12px; }
+.inquiry-case-card { margin-bottom: 0; }
+.inquiry-case-card.is-focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--active); }
+.inquiry-case-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.inquiry-case-head > div { min-width: 0; }
+.inquiry-case-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0; }
+.inquiry-case-who strong { color: var(--heading); font-size: 15px; }
+.inquiry-case-who span { color: var(--muted); font-size: 13px; }
+.inquiry-case-text { margin: 4px 0 0; overflow: hidden; color: var(--text-secondary); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.inquiry-case-rows { margin: 12px 0 0; padding: 0; list-style: none; }
+.inquiry-case-rows li { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; align-items: baseline; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border-subtle); font-size: 14px; }
+.inquiry-case-rows strong { color: var(--heading); }
+.inquiry-case-rows span { min-width: 0; color: var(--text); line-height: 1.6; }
+.inquiry-case-rows em { color: var(--muted); font-style: normal; }
+.inquiry-case-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+@media (max-width: 680px) { .inquiry-case-rows li { grid-template-columns: 1fr; gap: 4px; } }
