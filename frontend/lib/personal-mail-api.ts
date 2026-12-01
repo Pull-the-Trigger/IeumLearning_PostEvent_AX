@@ -20,7 +20,7 @@ export type PersonalMailSummary = {
   scheduledCount: number; sentCount: number; pendingCount: number;
   /** 'YYYY-MM-DD 23:59' (행사 다음 날부터 영업일 7일째) */
   sendBy: string | null; sendByPassed: boolean | null; scheduledAt?: string; sentAt?: string;
-  /** 발송 완료 근거: 이 화면 승인(approval) / 기존 발송 기록(record, backend/app/personal_mail_config.json) */
+  /** 발송 완료 근거: 이 화면 승인(approval) / 기존 발송 기록(record, 행사별 설정 event_mail_settings.personal_mail_record_sent) */
   sentSource?: "approval" | "record" | null;
 };
 

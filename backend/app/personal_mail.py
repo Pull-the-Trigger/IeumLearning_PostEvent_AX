@@ -22,7 +22,7 @@
   지금 발송 = 발송 트랜잭션 안에서, 예약 발송 = 예약 시각이 지난 뒤 처음 읽을 때 sync_personal_requests (requested_at = 예약 시각).
   회신 기한 = request_due 가 발송일 이후면 그 값, 아니면 발송일 + 3영업일 (주말·org.json holidays 제외).
   발송 전·예약 취소·발송 제외·기존 발송 기록 행사는 만들지 않음. 요청함·모아보기의 고객 요약은 request_subjects.
-기존 발송 기록: personal_mail_config.json record_sent 의 행사는 발송 기한 날짜가 기준일 이하이면 받는 사람 모두 발송 완료로 봄
+기존 발송 기록: 행사별 설정 event_mail_settings.personal_mail_record_sent = 'Y' 인 행사는 발송 기한 날짜가 기준일 이하이면 받는 사람 모두 발송 완료로 봄
   (감사 메일 events.thanks_mail_sent 처럼 읽을 때 판정, DB 에 쓰지 않음. 원본에 맞춤 메일 발송 칸이 없어 시연용 가정)
 """
 import csv
@@ -52,7 +52,6 @@ BRANCH_LABEL = {   # 화면 이름. SALES·STAFF 는 같은 '담당자 연결' (
     "SALES": "담당자 연결", "ARTICLE": "글 안내", "STAFF": "담당자 연결",
     "CUSTOM_TOPIC": "관심 글 추천", "THANKS_ONLY": "감사 메일만",
 }
-CONFIG_PATH = Path(__file__).resolve().parent / "personal_mail_config.json"
 ADOPTION_LABEL = {"Y": "예", "REVIEW": "검토 중", "N": "아니오"}
 YES_NO_LABEL = {"Y": "예", "N": "아니오"}
 VALID_EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
@@ -98,17 +97,15 @@ def question_topic(question):
 
 # ---- 재료 읽기 ----
 
-def record_sent_events():
-    """기존 발송 기록으로 볼 행사 ID (personal_mail_config.json record_sent). 파일이 없으면 빈 집합."""
-    try:
-        return set(json.loads(CONFIG_PATH.read_text(encoding="utf-8")).get("record_sent", []))
-    except FileNotFoundError:
-        return set()
+def record_sent_events(con):
+    """기존 발송 기록으로 볼 행사 ID (행사별 설정 event_mail_settings.personal_mail_record_sent, 새 행사는 아님)."""
+    return {r[0] for r in con.execute(
+        "SELECT event_id FROM event_mail_settings WHERE personal_mail_record_sent = 'Y'")}
 
 
-def _record_day(ev, t):
+def _record_day(con, ev, t):
     """기존 발송 기록 행사이고 발송 기한 날짜가 기준일 이하이면 그 날짜('YYYY-MM-DD'), 아니면 None."""
-    if ev["event_id"] not in record_sent_events():
+    if ev["event_id"] not in record_sent_events(con):
         return None
     day = ma.personal_mail_deadline(ev["event_date"])
     return day.isoformat() if day and day <= t else None
@@ -204,11 +201,11 @@ def _matched(csv_mails, attended, event_id):
     return pairs, len(people) - len(pairs)
 
 
-def _event_summary(ev, upload, pairs, unmatched, states, t, now):
+def _event_summary(con, ev, upload, pairs, unmatched, states, t, now):
     phase = "before" if ev["event_date"][:10] > t.isoformat() else "after"
     ready = phase == "after" and upload is not None
     people = [person_state(m, states.get((ev["event_id"], email)), now) for email, m, _ in pairs] if ready else []
-    record = _record_day(ev, t) if ready else None
+    record = _record_day(con, ev, t) if ready else None
     if record:
         for p in people:
             if not p["excluded"]:
@@ -259,7 +256,7 @@ def event_summaries(con, t=None, now=None, csv_mails=None):
     out = []
     for ev in _events(con):
         pairs, unmatched = _matched(csv_mails, attended, ev["event_id"])
-        out.append(_event_summary(ev, uploads.get(ev["event_id"]), pairs, unmatched, states, t, now))
+        out.append(_event_summary(con, ev, uploads.get(ev["event_id"]), pairs, unmatched, states, t, now))
     return out
 
 
@@ -339,7 +336,7 @@ def _warnings(m):
 
 def _recipient(con, ev, email, m, p, st, now, t, cache):
     s = person_state(m, st, now)
-    if _record_day(ev, t) and not s["excluded"]:
+    if _record_day(con, ev, t) and not s["excluded"]:
         s.update(status="sent", approved=False, approvalInvalid=False)
     branch = m["branch"]
     found = _evidence_db(con, ev["event_id"], email, t)
@@ -420,13 +417,13 @@ def _context(con, event_id):
 def _detail(con, event_id):
     now, t = ma.now_str(), today()
     ev, pairs, unmatched, upload, states = _context(con, event_id)
-    out = _event_summary(ev, upload, pairs, unmatched, states, t, now)
+    out = _event_summary(con, ev, upload, pairs, unmatched, states, t, now)
     ready = out["phase"] == "after" and out["attendanceUploaded"]
     cache = {}
     recipients = [_recipient(con, ev, email, m, p, states.get((event_id, email)), now, t, cache)
                   for email, m, p in pairs] if ready else []
     out["recipients"] = recipients
-    out["history"] = _history(pairs, states, event_id, now, _record_day(ev, t)) if ready else []
+    out["history"] = _history(pairs, states, event_id, now, _record_day(con, ev, t)) if ready else []
     out["departments"] = org.department_names()
     return out
 
@@ -513,7 +510,7 @@ def sync_personal_requests(con):
         for r in rows:
             ev, m = events.get(r["event_id"]), csv_mails.get((r["event_id"], r["email"]))
             p = attended.get(r["event_id"], {}).get(r["email"])
-            if not ev or not m or p is None or _record_day(ev, t):
+            if not ev or not m or p is None or _record_day(con, ev, t):
                 continue
             made += _create_request(con, r["event_id"], r["email"], m, p, r, r["scheduled_at"])
         con.execute("COMMIT")
@@ -578,7 +575,7 @@ def _writable(con, event_id, now):
         raise HTTPException(409, "아직 열리지 않은 행사예요.")
     if upload is None:
         raise HTTPException(409, "참석 명단이 아직 업로드되지 않았어요. 감사 메일에서 참석 명단을 먼저 업로드해 주세요.")
-    if _record_day(ev, today()):
+    if _record_day(con, ev, today()):
         raise HTTPException(409, "기존 발송 기록으로 발송 완료된 행사라 고칠 수 없어요.")
     return ev, {email: m for email, m, _ in pairs}, states
 

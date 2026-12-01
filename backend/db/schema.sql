@@ -181,6 +181,7 @@ CREATE TABLE IF NOT EXISTS event_mail_settings (
     slides_shared   TEXT NOT NULL CHECK (slides_shared IN ('Y', 'N')),
     unshared_reason TEXT CHECK (unshared_reason IN ('instructor', 'other')),  -- 강사 요청 / 기타. 공유(Y)면 NULL
     updated_at      TEXT NOT NULL,                                          -- 'YYYY-MM-DD HH:MM:SS'
+    personal_mail_record_sent TEXT NOT NULL DEFAULT 'N' CHECK (personal_mail_record_sent IN ('Y', 'N')),  -- 맞춤 메일을 기존 기록상 발송 완료로 봄
     CHECK ((slides_shared = 'Y' AND unshared_reason IS NULL) OR (slides_shared = 'N' AND unshared_reason IS NOT NULL))
 );
 

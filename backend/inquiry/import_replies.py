@@ -61,14 +61,14 @@ def thanks_sent_day(ev, t):
 
 
 def custom_sent_day(con, ev, email, t):
-    """맞춤 메일 발송일: 화면에서 보낸 기록(personal_mail_drafts) → 기존 발송 기록 행사(personal_mail_config.json)."""
+    """맞춤 메일 발송일: 화면에서 보낸 기록(personal_mail_drafts) → 기존 발송 기록 행사(event_mail_settings.personal_mail_record_sent)."""
     row = con.execute("SELECT status, sent_at, scheduled_at FROM personal_mail_drafts WHERE event_id = ? AND email = ?",
                       [ev["event_id"], email]).fetchone()
     if row and row["status"] in ("sent", "scheduled"):
         when = row["sent_at"] or row["scheduled_at"]
         if when and date.fromisoformat(when[:10]) <= t:
             return date.fromisoformat(when[:10])
-    if ev["event_id"] in pm.record_sent_events():
+    if ev["event_id"] in pm.record_sent_events(con):
         day = ma.personal_mail_deadline(ev["event_date"])
         if day and day <= t:
             return day

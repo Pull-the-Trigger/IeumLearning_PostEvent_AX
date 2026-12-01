@@ -29,7 +29,10 @@ for p in (ROOT, ROOT / "backend" / "data"):  # build_profile 이 classify_indust
         sys.path.insert(0, str(p))
 
 import build_profile as bp  # noqa: E402
+from backend.db.conn import now  # noqa: E402
 from backend.thanks_mail import build_thanks as bt  # noqa: E402
+
+RECORD_SENT_PATH = ROOT / "backend" / "app" / "personal_mail_config.json"
 
 PART_COLS = bp.PARTICIPATION_COLS
 CUSTOMER_COLS = ["email", "name", "company", "company_key", "title", "consent", "first_event_id", "last_event_id"]
@@ -93,8 +96,19 @@ def update_event_counts(con, event_id):
 
 # ---- 행사 ----
 
+def record_sent_seed():
+    """맞춤 메일을 '기존 발송 기록'으로 발송 완료 처리하는 행사의 처음 값 (backend/app/personal_mail_config.json record_sent).
+    event_mail_settings 에 처음 넣을 때만 씀. 그 뒤로는 DB 값(personal_mail_record_sent)이 기준."""
+    try:
+        return set(json.loads(RECORD_SENT_PATH.read_text(encoding="utf-8")).get("record_sent", []))
+    except FileNotFoundError:
+        return set()
+
+
 def seed_mail_settings(con, event_ids, now):
-    """event_mail_settings 에 행이 없는 행사만 기본값으로 넣음 (thanks_settings 에 링크가 있으면 그 값). 넣은 행사 목록."""
+    """event_mail_settings 에 행이 없는 행사만 기본값으로 넣음 (thanks_settings 에 링크가 있으면 그 값). 넣은 행사 목록.
+    config.json links 에 없는 행사(새 행사)도 빈 링크 행을 만듦. 링크를 넣기 전에는 감사 메일을 승인할 수 없음."""
+    record_sent = record_sent_seed()
     exclude = set(bt.read_config().get("exclude_events", []))
     added = []
     for eid in event_ids:
@@ -104,11 +118,10 @@ def seed_mail_settings(con, event_ids, now):
         old = bt.saved_text(con, eid)
         if old:
             m["survey_url"], m["slides_url"] = old["survey_url"] or m["survey_url"], old["slides_url"] or m["slides_url"]
-        if not m["survey_url"]:
-            continue  # config.json links 에도 없는 행사 (감사 메일 대상 아님)
         con.execute("INSERT INTO event_mail_settings (event_id, survey_url, slides_url, slides_shared, unshared_reason,"
-                    " updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-                    [eid, m["survey_url"], m["slides_url"], m["slides_shared"], m["unshared_reason"], now])
+                    " updated_at, personal_mail_record_sent) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    [eid, m["survey_url"], m["slides_url"], m["slides_shared"], m["unshared_reason"], now,
+                     "Y" if eid in record_sent else "N"])
         added.append(eid)
     return added
 
@@ -358,6 +371,20 @@ def sync_thanks_drafts(con, event_id, t, now):
 
 # ---- 기존 DB 호환 ----
 
+def _add_record_sent(con, tables):
+    """event_mail_settings.personal_mail_record_sent 칸이 없으면 추가하고 처음 값으로 채움 (결과가 전과 같게)."""
+    cols = {r[1] for r in con.execute("PRAGMA table_info(event_mail_settings)")}
+    if "personal_mail_record_sent" in cols:
+        return
+    con.execute("ALTER TABLE event_mail_settings ADD COLUMN personal_mail_record_sent TEXT NOT NULL DEFAULT 'N'"
+                " CHECK (personal_mail_record_sent IN ('Y', 'N'))")
+    seed = sorted(record_sent_seed())
+    con.executemany("UPDATE event_mail_settings SET personal_mail_record_sent = 'Y' WHERE event_id = ?",
+                    [[eid] for eid in seed])
+    if {"events", "thanks_settings"} <= tables:   # 설정 행이 아직 없던 행사
+        have = [eid for eid in seed if con.execute("SELECT 1 FROM events WHERE event_id = ?", [eid]).fetchone()]
+        seed_mail_settings(con, have, now().strftime("%Y-%m-%d %H:%M:%S"))
+
 SCHEMA_PATH = ROOT / "backend" / "db" / "schema.sql"
 # schema.sql 에서 이 표부터 끝까지가 서버 시작 때 만드는 표 (설문 주제 분석, 사전 질문 분류, 영업 후보·성과, 맞춤 메일 상태)
 ANALYSIS_SCHEMA_START = "CREATE TABLE IF NOT EXISTS survey_analysis_runs"
@@ -437,6 +464,8 @@ def ensure_schema(con):
             con.execute("ALTER TABLE interactions ADD COLUMN source_event_id TEXT")
         con.execute("UPDATE interactions SET source_event_id = event_id"
                     " WHERE source_event_id IS NULL AND event_id IS NOT NULL")
+    if "event_mail_settings" in tables:
+        _add_record_sent(con, tables)
     if "mail_approvals" in tables:
         cols = {r[1] for r in con.execute("PRAGMA table_info(mail_approvals)")}
         if "approved_by" not in cols:

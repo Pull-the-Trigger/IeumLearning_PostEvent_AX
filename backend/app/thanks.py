@@ -247,6 +247,15 @@ def _guard_approvable(s):
         raise HTTPException(409, "참석 명단이 아직 업로드되지 않아 보낼 초안이 없어요.")
 
 
+def _guard_links(con, event_id):
+    """메일에 들어갈 링크가 비어 있으면 승인·발송을 막음."""
+    m, _ = _mail_settings(con, event_id)
+    if not (m["survey_url"] or "").strip():
+        raise HTTPException(409, "설문 링크를 넣어 주세요.")
+    if m["slides_shared"] == "Y" and not (m["slides_url"] or "").strip():
+        raise HTTPException(409, "발표 자료 링크를 넣어 주세요.")
+
+
 @router.post("/thanks/{event_id}/approve")
 def thanks_approve(event_id: str, body: ApproveBody):
     con = ma.open_db()
@@ -255,6 +264,7 @@ def thanks_approve(event_id: str, body: ApproveBody):
         now = ma.now_str()
         s = _status_of(con, ev, now)
         _guard_approvable(s)
+        _guard_links(con, event_id)
         excluded = load_exclusions(con, event_id) & {r["email"] for r in s["rows"]}
         warnings = ma.approve(con, MAIL_TYPE, event_id, body.mode, body.scheduledAt, excluded, now,
                               approved_by=current_user_name())

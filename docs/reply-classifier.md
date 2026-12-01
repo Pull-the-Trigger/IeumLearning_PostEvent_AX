@@ -91,7 +91,7 @@ python -m backend.inquiry.import_replies --dry-run  # 저장하지 않고 결과
 - 기준일(`DEMO_TODAY`) **이전**, 그 회신이 답하는 메일이 **나간 뒤**의 영업일. 기준일 전 15영업일 안에서 고릅니다.
 - 답하는 메일이 나간 날:
   - 감사 메일: `events.thanks_mail_date` (기준일 이하)
-  - 맞춤 메일: 화면에서 보낸 기록(`personal_mail_drafts`), 없으면 기존 발송 기록 행사(`backend/app/personal_mail_config.json` `record_sent`)의 발송 기한 날짜
+  - 맞춤 메일: 화면에서 보낸 기록(`personal_mail_drafts`), 없으면 기존 발송 기록 행사(`event_mail_settings.personal_mail_record_sent`)의 발송 기한 날짜
   - 뉴스레터: DB에 발송 기록이 없어 `import_config.json` `newsletter_sent_dates`(시연용 가정, 2주 간격)
 - 미확인 건은 회신 ID 순서로 **기한 지남 → 답변 늦음 → 기한 전**을 돌려 가며 배정합니다 (기한 규칙은 `org.json` `deadline`). 날짜·시각은 회신 ID로 정해서 다시 돌려도 같습니다.
 - 답하는 메일이 기준일까지 안 나간 회신(기준일 09.17이면 E06 행사 R09·R14·R25)은 건너뜁니다. 기준일을 바꿔 다시 돌리면 그때 들어갑니다.

@@ -76,7 +76,7 @@ CSV는 옵션 없이 `python backend/custom_mail/build_mails.py`로 만듭니다
 ### 기존 발송 기록 (시연용 가정)
 
 - 원본 데이터에는 맞춤 메일 발송 칸이 없습니다. 그래서 **감사 메일 원본 발송 기록(`events.thanks_mail_sent='Y'`)과 같은 E01·E02·E04**를 맞춤 메일도 보낸 것으로 가정했습니다. E03(감사 메일도 못 보냄)·E05·E06은 그대로입니다.
-- 행사 목록은 `backend/app/personal_mail_config.json` `record_sent`에 둡니다 (감사 메일 `config.json` `initial_uploads`와 같은 방식, 코드에 직접 적지 않음).
+- 행사별 설정 `event_mail_settings.personal_mail_record_sent`(Y/N)가 기준입니다. `backend/app/personal_mail_config.json` `record_sent`는 처음 넣는 값으로만 씁니다(기존 DB는 칸을 추가할 때, 빈 DB는 행사 설정 행을 만들 때). 새 행사는 `N`입니다.
 - 감사 메일처럼 **읽을 때 판정**하고 DB에는 쓰지 않습니다: 목록에 있는 행사이고 발송 기한 날짜 ≤ 기준일이면 제외하지 않은 받는 사람 모두 발송 완료(`sentSource: "record"`, `sentAt` = 발송 기한 날짜). 발송 이력은 "MM.DD · n건 · 기존 발송 기록" 한 줄, 쓰기 API는 409입니다.
 - 9/17 기준: E01·E02·E04 발송 완료, 처리할 행사는 E03·E05 (둘 다 기한 지남).
 - 발송 예정·발송 완료 메일은 편집·제외·복원할 수 없습니다(409).
