@@ -119,7 +119,7 @@ def main(out_stem):
     out = Path(out_stem)
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out.with_suffix(".csv"), "w", encoding="utf-8-sig", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()) if rows else [])
         w.writeheader()
         w.writerows(rows)
     missing = [s for s in surveys if s.get("q7_contact_wish") == "Y" and not s.get("email")]

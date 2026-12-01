@@ -3,6 +3,7 @@
 기존 out/custom_mails.csv 를 한 번 옮길 때:
     python -m backend.custom_mail.store --db data/processed/ieum.db --import-csv out/custom_mails.csv
 표에 이미 행이 있으면 아무것도 하지 않고 끝냅니다 (덮어쓰지 않음).
+옮긴 뒤 지금 DB 입력의 지문을 함께 기록해, 입력이 바뀌기 전에는 다시 만들지 않습니다 (backend/custom_mail/generate.py).
 """
 import argparse
 import csv
@@ -55,6 +56,8 @@ def main(argv=None):
         return 1
     finally:
         con.close()
+    from backend.custom_mail import generate
+    generate.run(a.db, adopt_only=True)
     print(f"맞춤 메일 초안 {n}건을 넣었어요: {a.db}")
     return 0
 

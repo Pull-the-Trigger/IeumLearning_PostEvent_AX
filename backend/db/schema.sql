@@ -530,6 +530,15 @@ CREATE TABLE IF NOT EXISTS custom_mail_rows (
     PRIMARY KEY (event_id, email)
 );
 
+-- 질문 사전에 없는 질문의 AI 분류·글 고르기 결과 (backend/custom_mail/generate.py). 같은 입력이면 AI 를 다시 부르지 않음
+CREATE TABLE IF NOT EXISTS custom_mail_ai_cache (
+    kind       TEXT NOT NULL,                                               -- 'classify' | 'article'
+    key        TEXT NOT NULL,
+    value_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (kind, key)
+);
+
 -- 문의 (문의 답변 화면, backend/app/inquiries.py). 고객 회신을 들여오거나(backend/inquiry/import_replies.py) 화면에서 등록
 -- 상태·분류 값은 화면(frontend/lib/inquiry-data.ts) 코드값 그대로. 목록·JSON 칸은 JSON 배열 문자열
 -- 외래 키 없음 (load.py 가 customers·events 를 비우고 다시 넣기 때문). load.py 는 문의 표 세 개를 비우지 않음
