@@ -100,5 +100,36 @@ class EventRegistryTest(unittest.TestCase):
         self.assertEqual((saved["note"], saved["applied_count"], saved["thanks_mail_date"]), ("메모", 96, "2026-07-12"))
 
 
+    def test_future_thanks_mail_date_is_not_recorded(self):
+        future = {**ROW, "행사 ID": "E06", "개최일": "2026-09-17", "감사 메일 발송일": "2026-09-28"}   # 기준일 9/17 뒤
+        preview = reg.events_file_preview(upload(future))
+        self.assertEqual((preview["newEvents"], preview["futureRows"], preview["canSave"]), (1, 1, True))
+        self.assertIn("감사 메일 발송일이 기준일(2026-09-17) 뒤인 1행은 발송 기록을 넣지 않아요.", preview["warnings"])
+        reg.events_file_save(upload(future))
+        saved = self.event("E06")
+        self.assertEqual((saved["event_name"], saved["thanks_mail_date"], saved["thanks_mail_sent"]), ("특강", None, "N"))
+
+    def test_future_thanks_mail_date_keeps_stored_record_of_existing_event(self):
+        reg.events_file_save(upload(ROW))
+        reg.events_file_save(upload({**ROW, "행사명": "바뀐 특강", "감사 메일 발송일": "2026-09-28"}))
+        saved = self.event()
+        self.assertEqual((saved["event_name"], saved["thanks_mail_date"], saved["thanks_mail_sent"]),
+                         ("바뀐 특강", "2026-07-12", "Y"))
+
+    def test_past_and_same_day_thanks_mail_date_is_recorded(self):
+        reg.events_file_save(upload({**ROW, "감사 메일 발송일": "2026-09-17"}))
+        self.assertEqual(self.event()["thanks_mail_sent"], "Y")
+        self.assertEqual(reg.events_file_preview(upload(ROW))["futureRows"], 0)
+
+    def test_single_registration_rejects_future_thanks_mail_date(self):
+        with self.assertRaises(HTTPException) as caught:
+            reg.create_event(reg.EventBody(eventName="새 행사", eventDate="2026-09-17", thanksMailDate="2026-09-28"))
+        self.assertEqual(caught.exception.status_code, 400)
+        self.assertIn("기준일(2026-09-17) 뒤", caught.exception.detail)
+        self.assertIsNone(self.event("E08"))
+        made = reg.create_event(reg.EventBody(eventName="새 행사", eventDate="2026-09-17", thanksMailDate="2026-09-17"))
+        self.assertEqual(self.event(made["eventId"])["thanks_mail_sent"], "Y")
+
+
 if __name__ == "__main__":
     unittest.main()

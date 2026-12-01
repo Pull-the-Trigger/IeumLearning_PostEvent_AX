@@ -4,6 +4,8 @@
 저장하면 backend/db/event_data.py upsert_event 가 행사별 기본 설정(event_mail_settings), 신청·참석 인원(명단이 있으면),
 후속 연락 기록 연결, 감사 메일 초안을 맞춥니다. 참석 명단은 따로 업로드합니다 (backend/app/uploads.py).
 00 파일의 감사 메일 발송일은 events.thanks_mail_date · thanks_mail_sent 에 저장합니다 (load.py 와 같은 칸).
+발송일이 기준일(today()) 뒤이면 아직 안 나간 메일이라 발송 기록을 넣지 않습니다: 파일은 그 행의 두 칸만 빼고 저장하고
+(새 행사는 발송 안 함, 이미 있는 행사는 저장된 값 그대로) 안내 줄을 보여 주며, 단건 등록은 오류로 돌려보냅니다.
 """
 import io
 import logging
@@ -81,6 +83,11 @@ def check_event(event):
     return errors
 
 
+def _is_future(day, t):
+    """기준일(t) 뒤 날짜인가 (둘 다 YYYY-MM-DD 문자열 비교)."""
+    return bool(day) and day > t.isoformat()
+
+
 def _excluded_warning(event_id):
     return f"{event_id} 는 테스트 행사 번호라 참석 명단 업로드와 감사 메일에서 빠져요."
 
@@ -105,6 +112,8 @@ def create_event(body: EventBody):
             eid = (body.eventId or "").strip() or next_event_id(con)
             row = {"event_id": eid, **event}
             errors = check_event(row)
+            if _is_future(row.get("thanks_mail_date"), today()):
+                errors.append(f"감사 메일 발송일이 기준일({today().isoformat()}) 뒤예요. 아직 안 나간 메일이라 비워 주세요.")
             if errors:
                 raise HTTPException(400, " / ".join(errors))
             if not con.execute("SELECT 1 FROM events WHERE event_id = ?", [eid]).fetchone():
@@ -141,7 +150,7 @@ def _analyze(con, fname, data):
     # 파일에 있는 열만 갱신 (없는 열의 저장된 값은 그대로)
     keep = [c for c in bp.EVENT_FIELDS if c in mapped or (c == "thanks_mail_sent" and "thanks_mail_date" in mapped)]
 
-    rows, seen = [], set()
+    rows, seen, future, t = [], set(), 0, today()
     if not missing:
         for i, r in enumerate(bp.records(df)):
             line = i + 2
@@ -157,15 +166,20 @@ def _analyze(con, fname, data):
             seen.add(event["event_id"])
             errors += [f"{line}행: {p}" for p in problems]
             if not problems:
+                if _is_future(event.get("thanks_mail_date"), t):   # 아직 안 나간 메일: 발송 기록만 빼고 저장
+                    event.pop("thanks_mail_date"), event.pop("thanks_mail_sent", None)
+                    future += 1
                 rows.append(event)
     if not errors and not rows:
         errors.append("저장할 수 있는 행이 없어요.")
+    if future:
+        warnings.append(f"감사 메일 발송일이 기준일({t.isoformat()}) 뒤인 {future}행은 발송 기록을 넣지 않아요.")
     warnings += [_excluded_warning(r["event_id"]) for r in rows if r["event_id"] in excluded_ids()]
 
     kinds = [ed.event_change(con, r) for r in rows]
     preview = {
         "fileName": fname, "rowCount": len(df), "newEvents": kinds.count("new"), "updatedEvents": kinds.count("update"),
-        "unchangedEvents": kinds.count("same"), "columns": columns, "missingColumns": missing,
+        "unchangedEvents": kinds.count("same"), "futureRows": future, "columns": columns, "missingColumns": missing,
         "rows": [{"eventId": r["event_id"], "eventName": r["event_name"], "eventDate": r["event_date"], "change": k}
                  for r, k in zip(rows, kinds)],
         "errors": errors, "warnings": warnings, "canSave": not errors,

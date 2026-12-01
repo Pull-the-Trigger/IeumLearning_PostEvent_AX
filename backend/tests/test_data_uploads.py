@@ -94,5 +94,31 @@ class DataUploadTest(unittest.TestCase):
         self.assertEqual(self.rows("SELECT event_id, email FROM interactions"), [("E01", "h@example.com")])
 
 
+    def test_contents_after_base_date_are_not_added(self):
+        later = {**CONTENT, "번호": 2, "발행일": "2026-09-18"}   # 기준일 9/17 뒤
+        same_day = {**CONTENT, "번호": 3, "발행일": "2026-09-17"}
+        preview = du.contents_preview(upload(CONTENT, later, same_day))
+        self.assertEqual((preview["rowCount"], preview["futureRows"], self.counts(preview)), (3, 1, (2, 0, 0)))
+        self.assertIn("발행일이 기준일(2026-09-17) 뒤인 1행은 넣지 않아요.", preview["warnings"])
+        saved = du.contents_save(upload(CONTENT, later, same_day))
+        self.assertEqual((saved["futureRows"], self.counts(saved)), (1, (2, 0, 0)))
+        self.assertEqual(self.rows("SELECT content_id FROM contents ORDER BY 1"), [("C001",), ("C003",)])
+
+    def test_interactions_after_base_date_are_not_added(self):
+        later = {**CONTACT, "연락일": "2026-09-30"}
+        blank = {**CONTACT, "이름": "이둘", "연락일": None}
+        preview = du.interactions_preview(upload(CONTACT, later, blank))
+        self.assertEqual((preview["rowCount"], preview["futureRows"], self.counts(preview)), (3, 1, (2, 0, 0)))
+        self.assertIn("연락일이 기준일(2026-09-17) 뒤인 1행은 넣지 않아요.", preview["warnings"])
+        du.interactions_save(upload(CONTACT, later, blank))
+        self.assertEqual(self.rows("SELECT name, contact_date FROM interactions ORDER BY 1"),
+                         [("김하나", "2026-07-16"), ("이둘", None)])
+
+    def test_file_with_only_later_rows_cannot_be_saved(self):
+        with self.assertRaises(HTTPException):
+            du.interactions_save(upload({**CONTACT, "연락일": "2026-10-06"}))
+        self.assertEqual(self.rows("SELECT * FROM interactions"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

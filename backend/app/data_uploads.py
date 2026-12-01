@@ -5,6 +5,8 @@
   발행 글     같은 번호(content_id)면 갱신
   연락 기록   파일에 ID 가 없어 (행사 ID, 이름, 회사, 연락일, 방법)이 같으면 메모·결과 갱신
 오류가 한 행이라도 있으면 아무것도 저장하지 않습니다.
+날짜가 기준일(today()) 뒤인 행(발행일·연락일)은 넣지 않고 미리보기·저장 결과의 futureRows 와 안내 줄로 알려 줍니다
+(설문 응답 업로드와 같은 규칙). 연락일이 빈 연락 기록은 그대로 받습니다.
 """
 import io
 from datetime import date
@@ -15,6 +17,7 @@ from backend.app import auto_analysis
 from backend.app import mail_approvals as ma
 from backend.app import uploads as up
 from backend.db import event_data as ed
+from backend.db.conn import today
 
 bp = ed.bp
 router = APIRouter()
@@ -43,16 +46,20 @@ def _is_date(value):
         return False
 
 
-def _preview(fname, rows, columns, missing, errors, warnings, kinds):
+def _future_warning(count, label, t):
+    return f"{label}이 기준일({t.isoformat()}) 뒤인 {count}행은 넣지 않아요."
+
+
+def _preview(fname, rows, columns, missing, errors, warnings, kinds, file_rows=None, future=0):
     unused = [c for c, f in columns.items() if not f]
     if unused:
         warnings = [f"쓰지 않는 열: {', '.join(unused)}", *warnings]
     errors = [*(f"{label} 열을 찾지 못했어요." for label in missing), *errors]
     if not errors and not rows:
         errors.append("저장할 수 있는 행이 없어요.")
-    return {"fileName": fname, "rowCount": len(rows), "newRows": kinds.count("new"),
-            "updatedRows": kinds.count("update"), "unchangedRows": kinds.count("same"), "columns": columns,
-            "missingColumns": missing, "errors": errors, "warnings": warnings, "canSave": not errors}
+    return {"fileName": fname, "rowCount": len(rows) if file_rows is None else file_rows, "newRows": kinds.count("new"),
+            "updatedRows": kinds.count("update"), "unchangedRows": kinds.count("same"), "futureRows": future,
+            "columns": columns, "missingColumns": missing, "errors": errors, "warnings": warnings, "canSave": not errors}
 
 
 def _analyze_contents(con, fname, data):
@@ -70,8 +77,15 @@ def _analyze_contents(con, fname, data):
                 errors.append(f"{line}행: 제목이 비어 있어요.")
             if not r["published_date"] or not _is_date(r["published_date"]):
                 errors.append(f"{line}행: 발행일은 2026-07-09 처럼 적어 주세요.")
+    t, warnings, file_rows = today(), [], len(rows)
+    future = 0
+    if not errors and not missing:   # 기준일 뒤 발행일(형식 검사를 통과한 값)은 넣지 않음
+        keep = [r for r in rows if r["published_date"] <= t.isoformat()]
+        future, rows = len(rows) - len(keep), keep
+        if future:
+            warnings.append(_future_warning(future, "발행일", t))
     kinds = [kind for _, kind in ed.plan_contents(con, rows)] if not errors and not missing else []
-    return _preview(fname, rows, columns, missing, errors, [], kinds), rows
+    return _preview(fname, rows, columns, missing, errors, warnings, kinds, file_rows, future), rows
 
 
 def _analyze_interactions(con, fname, data):
@@ -85,6 +99,12 @@ def _analyze_interactions(con, fname, data):
             if r["contact_date"] and not _is_date(r["contact_date"]):
                 errors.append(f"{line}행: 연락일은 2026-07-09 처럼 적어 주세요: {r['contact_date']}")
     ok = not errors and not missing
+    t, file_rows, future = today(), len(rows), 0
+    if ok:   # 기준일 뒤 연락일은 넣지 않음 (연락일이 빈 기록은 그대로)
+        keep = [r for r in rows if not r["contact_date"] or r["contact_date"] <= t.isoformat()]
+        future, rows = len(rows) - len(keep), keep
+        if future:
+            warnings.append(_future_warning(future, "연락일", t))
     kinds = [kind for _, kind, _ in ed.plan_interactions(con, rows)] if ok else []
     linked = 0
     if ok:
@@ -97,7 +117,7 @@ def _analyze_interactions(con, fname, data):
         if len(rows) > linked:
             warnings.append(f"참석 명단에서 한 사람으로 찾지 못한 {len(rows) - linked}건은 고객 연결 없이 저장해요"
                             " (명단을 업로드하면 다시 찾아요).")
-    preview = _preview(fname, rows, columns, missing, errors, warnings, kinds)
+    preview = _preview(fname, rows, columns, missing, errors, warnings, kinds, file_rows, future)
     return {**preview, "linkedRows": linked, "unlinkedRows": len(rows) - linked if ok else 0}, rows
 
 
