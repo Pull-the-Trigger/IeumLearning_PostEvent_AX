@@ -183,13 +183,12 @@ def run(results_path=DEFAULT_RESULTS, replies_path=DEFAULT_REPLIES, dry_run=Fals
     cfg, dl, t = load_config(), rules.deadline_rules(), base_today()
     results = {r["reply_id"]: r for r in load_json(results_path)}
     replies = sorted(load_json(replies_path), key=lambda r: r["reply_id"])
-    try:
-        custom_rows = pm.load_csv_mails()
-    except Exception:  # 맞춤 메일 초안 파일이 없으면 본문 대신 한 줄 안내
-        custom_rows = {}
-
     con = connect()
     ensure_schema(con)
+    try:
+        custom_rows = pm.load_mails(con)
+    except Exception:  # 맞춤 메일 초안을 못 읽으면 본문 대신 한 줄 안내
+        custom_rows = {}
     con.isolation_level = None
     con.execute("BEGIN IMMEDIATE")
     added, skipped, rotation = [], [], 0

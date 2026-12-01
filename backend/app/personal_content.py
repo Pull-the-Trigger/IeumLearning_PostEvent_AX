@@ -24,11 +24,13 @@
 """
 import csv
 import json
+import sqlite3
 
 from fastapi import APIRouter
 
 from backend.app.audience import role_of  # 직함 사전 (뉴스레터와 같은 기준)
-from backend.db.conn import ROOT
+from backend.custom_mail import store
+from backend.db.conn import ROOT, connect
 
 router = APIRouter()
 PROCESSED = ROOT / "data" / "processed"
@@ -47,6 +49,17 @@ REVIEW_EVENT = {"HR": "E02", "CEO": "E01", "부산": "E04", "빌더톤": "E03"} 
 def _csv(name):
     with open(PROCESSED / name, encoding="utf-8-sig", newline="") as f:
         return list(csv.DictReader(f))
+
+
+def _custom_mails():
+    """맞춤 메일 초안 행. 표가 아직 없으면 빈 목록."""
+    con = connect()
+    try:
+        return store.load_rows(con)
+    except sqlite3.OperationalError:
+        return []
+    finally:
+        con.close()
 
 
 def load_notes():
@@ -90,16 +103,13 @@ def build_personal_content(as_of=None):
         profiles = [_until(p, as_of) for p in profiles]
     sent = {}  # 맞춤 메일에서 이미 보낸 글: email → {content_id}
     sales = set()  # 맞춤 메일에서 영업으로 넘어간 사람 (B06)
-    mails_path = ROOT / "out" / "custom_mails.csv"
-    if mails_path.exists():
-        with open(mails_path, encoding="utf-8-sig", newline="") as f:
-            for m in csv.DictReader(f):
-                if as_of and (m.get("send_by") or "9999")[:10] > as_of:
-                    continue
-                if m.get("article"):
-                    sent.setdefault(m["email"].strip().lower(), set()).add(m["article"].split(" ")[0])
-                if m.get("branch") == "SALES":
-                    sales.add(m["email"].strip().lower())
+    for m in _custom_mails():
+        if as_of and (m.get("send_by") or "9999")[:10] > as_of:
+            continue
+        if m.get("article"):
+            sent.setdefault(m["email"].strip().lower(), set()).add(m["article"].split(" ")[0])
+        if m.get("branch") == "SALES":
+            sales.add(m["email"].strip().lower())
 
     def question_rule(q):
         return next((r for r in rules if r["match"] in q and r.get("article") in arts), None)

@@ -496,7 +496,7 @@ CREATE INDEX IF NOT EXISTS idx_sales_activities_candidate_time
     ON sales_activities (candidate_id, occurred_at);
 
 -- 맞춤 메일 받는 사람별 상태 (backend/app/personal_mail.py). 행사·이메일당 1행, 처음 승인·제외·편집할 때 만듦
--- 초안 문장은 out/custom_mails.csv 원본을 쓰고, 직접 고친 값만 subject_edited·body_edited 에 둠 (NULL = 원본)
+-- 초안 문장은 custom_mail_rows 원본을 쓰고, 직접 고친 값만 subject_edited·body_edited 에 둠 (NULL = 원본)
 -- approved_hash(승인 당시 body_hash)가 지금 제목·본문의 body_hash 와 다르면 '다시 승인 필요'
 -- 외래 키 없음, load.py 는 이 표를 절대 비우지 않음. 서버 시작 때 event_data.ensure_schema 가 만듦
 CREATE TABLE IF NOT EXISTS personal_mail_drafts (
@@ -516,6 +516,17 @@ CREATE TABLE IF NOT EXISTS personal_mail_drafts (
     scheduled_at   TEXT,                                                    -- 예약 발송 시각 'YYYY-MM-DD HH:MM:SS'
     sent_at        TEXT,                                                    -- 지금 발송 시각 (예약은 NULL, 예약 시각이 지나면 발송으로 봄)
     updated_at     TEXT NOT NULL,
+    PRIMARY KEY (event_id, email)
+);
+
+-- 맞춤 메일 초안 (backend/custom_mail/store.py). row_json = build_mails 의 custom_mails.csv 한 행.
+-- input_hash = 만들 때의 입력 지문 (NULL = CSV 에서 옮긴 행, '' = AI 실패로 다시 만들 행). 외래 키 없음, load.py 는 비우지 않음
+CREATE TABLE IF NOT EXISTS custom_mail_rows (
+    event_id     TEXT NOT NULL,
+    email        TEXT NOT NULL,                                             -- 소문자·공백 제거
+    row_json     TEXT NOT NULL,
+    input_hash   TEXT,
+    generated_at TEXT NOT NULL,                                             -- 'YYYY-MM-DD HH:MM:SS'
     PRIMARY KEY (event_id, email)
 );
 

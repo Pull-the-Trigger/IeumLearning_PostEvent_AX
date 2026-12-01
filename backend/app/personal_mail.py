@@ -1,13 +1,11 @@
 """맞춤 메일 API (/personal-mail). 자세한 규칙은 docs/personal-mail.md.
 
-초안 문장은 backend/custom_mail/build_mails.py 가 만든 out/custom_mails.csv 를 그대로 씁니다 (이 파일에서 만들지 않음).
-    python backend/custom_mail/build_mails.py
-  (--include-drafts 는 검수 전 답변을 미리 보는 용도(시연·발송용 아님). 이 화면에 쓰는 CSV 는 옵션 없이 만든다)
+초안 문장은 backend/custom_mail/build_mails.py 규칙으로 만든 custom_mail_rows 표를 그대로 씁니다 (이 파일에서 만들지 않음).
 
-받는 사람: DB 참석 명단(participation attended='Y', 감사 메일에서 업로드) ⋈ CSV (행사 + 이메일, 갈래 THANKS_ONLY 제외)
+받는 사람: DB 참석 명단(participation attended='Y', 감사 메일에서 업로드) ⋈ 초안 (행사 + 이메일, 갈래 THANKS_ONLY 제외)
   행사 전(행사일 > 기준일)              phase 'before', 받는 사람 0명
-  참석 명단 업로드 기록 없음            status 'draft'(작성 대기), CSV 초안이 있어도 0명
-  명단엔 있는데 CSV에 없는 사람         목록에서 빼고 unmatchedCount 로 개수만
+  참석 명단 업로드 기록 없음            status 'draft'(작성 대기), 저장된 초안이 있어도 0명
+  명단엔 있는데 초안이 없는 사람         목록에서 빼고 unmatchedCount 로 개수만
 받는 사람별 상태는 personal_mail_drafts 표 (backend/db/schema.sql). 행이 없으면 '검토 대기 · 승인 안 함'.
   승인: approved + approved_hash(승인 당시 제목·본문 hash). 지금 내용과 다르면 approvalInvalid(재승인)
   발송: [지금 발송] sent_at / [예약 발송] scheduled_at (예약 시각이 지나면 발송으로 봄). 승인이 유효한 메일만 보냄
@@ -15,7 +13,7 @@
 행사 상태: draft / review(안 보낸 사람이 있음) / scheduled(남은 사람이 모두 예약) / sent(포함한 사람 모두 발송)
 발송 기한: mail_approvals.personal_mail_deadline (행사 다음 날부터 영업일 7일째, 그날 23:59까지. 주말·org.json holidays 제외,
   REQ-A16 팀 결정으로 3 → 7영업일로 변경). 홈(/dashboard)도 같은 함수.
-중요 = CSV approval '한 통씩 승인' (approvalType individual. 대표·임원 직함, 설문 연락 희망 — backend/pre_question/plan_followups.py 가 정함).
+중요 = 초안 approval '한 통씩 승인' (approvalType individual. 대표·임원 직함, 설문 연락 희망 — backend/pre_question/plan_followups.py 가 정함).
   화면 승인은 중요 여부와 상관없이 [승인 후 다음](한 명) / [선택 승인](고른 사람) / [승인 취소 n건](승인 완료 전체 해제).
 부서 요청 (요청함 연결): 담당자 연결 갈래(SALES·STAFF)이고 [요청함에 보내기]가 켜진 사람의 메일이 발송되면
   department_requests 에 요청 1건 (origin '맞춤 메일', case_id 'PM-<행사>-<이메일>' 고정, 이미 있으면 안 만듦).
@@ -25,7 +23,6 @@
 기존 발송 기록: 행사별 설정 event_mail_settings.personal_mail_record_sent = 'Y' 인 행사는 발송 기한 날짜가 기준일 이하이면 받는 사람 모두 발송 완료로 봄
   (감사 메일 events.thanks_mail_sent 처럼 읽을 때 판정, DB 에 쓰지 않음. 원본에 맞춤 메일 발송 칸이 없어 시연용 가정)
 """
-import csv
 import json
 import re
 import sqlite3
@@ -41,7 +38,8 @@ from backend.app.inquiries import _context as inquiry_context, _next_id
 from backend.app.thanks import load_uploads
 from backend.app.users import current_user_name
 from backend.config import org
-from backend.db.conn import ROOT, body_hash, read_env, today
+from backend.custom_mail import store
+from backend.db.conn import ROOT, body_hash, today
 from backend.inquiry import rules as inquiry_rules
 from backend.pre_question.plan_followups import EXEC_TITLES
 
@@ -111,21 +109,12 @@ def _record_day(con, ev, t):
     return day.isoformat() if day and day <= t else None
 
 
-def _path(env_name, default):
-    value = read_env(env_name)
-    if not value:
-        return default
-    p = Path(value).expanduser()
-    return p if p.is_absolute() else ROOT / p
-
-
-def load_csv_mails():
-    """{(event_id, email): CSV 행}. THANKS_ONLY 는 뺌. 파일이 없으면 503."""
-    path = _path("CUSTOM_MAILS_PATH", ROOT / "out" / "custom_mails.csv")
-    if not path.exists():
-        raise HTTPException(503, "맞춤 메일 초안 파일이 없어요. python backend/custom_mail/build_mails.py 를 먼저 실행해 주세요.")
-    with open(path, encoding="utf-8-sig", newline="") as f:
-        rows = list(csv.DictReader(f))
+def load_mails(con):
+    """{(event_id, email): 초안 행}. THANKS_ONLY 는 뺌. 초안이 없으면 빈 dict, 표가 없으면 503."""
+    try:
+        rows = store.load_rows(con)
+    except sqlite3.OperationalError as e:
+        raise HTTPException(503, f"맞춤 메일 초안 표를 읽지 못했어요 ({e}). API 서버를 다시 시작해 주세요.")
     return {(r["event_id"], ma.norm_email(r["email"])): r for r in rows if r.get("branch") != "THANKS_ONLY"}
 
 
@@ -251,7 +240,7 @@ def _event_summary(con, ev, upload, pairs, unmatched, states, t, now):
 def event_summaries(con, t=None, now=None, csv_mails=None):
     """행사별 요약 목록 (/personal-mail 과 홈 /dashboard 공통)."""
     t, now = t or today(), now or ma.now_str()
-    csv_mails = load_csv_mails() if csv_mails is None else csv_mails
+    csv_mails = load_mails(con) if csv_mails is None else csv_mails
     uploads, attended, states = load_uploads(con), _attended(con), _states(con)
     out = []
     for ev in _events(con):
@@ -409,7 +398,7 @@ def _context(con, event_id):
     if not evs:
         raise HTTPException(404, f"행사 {event_id} 가 없어요.")
     ev = evs[0]
-    csv_mails = load_csv_mails()
+    csv_mails = load_mails(con)
     pairs, unmatched = _matched(csv_mails, _attended(con, event_id), event_id)
     return ev, pairs, unmatched, load_uploads(con).get(event_id), _states(con, event_id)
 
@@ -486,7 +475,7 @@ def _create_request(con, event_id, email, m, p, st, sent_at):
 def sync_personal_requests(con):
     """예약 시각이 지나 발송 완료가 된 메일의 부서 요청을 만듦 (읽을 때 판정하는 예약 발송과 같은 방식).
     부르는 곳: GET /personal-mail(·/{id}), /department-requests, /department-replies(·/{id}), /dashboard.
-    con 은 자동 커밋 연결 (ma.open_db · inquiries._open). 초안 CSV·표가 없으면 조용히 건너뜀. 만든 개수를 돌려줌."""
+    con 은 자동 커밋 연결 (ma.open_db · inquiries._open). 초안 표가 없으면 조용히 건너뜀. 만든 개수를 돌려줌."""
     now = ma.now_str()
     try:
         rows = [dict(r) for r in con.execute(
@@ -499,7 +488,7 @@ def sync_personal_requests(con):
     if not rows:
         return 0
     try:
-        csv_mails = load_csv_mails()
+        csv_mails = load_mails(con)
     except HTTPException:
         return 0
     t, attended = today(), _attended(con)
@@ -534,7 +523,7 @@ def request_subjects(con, case_ids):
     if not keys:
         return {}
     try:
-        csv_mails = load_csv_mails()
+        csv_mails = load_mails(con)
     except HTTPException:
         csv_mails = {}
     t, now = today(), ma.now_str()
@@ -790,7 +779,7 @@ def personal_mail_edit(event_id: str, email: str, body: DraftBody):
 
 @router.post("/personal-mail/{event_id}/recipients/{email}/restore")
 def personal_mail_restore(event_id: str, email: str):
-    """초안 복원: 직접 고친 값을 지우고 CSV 원본으로."""
+    """초안 복원: 직접 고친 값을 지우고 저장된 원본으로."""
     def fn(con, ev, mails, states, now):
         e, m = _person(mails, email)
         _editable(states, event_id, e, m, now, "복원할")
