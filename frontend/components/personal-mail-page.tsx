@@ -105,6 +105,12 @@ export function PersonalMailPage() {
   const [historyPerson, setHistoryPerson] = useState<PersonalRecipient | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  /** 아래 바 안내는 바 위에 겹쳐 뜨는 알림: 완료 4초, 확인 필요·오류 8초 뒤 사라짐 */
+  useEffect(() => {
+    if (notice?.area !== "bar") return;
+    const timer = setTimeout(() => setNotice((current) => current === notice ? null : current), notice.tone === "complete" ? 4000 : 8000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const requested = useRef(new Set<string>());
 
   function fetchList() {
@@ -411,9 +417,8 @@ export function PersonalMailPage() {
     </div>}
 
     <section className="thank-you-approval-bar personal-send-bar" aria-label="승인·발송">
-      {event.status === "sent" ? eventNotice?.area === "bar" && <NoticeBanner notice={eventNotice} />
-        /* 안내 자리를 늘 비워 둬서 안내가 떠도 바 높이·버튼 위치가 그대로 (한 줄, 넘치면 말줄임 + 마우스를 올리면 전체) */
-        : <div className="personal-bar-notice" title={eventNotice?.area === "bar" ? eventNotice.lines.join(" ") : undefined}>{eventNotice?.area === "bar" && <NoticeBanner notice={eventNotice} />}</div>}
+      {/* 안내는 바 위 테두리에 겹쳐 뜸 (레이아웃 자리 차지 안 함 → 바 높이·버튼 위치 그대로) */}
+      {eventNotice?.area === "bar" && <div className="personal-bar-toast" role="status"><NoticeBanner notice={eventNotice} /></div>}
       {event.status === "sent" ? <div className="thank-you-bar-row">
         <dl className="thank-you-bar-facts"><div><dt>발송 일시</dt><dd>{event.sentSource === "record" ? `${md(event.sentAt)} · 기존 발송 기록` : mdTime(event.sentAt)}</dd></div><div><dt>받는 사람</dt><dd>{event.sentCount}명</dd></div></dl>
         <div className="thank-you-bar-actions"><button className="secondary-button" type="button" disabled><Send size={15} /> 지금 발송</button><button className="primary-button" type="button" disabled><CalendarCheck size={15} /> 예약 발송</button></div>
@@ -424,7 +429,7 @@ export function PersonalMailPage() {
             {reviewTotal > 0 ? <>
               <strong>승인 {event.approvedCount} / {reviewTotal}건</strong>
               <span className="personal-progress" role="progressbar" aria-label="승인 진행" aria-valuemin={0} aria-valuemax={reviewTotal} aria-valuenow={event.approvedCount}><span style={{ width: `${approvedPercent}%` }} /></span>
-              <small>승인 {event.approvedCount}/{reviewTotal} · 중요 승인 {event.individualApproved}/{individualTotal} · 제외 {event.excludedCount}</small>
+              <small>중요 승인 {event.individualApproved}/{individualTotal} · 제외 {event.excludedCount}</small>
             </> : <><strong>승인할 메일이 없어요</strong><small>남은 메일은 모두 발송 예정이에요 · 제외 {event.excludedCount}</small></>}
             {overdue && <span className="thank-you-danger-text personal-bar-alert"><AlertCircle size={14} aria-hidden="true" /> 발송 기한({sendByDate})이 지났어요</span>}
           </div>

@@ -565,7 +565,7 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .personal-mail-page .personal-mail-actions { margin: 0; }
 .personal-mail-page .personal-approved-note { margin: -8px 0 0; color: var(--complete); font-size: 13px; text-align: right; }
 /* 하단 바: ① 승인 | ② 발송 두 구역 (세로 구분선) */
-.personal-mail-page .personal-bar-zones { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; }
+.personal-mail-page .personal-bar-zones { display: grid; grid-template-columns: minmax(max-content, 1fr) auto; align-items: stretch; }
 .personal-mail-page .personal-bar-zone { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; min-width: 0; }
 .personal-mail-page .personal-bar-approve { flex-wrap: nowrap; padding-right: 24px; border-right: 1px solid var(--border); }
 .personal-mail-page .personal-bar-send { flex-wrap: nowrap; padding-left: 24px; }
@@ -576,15 +576,13 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .personal-mail-page .personal-bar-send-body { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .personal-mail-page .personal-bar-send-row { display: flex; align-items: center; gap: 16px; }
 .personal-mail-page .personal-bar-step { flex: 0 0 auto; color: var(--muted); font-size: 18px; line-height: 1; font-weight: 600; }
-.personal-mail-page .personal-bar-progress { display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; gap: 6px; }
+.personal-mail-page .personal-bar-progress { display: flex; flex: 1 1 auto; min-width: max-content; flex-direction: column; gap: 6px; }
 .personal-mail-page .personal-bar-progress strong { color: var(--heading); font-size: 15px; font-weight: 700; }
-.personal-mail-page .personal-bar-progress small { color: var(--text-secondary); font-size: 13px; }
+.personal-mail-page .personal-bar-progress small { color: var(--text-secondary); font-size: 13px; white-space: nowrap; }
 .personal-mail-page .personal-bar-approve-actions { display: flex; flex: 0 0 auto; flex-wrap: nowrap; align-items: center; gap: 8px; }
-.personal-mail-page .personal-bar-notice { height: 37px; margin-bottom: 8px; }
-.personal-mail-page .personal-bar-notice .info-banner { height: 100%; margin: 0; overflow: hidden; white-space: nowrap; }
-.personal-mail-page .personal-bar-notice .info-banner > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.personal-mail-page .personal-bar-notice .info-banner > span:last-child > span + span::before { content: " · "; }
-.personal-mail-page .personal-bar-notice .info-banner br { display: none; }
+.personal-mail-page .personal-send-bar { position: relative; }
+.personal-mail-page .personal-bar-toast { position: absolute; top: 0; left: 20px; z-index: 5; max-width: calc(100% - 40px); transform: translateY(-50%); pointer-events: none; }
+.personal-mail-page .personal-bar-toast .info-banner { margin: 0; border: 1px solid var(--border); box-shadow: 0 4px 16px color-mix(in srgb, var(--heading) 12%, transparent); }
 .personal-mail-page .personal-progress { display: block; overflow: hidden; height: 6px; background: var(--border-subtle); border-radius: 999px; }
 .personal-mail-page .personal-progress > span { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
 .personal-mail-page .personal-bar-alert { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
@@ -593,8 +591,8 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .personal-mail-page .personal-bar-scheduled .text-button { padding: 0 2px; }
 .recipient-modal .recipient-editor-note { flex: 0 0 auto; padding: 8px 24px 0; font-size: 13px; }
 .recipient-modal .recipient-editor-note .text-button { padding: 0; }
-@media (max-width: 1100px) { .personal-mail-page .personal-work { grid-template-columns: 1fr; }.personal-mail-page .personal-people { position: static; max-height: 420px; } }
-@media (max-width: 760px) { .personal-mail-page { padding-left: 14px; padding-right: 14px; }.personal-mail-page .personal-evidence dl { grid-template-columns: 1fr; row-gap: 2px; } .personal-mail-page .personal-evidence dd { margin-bottom: 8px; } .personal-mail-page .personal-bar-zones { grid-template-columns: 1fr; } .personal-mail-page .personal-bar-approve { padding: 0 0 16px; border-right: 0; border-bottom: 1px solid var(--border); } .personal-mail-page .personal-bar-send { padding: 16px 0 0; } }
+@media (max-width: 1100px) { .personal-mail-page .personal-work { grid-template-columns: 1fr; }.personal-mail-page .personal-people { position: static; max-height: 420px; } .personal-mail-page .personal-bar-zones { grid-template-columns: 1fr; } .personal-mail-page .personal-bar-approve { padding: 0 0 16px; border-right: 0; border-bottom: 1px solid var(--border); } .personal-mail-page .personal-bar-send { padding: 16px 0 0; } }
+@media (max-width: 760px) { .personal-mail-page { padding-left: 14px; padding-right: 14px; }.personal-mail-page .personal-evidence dl { grid-template-columns: 1fr; row-gap: 2px; } .personal-mail-page .personal-evidence dd { margin-bottom: 8px; } }
 
 .date-picker { position: relative; min-width: 0; }
 
