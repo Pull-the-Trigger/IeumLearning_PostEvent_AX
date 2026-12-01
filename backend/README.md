@@ -108,6 +108,15 @@ python backend/reply_classifier/classify_replies.py data/test/test_replies.json 
 python backend/reply_classifier/evaluate.py data/test/test_replies.json          # 정확도 측정
 ```
 
+### 6. 개인 맞춤 콘텐츠 외부 글: `backend/personal_content/` → `content_notes.json`
+```bash
+python backend/personal_content/fetch_external.py --dry-run   # 믿을 곳 목록(sources.json)의 RSS에서 새 글 확인 + AI 초안 미리 보기
+python backend/personal_content/fetch_external.py             # AI 초안을 content_notes.json 에 검수 전(draft)으로 저장
+```
+지금은 켜진 출처가 없습니다 (자사 블로그 주소 연결 전). `OPENAI_API_KEY` 가 없으면 새 글 목록만 보여 주고 저장하지 않습니다. 글 한 편당 AI를 한 번만 부릅니다.
+외부 글은 중립적인 언론·연구기관·공공기관·협회의 1년 이내 무료 자료만 사람이 골라 `content_notes.json` 에 넣습니다 (교육·컨설팅처럼 겹치는 사업을 하는 회사 글은 제외).
+글별 메일 문장(제목·장면 한 줄·핵심)은 `content_notes.json` 에서 고칩니다. 문장이 있는 글은 메일이 그 문장으로, 없는 글은 기본 문안으로 만들어집니다.
+
 ### 평가·테스트 도구
 ```bash
 python backend/pre_question/evaluate_pre.py data/test/pre_question_tests.json   # 사전 질문 분류 채점 ('문장 사전만' vs '사전 + AI')

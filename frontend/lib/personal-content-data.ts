@@ -27,6 +27,43 @@ function selectType(customer: CustomerProfile, publication: Publication, event?:
 function reasonFor(type: RecommendationType, customer: CustomerProfile, publication: Publication, event?: ThankYouEvent) { if (type === "R01") return `${event?.name ?? "연동된 행사"}에서 남긴 질문의 실무 적용 맥락과 ${publication.topic} 주제가 연결되어 관련 콘텐츠로 소개했습니다.`; if (type === "R02") return `만족도 설문에서 직접 표현한 관심 주제와 ${publication.topic} 주제가 일치해 추가 자료로 소개했습니다.`; if (type === "R03") return `만족도 설문에서 확인된 도입 검토 응답과 ${publication.topic} 주제가 연결되어 검토 자료로 소개했습니다.`; if (type === "R04") return `이전에 남긴 문의·요청 내용과 ${publication.topic} 주제가 직접 연결되어 후속 자료로 소개했습니다.`; if (type === "R05") return `확인된 ${classifyRole(customer.title)} 직무와 ${publication.audience} 대상 콘텐츠가 관련되어 참고 자료로 소개했습니다.`; return `${event?.name ?? "참가 행사"}의 주제와 콘텐츠가 행사 후기 맥락에서 연결되어 소개했습니다.`; }
 export function buildRecommendations(publication: Publication): Recommendation[] { return getAllCustomers().map((customer) => { const event = eventForCustomer(customer); const type = selectType(customer, publication, event); const role = classifyRole(customer.title); const selectedType = type ?? "R06"; const evidence = evidenceFor(customer, selectedType, publication, event); const excludedReason = customer.consent !== "Y" ? customer.consent === "N" ? "마케팅 수신 미동의" : "마케팅 수신 동의 여부 미확인" : !isValidEmail(customer.email) ? "유효한 이메일 없음" : !type ? "콘텐츠와 직접 관련된 추천 근거 부족" : undefined; return { id: `${publication.id}:${customer.id}`, publicationId: publication.id, customer, type: selectedType, supportingEvidence: evidence.values, evidenceSource: evidence.sources, evidenceSections: evidence.sections, reason: type ? reasonFor(type, customer, publication, event) : "현재 콘텐츠와 직접 연결되는 질문·설문·교류·직무 근거를 확인하지 못했습니다.", roleClassification: role, relatedEvent: event ? { name: event.name, eventDate: event.eventDate } : undefined, excludedReason }; }); }
 export function getRecommendationType(code: RecommendationType) { return recommendationTypes.find((item) => item.code === code) ?? recommendationTypes[0]; }
-export function createContentDraft(recommendation: Recommendation, publication: Publication): ContentMailDraft { const name = recommendation.customer.name || "담당자"; const honorific = recommendation.customer.title && recommendation.customer.title.length <= 4 ? `${recommendation.customer.title}님` : "담당자님"; const eventLine = recommendation.relatedEvent ? `지난 ${recommendation.relatedEvent.name}에서` : "이음러닝 콘텐츠를 살펴보시던 중"; const context = recommendation.type === "R01" ? `${recommendation.relatedEvent ? `${recommendation.relatedEvent.name} 신청하시며` : eventLine} “${recommendation.supportingEvidence[0]}”라고 질문해 주셨습니다.\n\n관련하여 참고하실 수 있는 글을 공유드립니다.` : recommendation.type === "R02" ? `${eventLine} 관심을 표현해 주신 주제와 관련된 글을 공유드립니다.` : recommendation.type === "R03" ? `${eventLine} 확인된 도입 검토 내용과 관련하여 참고하실 수 있는 글을 공유드립니다.` : recommendation.type === "R04" ? "이전에 문의·요청해 주신 내용과 관련하여 참고하실 수 있는 글을 공유드립니다." : recommendation.type === "R05" ? `${classifyRole(recommendation.customer.title)} 업무를 진행하실 때 참고하실 수 있는 글을 공유드립니다.` : !recommendation.customer.attended && recommendation.relatedEvent ? `신청해 주셨던 ${recommendation.relatedEvent.name}의 주요 내용을 정리한 글을 전해 드립니다.` : `${eventLine} 행사 주제와 관련하여 참고하실 수 있는 글을 공유드립니다.`; return { recommendationId: recommendation.id, sender: "이음러닝 마케팅본부장 한서윤", subject: `${publication.title}을(를) 참고 자료로 공유드립니다`, body: `${name} ${honorific}, 안녕하세요.\n\n${context}\n\n${publication.title}\n${publication.link}\n\n업무에 참고가 되기를 바랍니다.\n\n이음러닝 마케팅본부장 한서윤 드림`, status: "draft", reviewed: false, excluded: false }; }
+/** 글별 메일 문장 (백엔드 backend/personal_content/content_notes.json). 장면·핵심이 있으면 그 문장으로 메일을 쓴다 */
+export type ContentNote = { subject?: string; scene?: string; key_point?: string; closing?: string; status?: "draft" | "confirmed"; source?: string; source_type?: string; written_by?: string; basis?: string; flags?: string[] };
+export type ContentPublication = Publication & { note?: ContentNote; external?: boolean };
+export const SENDER = "이음러닝 마케팅본부장 한서윤";
+
+/** 받침에 따라 을/를. 괄호·기호로 끝나면 그 앞의 한글로 판단 */
+function eulReul(word: string) { const ch = [...word.replace(/[^가-힣a-zA-Z0-9]+$/u, "")].pop() ?? ""; const code = ch.charCodeAt(0); if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 ? "을" : "를"; return "을(를)"; }
+export function hasStory(publication: ContentPublication) { return Boolean(publication.note?.scene && publication.note?.key_point); }
+
+/** 메일 초안 (12/01 개편)
+ *  - 제목: [이음러닝] + 글별 제목 문장(없으면 글 제목)
+ *  - 장면·핵심이 있으면(B): 장면 → 근거와 글 소개 → 받는 사람마다 다른 한 줄(왜 보내는지)
+ *  - 없으면(A): 왜 보내는지 한 줄만 담백하게
+ *  - 이미 답한 사전 질문을 다시 꺼내지 않고, 불참 얘기는 하지 않는다. 따옴표는 쓰지 않는다
+ *  - 쉬운 말, 링크는 하나, 외부 글은 출처를 밝힌다 */
+function gwaWa(word: string) { const ch = [...word].pop() ?? ""; const code = ch.charCodeAt(0); if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 ? "과" : "와"; return "과(와)"; }
+function whyLine(recommendation: Recommendation, publication: ContentPublication, story: boolean) {
+  const event = recommendation.relatedEvent?.name?.replace(/\s*·.*$/u, "").trim();
+  const topic = (recommendation.type === "R02" ? recommendation.supportingEvidence[0] || publication.topic : publication.topic).replace(/['"‘’“”]/gu, "");
+  const also = story ? "도" : "";
+  if (recommendation.type === "R01") return `${event ? `${event}${eulReul(event)} 신청하시며 ` : ""}남겨 주신 질문과${also} 이어지는 ${story ? "이야기라 먼저" : "글이 있어"} 보내 드립니다.`;
+  if (recommendation.type === "R02") return `지난 설문에서 다음에 듣고 싶은 주제로 ${topic}${eulReul(topic)} 골라 주셔서 보내 드립니다.`;
+  if (recommendation.type === "R04") return `지난번 나눠 주신 이야기와${also} 이어지는 내용이라 보내 드립니다.`;
+  if (recommendation.type === "R06" && event) return `신청해 주셨던 ${event}${gwaWa(event)} 이어지는 내용이라 보내 드립니다.`;
+  return "관심 가지실 만한 글이 있어 보내 드립니다.";
+}
+export function createContentDraft(recommendation: Recommendation, publication: ContentPublication): ContentMailDraft {
+  const { customer } = recommendation;
+  const who = `${customer.name || "고객"} ${customer.title ? `${customer.title}님` : "님"}`.replace(" 님", "님");
+  const greeting = `${who}, 안녕하세요. 이음러닝 한서윤입니다.`;
+  const note = publication.note;
+  const story = hasStory(publication);
+  const middle = story
+    ? `${note!.scene}\n\n${`${note!.key_point} ${note!.closing || ""}`.trim()}\n\n${whyLine(recommendation, publication, true)}`
+    : whyLine(recommendation, publication, false);
+  const linkTitle = publication.external && note?.source ? `${publication.title} (${note.source})` : publication.title;
+  return { recommendationId: recommendation.id, sender: SENDER, subject: `[이음러닝] ${note?.subject || publication.title}`, body: `${greeting}\n\n${middle}\n\n${linkTitle}\n${publication.link}\n\n${SENDER} 드림`, status: "draft", reviewed: false, excluded: false };
+}
 export function readContentDrafts(): Record<string, ContentMailDraft> { if (typeof window === "undefined") return {}; try { return JSON.parse(window.localStorage.getItem(PERSONAL_CONTENT_STORAGE_KEY) || "{}") as Record<string, ContentMailDraft>; } catch { return {}; } }
 export { publicationCatalog };

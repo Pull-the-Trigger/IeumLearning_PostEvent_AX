@@ -13,7 +13,14 @@
                    한 사람이 여러 글에 걸릴 때 어느 글을 줄지 고르는 데만 쓴다
   R06 행사 연계형  행사에 신청했지만 오지 않은 사람에게, 행사 '이후' 발행된 그 행사 후기 글
 공통: 수신 동의자만 (B01) / 맞춤 메일에서 이미 보낸 글은 빼기 / 2주에 1편(B04)은 화면에서 보낼 때 막음
-     → 여러 글에 걸린 사람은 이번 회차 1편을 추천 표시: 유형(R01 > R04 > R02 > R06) → 대상 독자가 직무와 맞는 글 → 최근 발행 글
+     / 맞춤 메일에서 영업으로 넘어간 사람은 빼기 (B06, 11/30) — 영업 담당이 연락 중이라 정기 발송을 멈춘다
+     → 여러 글에 걸린 사람은 이번 회차 1편을 추천 표시 (11/30 순서 변경):
+       유형(R02 설문 관심사 > R04 교류 > R01 사전 질문 > R06) → 자사 글 먼저 → 대상 독자가 직무와 맞는 글 → 최근 발행 글
+       설문에서 직접 고른 관심사가 선정 이유로 가장 분명하고, 사전 질문은 맞춤 메일에서 이미 답했으므로 그다음.
+
+글별 문장 (11/30): backend/personal_content/content_notes.json
+  메일 제목·장면 한 줄·핵심을 글마다 둔다. 있으면 화면이 그 문장으로 메일을 쓰고(B), 없으면 담백한 기본 문안(A).
+  외부 글(external)은 믿을 곳 목록(sources.json)에 있는 곳의 실제 공개 글이며, 출처를 함께 내려 준다.
 """
 import csv
 import json
@@ -27,6 +34,8 @@ router = APIRouter()
 PROCESSED = ROOT / "data" / "processed"
 
 HANDOFF_REASON = "영업 담당 전달 — 도입 검토 고객은 영업 담당이 연락하므로 상담 때 함께 보낼 글로 넘김"
+SALES_REASON = "영업 담당 전달 — 맞춤 메일에서 영업으로 넘어간 고객이라 정기 발송을 멈춤 (영업 상담 때 함께 보낼 글)"
+NOTES_PATH = ROOT / "backend" / "personal_content" / "content_notes.json"
 ADOPTION_TOPICS = {"AI 도입 우선순위", "AI 전환 로드맵"}
 ADOPTION_LABEL = {"Y": "예", "REVIEW": "검토 중", "N": "아니오"}
 YES_NO_LABEL = {"Y": "예", "N": "아니오"}
@@ -40,19 +49,40 @@ def _csv(name):
         return list(csv.DictReader(f))
 
 
+def load_notes():
+    """글별 메일 문장(content_id → note). 외부 글은 글 정보도 같이 들어 있다."""
+    if not NOTES_PATH.exists():
+        return {}
+    return {n["content_id"]: n for n in json.loads(NOTES_PATH.read_text(encoding="utf-8")).get("notes", [])}
+
+
+def note_for_screen(n):
+    keys = ("subject", "scene", "key_point", "closing", "status", "source", "source_type", "written_by", "basis", "flags")
+    return {k: n.get(k) for k in keys if n.get(k)}
+
+
 def build_personal_content():
+    notes = load_notes()
     contents = _csv("contents.csv")
+    # 외부 글: content_notes.json 의 external 항목을 과제 글과 같은 모양으로 붙인다 (주제·대상 독자로 똑같이 추천)
+    for n in notes.values():
+        if n.get("external") and n.get("title") and n.get("topic"):
+            contents.append({"content_id": n["content_id"], "published_date": n.get("published_date", ""), "channel": n.get("channel", "외부 글"),
+                             "title": n["title"], "topic": n["topic"], "audience": n.get("audience", ""), "url": n.get("url", "")})
     arts = {a["content_id"]: a for a in contents}
     events = {e["event_id"]: e for e in _csv("events.csv")}
     rules = json.loads((ROOT / "backend" / "pre_question" / "question_map.json").read_text(encoding="utf-8"))["rules"]
     profiles = json.loads((PROCESSED / "profiles.json").read_text(encoding="utf-8"))
     sent = {}  # 맞춤 메일에서 이미 보낸 글: email → {content_id}
+    sales = set()  # 맞춤 메일에서 영업으로 넘어간 사람 (B06)
     mails_path = ROOT / "out" / "custom_mails.csv"
     if mails_path.exists():
         with open(mails_path, encoding="utf-8-sig", newline="") as f:
             for m in csv.DictReader(f):
                 if m.get("article"):
                     sent.setdefault(m["email"].strip().lower(), set()).add(m["article"].split(" ")[0])
+                if m.get("branch") == "SALES":
+                    sales.add(m["email"].strip().lower())
 
     def question_rule(q):
         return next((r for r in rules if r["match"] in q and r.get("article") in arts), None)
@@ -92,8 +122,13 @@ def build_personal_content():
 
     publications, candidates = [], []
     for a in contents:
-        publications.append({"id": a["content_id"], "publishedAt": a["published_date"], "channel": a["channel"], "title": a["title"],
-                             "topic": a["topic"], "audience": a["audience"], "link": a["url"]})
+        pub = {"id": a["content_id"], "publishedAt": a["published_date"], "channel": a["channel"], "title": a["title"],
+               "topic": a["topic"], "audience": a["audience"], "link": a["url"]}
+        n = notes.get(a["content_id"])
+        if n:
+            pub["note"] = note_for_screen(n)
+            pub["external"] = bool(n.get("external"))
+        publications.append(pub)
         topic = a["topic"]
         review_eid = next((eid for k, eid in REVIEW_EVENT.items() if k in a["title"]), None) if topic == "행사 후기" else None
         review_after_event = bool(review_eid) and a["published_date"] > events.get(review_eid, {}).get("event_date", "9999")
@@ -154,18 +189,21 @@ def build_personal_content():
                 row["excludedReason"] = "맞춤 메일에서 이미 보낸 글"
             elif typ == "R03":
                 row["excludedReason"] = HANDOFF_REASON
+            elif c["id"] in sales:
+                row["excludedReason"] = SALES_REASON
             elif typ == "R05":
                 row["excludedReason"] = "직무만으로는 보내지 않음 (질문·설문·교류·불참 기록 없음)"
             candidates.append((row, a, x["role"]))
 
     # 2주에 1편(B04)은 '보낼 때' 막는다 (화면의 중복 발송 검사). 추천 단계에서는 관련 있는 사람을 모두 보여 주고,
     # 한 사람이 여러 글에 걸리면 이번 회차에 보낼 1편을 추천(primary)으로 표시한다:
-    # 유형(R01 > R04 > R02 > R06) → 글 대상 독자가 직무와 맞는 글 → 최근 발행 글
-    rank = {"R01": 0, "R04": 1, "R02": 2, "R06": 3}
+    # 유형(R02 > R04 > R01 > R06) → 자사 글 먼저 → 글 대상 독자가 직무와 맞는 글 → 최근 발행 글
+    rank = {"R02": 0, "R04": 1, "R01": 2, "R06": 3}
     eligible = {}
     for row, a, role in candidates:
         if "excludedReason" not in row:
-            key = (rank[row["type"]], AUDIENCE_ROLE.get(a["audience"]) != role, "".join(chr(0x10FFFF - ord(ch)) for ch in a["published_date"]), a["content_id"])
+            external = bool(notes.get(a["content_id"], {}).get("external"))
+            key = (rank[row["type"]], external, AUDIENCE_ROLE.get(a["audience"]) != role, "".join(chr(0x10FFFF - ord(ch)) for ch in a["published_date"]), a["content_id"])
             eligible.setdefault(row["customer"]["id"], []).append((key, row, a))
     for items in eligible.values():
         items.sort(key=lambda t: t[0])
