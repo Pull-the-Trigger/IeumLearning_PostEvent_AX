@@ -4,6 +4,8 @@
 - update_event_counts          events 신청·참석 인원을 participation 에서 다시 계산
 - refresh_survey_matched       surveys.matched (이메일이 참가자 명단에 있는지) 다시 계산
 - insert_new_surveys           아직 없는 설문 응답만 추가 (중복 판정 = survey_key)
+- upsert_event                 행사 한 건 등록·갱신 + 행사별 기본 설정·인원·연락 기록·초안 맞춤
+- seed_mail_settings           행사별 자료·설문 기본 설정 (load.py 와 같이 씀)
 - content_rows · interaction_rows  03·04 파일 → 저장할 행 (init.py 와 업로드 API 가 같이 씀)
 - upsert_contents · upsert_interactions  같은 기록은 갱신, 없으면 추가
 - link_interactions            나중에 등록된 행사·명단에 연락 기록 연결 (load.py 와 같은 규칙)
@@ -87,6 +89,55 @@ def update_event_counts(con, event_id):
     con.execute("UPDATE events SET applied_count = (SELECT COUNT(*) FROM participation WHERE event_id = ?),"
                 " attended_count = (SELECT COUNT(*) FROM participation WHERE event_id = ? AND attended = 'Y')"
                 " WHERE event_id = ?", [event_id, event_id, event_id])
+
+
+# ---- 행사 ----
+
+def seed_mail_settings(con, event_ids, now):
+    """event_mail_settings 에 행이 없는 행사만 기본값으로 넣음 (thanks_settings 에 링크가 있으면 그 값). 넣은 행사 목록."""
+    exclude = set(bt.read_config().get("exclude_events", []))
+    added = []
+    for eid in event_ids:
+        if eid in exclude or bt.saved_mail_settings(con, eid):
+            continue
+        m = bt.default_mail_settings(eid)
+        old = bt.saved_text(con, eid)
+        if old:
+            m["survey_url"], m["slides_url"] = old["survey_url"] or m["survey_url"], old["slides_url"] or m["slides_url"]
+        if not m["survey_url"]:
+            continue  # config.json links 에도 없는 행사 (감사 메일 대상 아님)
+        con.execute("INSERT INTO event_mail_settings (event_id, survey_url, slides_url, slides_shared, unshared_reason,"
+                    " updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    [eid, m["survey_url"], m["slides_url"], m["slides_shared"], m["unshared_reason"], now])
+        added.append(eid)
+    return added
+
+
+def event_change(con, event):
+    """'new' | 'update' | 'same'. event = events 열 이름 dict (event_id + 바꿀 열만)."""
+    cols = list(event)
+    old = con.execute(f"SELECT {', '.join(cols)} FROM events WHERE event_id = ?", [event["event_id"]]).fetchone()
+    if old is None:
+        return "new"
+    return "same" if all(old[c] == event[c] for c in cols) else "update"
+
+
+def upsert_event(con, event, t, now):
+    """행사 한 건. 같은 ID 는 준 열만 갱신, 없으면 추가 (REPLACE 는 자식 행 외래 키 때문에 안 씀).
+    저장 뒤: 명단이 있으면 신청·참석 인원을 명단 기준으로, 행사별 자료·설문 기본 설정, 연락 기록 연결, 감사 메일 초안 맞춤."""
+    kind = event_change(con, event)
+    eid = event["event_id"]
+    cols = list(event)
+    updates = ", ".join(f"{c} = excluded.{c}" for c in cols if c != "event_id")
+    if kind == "new" or updates:
+        con.execute(f"INSERT INTO events ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})"
+                    f" ON CONFLICT(event_id) DO UPDATE SET {updates}", [event[c] for c in cols])
+    if con.execute("SELECT 1 FROM participation WHERE event_id = ?", [eid]).fetchone():
+        update_event_counts(con, eid)
+    seed_mail_settings(con, [eid], now)
+    link_interactions(con, eid)
+    sync_thanks_drafts(con, eid, t, now)
+    return kind
 
 
 # ---- 설문 응답 ----

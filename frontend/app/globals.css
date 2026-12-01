@@ -1196,6 +1196,7 @@ a.event-performance-followup-row:hover { background: var(--bg-subtle); }
 .upload-modal { display: flex; width: min(760px, calc(100vw - 48px)); max-height: min(90vh, 900px); flex-direction: column; overflow: hidden; background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; }
 .upload-modal .modal-header, .upload-modal .modal-footer { flex: 0 0 auto; }
 .upload-modal-body { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 24px; padding: 16px 24px 24px; overflow: auto; }
+.upload-modal-body .recipient-table { min-width: 0; flex: 0 0 auto; }
 .upload-section { display: flex; flex-direction: column; gap: 8px; }
 .upload-section-head { display: flex; align-items: center; gap: 8px; }
 .upload-section-head strong { color: var(--heading); font-size: 15px; }

@@ -20,6 +20,7 @@ from backend.app.audience import role_of, router as audience_router  # 직함 �
 from backend.app.dashboard import router as dashboard_router
 from backend.app.department_replies import router as department_replies_router
 from backend.app.department_requests import router as department_requests_router
+from backend.app.event_registry import router as event_registry_router
 from backend.app.inquiries import router as inquiries_router
 from backend.app.newsletter_audience import router as newsletter_audience_router
 from backend.app.newsletter_content import router as newsletter_content_router
@@ -71,6 +72,7 @@ app.include_router(personal_content_drafts_router)  # 맞춤 콘텐츠 메일 �
 app.include_router(audience_router)  # 뉴스레터 수신 대상 + 직함 사전 (backend/app/audience.py)
 app.include_router(thanks_router)  # 감사 메일 승인 (backend/app/thanks.py)
 app.include_router(uploads_router)  # 참석 명단·설문 응답 업로드, 설문 응답 가져오기 (backend/app/uploads.py)
+app.include_router(event_registry_router)  # 행사 등록·00 행사목록 업로드 (backend/app/event_registry.py)
 app.include_router(dashboard_router)  # 홈 화면 집계 (backend/app/dashboard.py)
 app.include_router(sales_router)  # 영업 후보 조회 및 행사별 성과 집계 (backend/app/sales.py)
 app.include_router(inquiries_router)  # 문의 답변 화면 (backend/app/inquiries.py)

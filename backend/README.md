@@ -64,6 +64,8 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 |---|---|
 | `/health` | 서버·DB 확인 (DB가 없으면 503) |
 | `/events` | 행사 |
+| `POST /events` | 행사 한 건 등록·갱신 (`backend/app/event_registry.py`). 본문 `{eventId?, eventName, eventDate, eventType?, appliedCount?, attendedCount?, thanksMailDate?, surveyCount?, note?}`. `eventId`를 비우면 다음 번호(테스트 행사 번호 E07은 건너뜀). 같은 ID면 보낸 칸만 갱신. 응답 `{eventId, created, warnings}` |
+| `POST /events/upload/preview` · `POST /events/upload` | 00 행사목록 파일 미리보기 → 저장(같은 파일 다시 보냄). 같은 ID는 파일에 있는 열을 갱신. 응답 `rowCount`, `newEvents`, `updatedEvents`, `unchangedEvents`, `columns`, `missingColumns`, `rows`, `errors`, `warnings`, `canSave`. 오류가 한 행이라도 있으면 저장 안 함. 감사 메일 발송일은 `events.thanks_mail_date`·`thanks_mail_sent`에 저장. 저장하면 명단이 있는 행사는 신청·참석 인원을 명단 기준으로, `event_mail_settings` 기본값(`config.json` `links`에 있는 행사만), 후속 연락 기록 연결, 감사 메일 초안까지 맞춤 |
 | `/customers` | 고객 (산업군, 신청·참석 횟수, 설문 응답 여부 포함) |
 | `/participation` | 행사별 신청 (행사명, 설문 답, 후속연락 메모 포함) |
 | `/surveys` | 설문 응답 (행사명, 고객 연결 상태 포함) |
