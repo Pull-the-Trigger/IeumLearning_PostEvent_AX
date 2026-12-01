@@ -1548,6 +1548,10 @@ a.event-performance-followup-row:hover { background: var(--bg-subtle); }
 .inquiry-count-box.tone-complete strong { color: var(--complete); }
 .inquiry-count-box.tone-danger strong { color: var(--danger); }
 .inquiry-count-box.is-zero strong { color: var(--icon-muted); }
+button.inquiry-count-box { font: inherit; text-align: left; cursor: pointer; }
+button.inquiry-count-box:hover { border-color: var(--accent); }
+button.inquiry-count-box.active { background: var(--active); border-color: var(--accent); }
+button.inquiry-count-box.active > span { color: var(--accent); }
 .inquiry-filter-bar { display: flex; flex-direction: column; gap: 12px; }
 .inquiry-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .inquiry-chips button { display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; color: var(--text-secondary); background: var(--bg-card); border: 1px solid var(--border); border-radius: 999px; cursor: pointer; font: inherit; font-size: 13px; }
@@ -1956,6 +1960,7 @@ button:disabled .ai-mark { color: var(--icon-muted); }
 .newsletter-page .newsletter-filters .search-input input { height: auto; padding: 0; background: transparent; border: 0; font-size: 14px; }
 .newsletter-page .newsletter-date-filter .newsletter-date-field > button { font-size: 14px; }
 .newsletter-page .newsletter-row-delete { width: 32px; height: 32px; }
+.newsletter-page .inquiry-count-boxes { margin-bottom: 16px; }
 .newsletter-chip-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .newsletter-chip-row .inquiry-reset { flex: 0 0 36px; }
 /* 뉴스레터 작성 창 1단계: 왼쪽 ① 키워드 / 오른쪽 ② 제목 ③ 호수 */

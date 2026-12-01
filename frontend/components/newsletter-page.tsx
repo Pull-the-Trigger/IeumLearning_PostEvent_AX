@@ -6,6 +6,7 @@ import { CalendarCheck, ChevronLeft, ChevronRight, GripVertical, Plus, RotateCcw
 import { Toast } from "@/components/toast";
 import { EmptyState } from "@/components/empty-state";
 import { StatusText } from "@/components/status-text";
+import { CountBoxes } from "@/components/inquiry-common";
 import { PageHeader } from "@/components/page-header";
 import { isValidUrl } from "@/lib/thank-you-mail-data";
 import { isEmptyDraft, newsletterShortDate, newsletterStatusLabels, newsletterStatusTones, normalizeNewsletterRecord, type NewsletterContentCandidateState, type NewsletterRecord, type NewsletterStatus } from "@/lib/newsletter-data";
@@ -181,6 +182,7 @@ type NewsletterListProps = { records: NewsletterSummary[]; counts: Record<Newsle
 function NewsletterList({ records, counts, visible, filtered, query, filter, from, to, page, pageSize, setQuery, setFilter, setFrom, setTo, setPage, setPageSize, onReset, onOpen, onDelete }: NewsletterListProps) {
   const chips = ["all", ...statusKeys] as const;
   return <section className="mail-section">
+    <CountBoxes items={statusKeys.map((status) => ({ label: labels[status], count: counts[status], tone: tones[status], active: filter === status, onClick: () => setFilter(filter === status ? "all" : status) }))} />
     <div className="mail-card newsletter-list-card">
       <div className="newsletter-chip-row"><div className="thank-you-chips" role="group" aria-label="상태로 보기">{chips.map((status) => { const count = status === "all" ? records.length : counts[status]; return <button key={status} type="button" className={`${filter === status ? "active" : ""} ${count ? "" : "is-empty"}`} aria-pressed={filter === status} onClick={() => setFilter(status)}>{status === "all" ? "전체" : labels[status]} <span>{count}</span></button>; })}</div><button type="button" className="inquiry-reset" onClick={onReset} disabled={!query && filter === "all" && !from && !to} aria-label="필터 초기화" title="필터 초기화"><RotateCcw size={15} /></button></div>
       <div className="newsletter-filters"><label className="search-input newsletter-search"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="뉴스레터 제목 검색" /></label><div className="newsletter-date-filter"><span>수정일</span><DateField value={from} onChange={setFrom} /><span>~</span><DateField value={to} onChange={setTo} /></div></div>
