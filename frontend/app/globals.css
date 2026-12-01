@@ -1932,7 +1932,7 @@ button:disabled .ai-mark { color: var(--icon-muted); }
   .newsletter-recommendation-grid { grid-template-columns: 1fr; }
 }
 /* 뉴스레터 목록 (시안: 이음러닝 수정안 2 · 뉴스레터 목록) */
-.newsletter-page .thank-you-chips { padding: 0; margin-bottom: 12px; }
+.newsletter-page .thank-you-chips { min-width: 0; padding: 0; }
 .newsletter-page .thank-you-chips button.is-empty:not(.active), .newsletter-page .thank-you-chips button.is-empty:not(.active) span { color: var(--icon-muted); }
 .newsletter-page .newsletter-table thead tr, .newsletter-page .newsletter-table tbody tr { display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(0, 1.3fr) 80px 110px 120px 100px 40px 20px; gap: 12px; align-items: center; padding: 0 12px; }
 .newsletter-page .newsletter-table { display: block; min-width: 900px; font-size: 14px; }
@@ -1948,11 +1948,9 @@ button:disabled .ai-mark { color: var(--icon-muted); }
 .newsletter-page .newsletter-filters .search-input { height: 40px; border-radius: var(--radius); }
 .newsletter-page .newsletter-filters .search-input input { height: auto; padding: 0; background: transparent; border: 0; font-size: 14px; }
 .newsletter-page .newsletter-date-filter .newsletter-date-field > button { font-size: 14px; }
-.newsletter-row-menu { position: relative; }
-.newsletter-row-more { display: grid; width: 32px; height: 32px; padding: 0; place-items: center; color: var(--text-secondary); background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; }
-.newsletter-row-menu-list { position: absolute; top: 0; right: calc(100% + 4px); z-index: 5; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 24px color-mix(in srgb, var(--heading) 12%, transparent); }
-.newsletter-row-menu-list button { height: 32px; padding: 0 14px; color: var(--text); background: transparent; border: 0; border-radius: var(--radius); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
-.newsletter-row-menu-list button:hover { background: var(--bg-subtle); }
+.newsletter-page .newsletter-row-delete { width: 32px; height: 32px; }
+.newsletter-chip-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.newsletter-chip-row .inquiry-reset { flex: 0 0 36px; }
 /* 뉴스레터 작성 창 1단계: 왼쪽 ① 키워드 / 오른쪽 ② 제목 ③ 호수 */
 .newsletter-wizard-section.newsletter-basic-step { padding: 0; }
 .newsletter-basic-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px; align-items: start; padding: 20px; background: var(--bg-main); border-radius: 12px; }

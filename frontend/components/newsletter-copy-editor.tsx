@@ -3,6 +3,7 @@
 import React from "react";
 import { FileText, Paperclip, RefreshCw, Trash2, Upload } from "lucide-react";
 import { AiMark } from "@/components/ai-mark";
+import { EmptyState } from "@/components/empty-state";
 import type { NewsletterCopyBlock, NewsletterRecord, Publication } from "@/lib/newsletter-data";
 
 type CopyEditorProps = {
@@ -19,6 +20,8 @@ type CopyEditorProps = {
   showToolbar?: boolean;
   showAttachments?: boolean;
   generating?: boolean;
+  /** 원고 카드 위에 보여 줄 한 줄 (생성 실패·지난 발송 문안) */
+  emptyMessage?: string;
 };
 
 function InlineEditable({ value, className, label, multiline = false, placeholder, onChange }: {
@@ -65,7 +68,7 @@ function formatBytes(size?: number) {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function NewsletterCopyEditor({ record, selectedContents, onGenerate, onChange, onUpdateBlock, onUpdateClosing, onAttach, onOpenMaterials, onRemoveAttachment, readOnly = false, showToolbar = true, showAttachments = true, generating = false }: CopyEditorProps) {
+export function NewsletterCopyEditor({ record, selectedContents, onGenerate, onChange, onUpdateBlock, onUpdateClosing, onAttach, onOpenMaterials, onRemoveAttachment, readOnly = false, showToolbar = true, showAttachments = true, generating = false, emptyMessage }: CopyEditorProps) {
   const [zoom, setZoom] = React.useState<number | "fit">(0.75);
   const [fitZoom, setFitZoom] = React.useState(0.75);
   const [fitHeight, setFitHeight] = React.useState<number | undefined>(undefined);
@@ -140,6 +143,7 @@ export function NewsletterCopyEditor({ record, selectedContents, onGenerate, onC
         <button className="secondary-button" type="button" disabled={generating} onClick={regenerate}><RefreshCw size={14} /> {generating ? "원고 생성 중" : "원고 다시 생성"} <AiMark /></button>
       </div>
     </div>}
+    {emptyMessage && !generating && <EmptyState message={emptyMessage} />}
     <div ref={viewportRef} className="newsletter-document-viewport" style={{ height: zoom === "fit" ? fitHeight : undefined }}>
     <article ref={documentRef} className="newsletter-document" style={{ zoom: effectiveZoom }} aria-label="뉴스레터 원고 편집기">
       <header className="newsletter-document-header">

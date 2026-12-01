@@ -1,8 +1,8 @@
 "use client";
 
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarCheck, ChevronLeft, ChevronRight, GripVertical, MoreHorizontal, Plus, Search, Send, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CalendarCheck, ChevronLeft, ChevronRight, GripVertical, Plus, RotateCcw, Search, Send, Trash2, X } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { StatusText } from "@/components/status-text";
 import { PageHeader } from "@/components/page-header";
@@ -101,23 +101,23 @@ export function NewsletterPage() {
 
   return <div className="mail-page newsletter-page">
     <PageHeader href="/broadcast/newsletter" description="수신 동의 참가자에게 보내는 정기 뉴스레터를 만들고 발송 상태를 관리해요." badge="예시 데이터" actions={<button type="button" className="primary-button" onClick={addNew}><Plus size={15} /> 새 뉴스레터</button>} trail={selected ? [{ label: selected.title || "새 뉴스레터" }] : undefined} onMenuClick={() => setSelectedId(null)} />
-    <NewsletterList records={records} counts={counts} visible={visible} filtered={filtered} query={query} filter={filter} from={from} to={to} page={page} pageSize={pageSize} setQuery={(value) => { setQuery(value); setPage(1); }} setFilter={(value) => { setFilter(value); setPage(1); }} setFrom={(value) => { setFrom(value); setPage(1); }} setTo={(value) => { setTo(value); setPage(1); }} setPage={setPage} setPageSize={(value) => { setPageSize(value); setPage(1); }} onOpen={setSelectedId} onDelete={setDeleteTarget} />
+    <NewsletterList records={records} counts={counts} visible={visible} filtered={filtered} query={query} filter={filter} from={from} to={to} page={page} pageSize={pageSize} setQuery={(value) => { setQuery(value); setPage(1); }} setFilter={(value) => { setFilter(value); setPage(1); }} setFrom={(value) => { setFrom(value); setPage(1); }} setTo={(value) => { setTo(value); setPage(1); }} setPage={setPage} setPageSize={(value) => { setPageSize(value); setPage(1); }} onReset={() => { setQuery(""); setFilter("all"); setFrom(""); setTo(""); setPage(1); }} onOpen={setSelectedId} onDelete={setDeleteTarget} />
     {selected && <NewsletterWizardModal record={selected} onChange={update} onClose={() => setSelectedId(null)} />}
     {notice && <div className="newsletter-toast" role="status">{notice}<button type="button" onClick={() => setNotice("")}><X size={14} /></button></div>}
     {deleteTarget && <DeleteDraftConfirm record={deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={deleteDraft} />}
   </div>;
 }
 
-type NewsletterListProps = { records: NewsletterRecord[]; counts: Record<NewsletterStatus, number>; visible: NewsletterRecord[]; filtered: NewsletterRecord[]; query: string; filter: NewsletterStatus | "all"; from: string; to: string; page: number; pageSize: number; setQuery: (value: string) => void; setFilter: (value: NewsletterStatus | "all") => void; setFrom: (value: string) => void; setTo: (value: string) => void; setPage: (value: number) => void; setPageSize: (value: number) => void; onOpen: (id: string) => void; onDelete: (record: NewsletterRecord) => void };
-function NewsletterList({ records, counts, visible, filtered, query, filter, from, to, page, pageSize, setQuery, setFilter, setFrom, setTo, setPage, setPageSize, onOpen, onDelete }: NewsletterListProps) {
+type NewsletterListProps = { records: NewsletterRecord[]; counts: Record<NewsletterStatus, number>; visible: NewsletterRecord[]; filtered: NewsletterRecord[]; query: string; filter: NewsletterStatus | "all"; from: string; to: string; page: number; pageSize: number; setQuery: (value: string) => void; setFilter: (value: NewsletterStatus | "all") => void; setFrom: (value: string) => void; setTo: (value: string) => void; setPage: (value: number) => void; setPageSize: (value: number) => void; onReset: () => void; onOpen: (id: string) => void; onDelete: (record: NewsletterRecord) => void };
+function NewsletterList({ records, counts, visible, filtered, query, filter, from, to, page, pageSize, setQuery, setFilter, setFrom, setTo, setPage, setPageSize, onReset, onOpen, onDelete }: NewsletterListProps) {
   const chips = ["all", ...statusKeys] as const;
   return <section className="mail-section">
     <div className="mail-card newsletter-list-card">
-      <div className="thank-you-chips" role="group" aria-label="상태로 보기">{chips.map((status) => { const count = status === "all" ? records.length : counts[status]; return <button key={status} type="button" className={`${filter === status ? "active" : ""} ${count ? "" : "is-empty"}`} aria-pressed={filter === status} onClick={() => setFilter(status)}>{status === "all" ? "전체" : labels[status]} <span>{count}</span></button>; })}</div>
-      <div className="newsletter-filters"><label className="search-input newsletter-search"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="뉴스레터 제목 검색" /></label><div className="newsletter-date-filter"><span>수정일</span><DateField value={from} onChange={setFrom} /><span>~</span><DateField value={to} onChange={setTo} /><button className="text-button" type="button" onClick={() => { setFrom(""); setTo(""); }}>초기화</button></div></div>
+      <div className="newsletter-chip-row"><div className="thank-you-chips" role="group" aria-label="상태로 보기">{chips.map((status) => { const count = status === "all" ? records.length : counts[status]; return <button key={status} type="button" className={`${filter === status ? "active" : ""} ${count ? "" : "is-empty"}`} aria-pressed={filter === status} onClick={() => setFilter(status)}>{status === "all" ? "전체" : labels[status]} <span>{count}</span></button>; })}</div><button type="button" className="inquiry-reset" onClick={onReset} disabled={!query && filter === "all" && !from && !to} aria-label="필터 초기화" title="필터 초기화"><RotateCcw size={15} /></button></div>
+      <div className="newsletter-filters"><label className="search-input newsletter-search"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="뉴스레터 제목 검색" /></label><div className="newsletter-date-filter"><span>수정일</span><DateField value={from} onChange={setFrom} /><span>~</span><DateField value={to} onChange={setTo} /></div></div>
       <div className="newsletter-table-wrap">
         <table className="recipient-table newsletter-table">
-          <thead><tr><th>제목</th><th>수신 대상</th><th>콘텐츠</th><th>수정일</th><th>발송일</th><th>상태</th><th aria-label="더보기" /><th aria-hidden="true" /></tr></thead>
+          <thead><tr><th>제목</th><th>수신 대상</th><th>콘텐츠</th><th>수정일</th><th>발송일</th><th>상태</th><th aria-label="삭제" /><th aria-hidden="true" /></tr></thead>
           <tbody>{visible.map((item) => <NewsletterRow key={item.id} item={item} onOpen={onOpen} onDelete={onDelete} />)}</tbody>
         </table>
         {!visible.length && <EmptyState message="조건에 맞는 뉴스레터가 없습니다." />}
@@ -140,26 +140,9 @@ function NewsletterRow({ item, onOpen, onDelete }: { item: NewsletterRecord; onO
     <td>{newsletterShortDate(item.updatedAt) ?? "—"}</td>
     <td>{sentDate || "—"}</td>
     <td><StatusText tone={tones[item.status]}>{labels[item.status]}</StatusText></td>
-    <td onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>{item.status === "draft" && !item.historical && <RowMenu title={title} onDelete={() => onDelete(item)} />}</td>
+    <td onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>{item.status === "draft" && !item.historical && <button type="button" className="icon-button newsletter-row-delete" aria-label={`${title} 초안 삭제`} title="초안 삭제" onClick={() => onDelete(item)}><Trash2 size={14} /></button>}</td>
     <td className="newsletter-row-chevron" aria-hidden="true">›</td>
   </tr>;
-}
-
-function RowMenu({ title, onDelete }: { title: string; onDelete: () => void }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => { if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false); };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); setOpen(false); } };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", escape);
-    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", escape); };
-  }, [open]);
-  return <div className="newsletter-row-menu" ref={ref}>
-    <button type="button" className="newsletter-row-more" aria-label={`${title} 더보기`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((current) => !current)}><MoreHorizontal size={16} /></button>
-    {open && <div className="newsletter-row-menu-list" role="menu"><button type="button" role="menuitem" onClick={() => { setOpen(false); onDelete(); }}>초안 삭제</button></div>}
-  </div>;
 }
 
 function NewsletterWizardModal({ record, onChange, onClose }: { record: NewsletterRecord; onChange: (patch: Partial<NewsletterRecord>) => void; onClose: () => void }) {
@@ -174,7 +157,31 @@ function DeleteDraftConfirm({ record, onClose, onConfirm }: { record: Newsletter
 
 function TimeFields({ value, onChange }: { value: string; onChange: (value: string) => void }) { const [rawHour, minute] = value.split(":").map(Number); const am = rawHour < 12; const hour = rawHour % 12 || 12; const set = (nextAm: boolean, nextHour: number, nextMinute: number) => onChange(`${String(nextAm ? nextHour % 12 : nextHour % 12 + 12).padStart(2, "0")}:${String(nextMinute).padStart(2, "0")}`); return <div className="newsletter-time-fields"><select value={am ? "AM" : "PM"} onChange={(event) => set(event.target.value === "AM", hour, minute)}><option value="AM">오전</option><option value="PM">오후</option></select><select value={hour} onChange={(event) => set(am, Number(event.target.value), minute)}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}시</option>)}</select><select value={minute} onChange={(event) => set(am, hour, Number(event.target.value))}>{Array.from({ length: 12 }, (_, index) => <option key={index * 5} value={index * 5}>{String(index * 5).padStart(2, "0")}분</option>)}</select></div>; }
 
-function DateField({ value, onChange, min }: { value: string; onChange: (value: string) => void; min?: string }) { const initial = value ? new Date(`${value}T00:00:00`) : new Date(); const [open, setOpen] = useState(false); const [month, setMonth] = useState(new Date(initial.getFullYear(), initial.getMonth(), 1)); const ref = useRef<HTMLDivElement>(null); useEffect(() => { if (!open) return; const close = (event: MouseEvent) => { if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false); }; const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); setOpen(false); } }; document.addEventListener("mousedown", close); document.addEventListener("keydown", escape); return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", escape); }; }, [open]); const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(); const offset = new Date(month.getFullYear(), month.getMonth(), 1).getDay(); const choose = (day: number) => { const next = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`; if (!min || next >= min) { onChange(next); setOpen(false); } }; return <div className="newsletter-date-field" ref={ref}><button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setMonth(value ? new Date(`${value}T00:00:00`) : month); setOpen((current) => !current); }}>{value || "날짜 선택"}</button>{open && <div className="newsletter-calendar" role="dialog" aria-label="날짜 선택"><div className="newsletter-calendar-head"><strong>{new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long" }).format(month)}</strong><div className="newsletter-calendar-nav"><button type="button" aria-label="이전 달" onClick={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() - 1, 1))}><ChevronLeft size={14} /></button><button type="button" aria-label="다음 달" onClick={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() + 1, 1))}><ChevronRight size={14} /></button></div></div><div className="newsletter-calendar-grid"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>{Array.from({ length: offset }, (_, index) => <span key={`blank-${index}`} />)}{Array.from({ length: days }, (_, index) => { const day = index + 1; const date = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`; return <button key={date} type="button" disabled={!!min && date < min} className={date === value ? "selected" : ""} onClick={() => choose(day)}>{day}</button>; })}</div></div>}</div>; }
+/** 달력이 보이는 영역(본문 스크롤 영역·작성 창 본문과 창이 겹치는 곳)을 벗어나면 오른쪽 맞춤·위로 펼침. 문의 화면 기간 팝오버와 같은 규칙 */
+function useCalendarFit(open: boolean, month: Date, popoverRef: React.RefObject<HTMLDivElement | null>) {
+  useLayoutEffect(() => {
+    const pop = popoverRef.current;
+    if (!open || !pop) return;
+    const fit = () => {
+      Object.assign(pop.style, { left: "", right: "", top: "", bottom: "" });
+      const area = pop.closest(".newsletter-wizard-card, .main-content")?.getBoundingClientRect();
+      const right = Math.min(area?.right ?? window.innerWidth, window.innerWidth);
+      const top = Math.max(area?.top ?? 0, 0);
+      const bottom = Math.min(area?.bottom ?? window.innerHeight, window.innerHeight);
+      const rect = pop.getBoundingClientRect();
+      const trigger = pop.parentElement!.getBoundingClientRect();
+      if (rect.right > right - 8) { pop.style.left = "auto"; pop.style.right = "0"; }
+      if (rect.bottom <= bottom - 8) return;
+      if (trigger.top - rect.height - 8 >= top) { pop.style.top = "auto"; pop.style.bottom = "calc(100% + 6px)"; }
+      else pop.style.top = `${Math.max(top + 8, bottom - 8 - rect.height) - trigger.top}px`;  // 위·아래 다 모자라면 버튼에 겹쳐 화면 안으로
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [open, month, popoverRef]);
+}
+
+function DateField({ value, onChange, min }: { value: string; onChange: (value: string) => void; min?: string }) { const initial = value ? new Date(`${value}T00:00:00`) : new Date(); const [open, setOpen] = useState(false); const [month, setMonth] = useState(new Date(initial.getFullYear(), initial.getMonth(), 1)); const ref = useRef<HTMLDivElement>(null); const popoverRef = useRef<HTMLDivElement>(null); useCalendarFit(open, month, popoverRef); useEffect(() => { if (!open) return; const close = (event: MouseEvent) => { if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false); }; const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); setOpen(false); } }; document.addEventListener("mousedown", close); document.addEventListener("keydown", escape); return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", escape); }; }, [open]); const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(); const offset = new Date(month.getFullYear(), month.getMonth(), 1).getDay(); const choose = (day: number) => { const next = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`; if (!min || next >= min) { onChange(next); setOpen(false); } }; return <div className="newsletter-date-field" ref={ref}><button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setMonth(value ? new Date(`${value}T00:00:00`) : month); setOpen((current) => !current); }}>{value || "날짜 선택"}</button>{open && <div ref={popoverRef} className="newsletter-calendar" role="dialog" aria-label="날짜 선택"><div className="newsletter-calendar-head"><strong>{new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long" }).format(month)}</strong><div className="newsletter-calendar-nav"><button type="button" aria-label="이전 달" onClick={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() - 1, 1))}><ChevronLeft size={14} /></button><button type="button" aria-label="다음 달" onClick={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() + 1, 1))}><ChevronRight size={14} /></button></div></div><div className="newsletter-calendar-grid"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>{Array.from({ length: offset }, (_, index) => <span key={`blank-${index}`} />)}{Array.from({ length: days }, (_, index) => { const day = index + 1; const date = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`; return <button key={date} type="button" disabled={!!min && date < min} className={date === value ? "selected" : ""} onClick={() => choose(day)}>{day}</button>; })}</div></div>}</div>; }
 
 function ContentModal({ title, keywords, candidates, selectedIds, onClose, onApply }: { title: string; keywords: string[]; candidates: NewsletterContentCandidateState[]; selectedIds: string[]; onClose: () => void; onApply: (ids: string[]) => void }) {
   useModalClose({ onClose });
