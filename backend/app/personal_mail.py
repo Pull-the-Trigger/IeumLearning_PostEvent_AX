@@ -358,6 +358,7 @@ def _recipient(con, ev, email, m, p, st, now, t, cache):
         "approvalType": "individual" if s["individual"] else "bulk",
         "approvalReason": _approval_reason(title, survey) if s["individual"] else None,
         "approvalTags": _approval_tags(title, survey) if s["individual"] else [],
+        "version": m.get("_version"),
         "branch": branch, "branchLabel": BRANCH_LABEL.get(branch, branch), "questionTopic": question_topic(question),
         "status": s["status"], "approved": s["approved"], "approvalInvalid": s["approvalInvalid"], "excluded": s["excluded"],
         "edited": s["edited"], "approvedBy": st.get("approved_by") if s["approved"] else None,
@@ -618,8 +619,13 @@ class ExcludedBody(BaseModel):
     excluded: bool
 
 
+class VersionBody(BaseModel):
+    version: Optional[str] = None   # 화면이 본 초안 버전 (recipient.version). 없으면 비교하지 않음
+
+
 class SelectedBody(BaseModel):
     emails: list[str]
+    versions: Optional[dict[str, str]] = None   # {이메일: 화면이 본 초안 버전}. 없는 사람은 비교하지 않음
 
 
 class ExclusionsBody(BaseModel):
@@ -640,6 +646,7 @@ class RequestBody(BaseModel):
 class SendBody(BaseModel):
     mode: Literal["now", "scheduled"]
     scheduledAt: Optional[str] = None   # 'YYYY-MM-DD HH:MM' (scheduled 일 때 필수)
+    versions: Optional[dict[str, str]] = None   # {이메일: 화면이 본 초안 버전}. 없는 사람은 비교하지 않음
 
 
 @router.get("/personal-mail")
@@ -662,15 +669,33 @@ def personal_mail_detail(event_id: str):
         con.close()
 
 
+STALE_MESSAGE = "업로드로 초안이 새로 만들어졌어요. 다시 확인해 주세요."
+
+
+def _is_stale(m, seen):
+    """화면이 본 버전(seen)이 있고 지금 초안 버전과 다르면 True. seen 이 없으면(옛 화면·테스트) 비교하지 않음."""
+    return seen is not None and seen != m.get("_version")
+
+
+def _stale_error(emails):
+    return HTTPException(409, detail={"code": "stale_draft", "message": STALE_MESSAGE, "emails": sorted(emails)})
+
+
+def _versions(values):
+    return {ma.norm_email(e): v for e, v in (values or {}).items()}
+
+
 def _approve(con, event_id, email, s, now):
     """승인 기록: 승인 당시 제목·본문 hash 를 남김 (한 명 승인·선택 승인 공통)."""
     _upsert(con, event_id, email, now, approved=1, approved_hash=s["hash"], approved_by=current_user_name(), approved_at=now)
 
 
 @router.post("/personal-mail/{event_id}/recipients/{email}/approve")
-def personal_mail_approve(event_id: str, email: str):
+def personal_mail_approve(event_id: str, email: str, body: Optional[VersionBody] = None):
     def fn(con, ev, mails, states, now):
         e, m = _person(mails, email)
+        if _is_stale(m, body.version if body else None):
+            raise _stale_error([e])
         s = _editable(states, event_id, e, m, now, "다시 승인할")
         if s["excluded"]:
             raise HTTPException(409, "발송 제외한 사람은 승인할 수 없어요. 먼저 [다시 포함]을 눌러 주세요.")
@@ -694,24 +719,33 @@ def personal_mail_unapprove(event_id: str, email: str):
 
 @router.post("/personal-mail/{event_id}/approve-selected")
 def personal_mail_approve_selected(event_id: str, body: SelectedBody):
-    """선택 승인: 고른 사람 중 검토 대기(재승인 필요 포함, 제외 아님)만 승인. 나머지는 건너뛰고 skipped 에 개수."""
+    """선택 승인: 고른 사람 중 검토 대기(재승인 필요 포함, 제외 아님)만 승인. 나머지는 건너뛰고 skipped 에 개수.
+    화면이 본 초안과 버전이 달라진 사람은 승인하지 않고 result.stale 에 이메일 (승인할 사람이 없고 그런 사람만 있으면 409)."""
     wanted = list(dict.fromkeys(ma.norm_email(e) for e in body.emails))
     if not wanted:
         raise HTTPException(400, "승인할 메일을 골라 주세요.")
 
+    seen = _versions(body.versions)
+
     def fn(con, ev, mails, states, now):
-        n = 0
+        n, stale = 0, []
         for e in wanted:
             if e not in mails:
                 continue
             s = person_state(mails[e], states.get((event_id, e)), now)
             if s["excluded"] or s["status"] != "review" or s["approved"]:
                 continue
+            if _is_stale(mails[e], seen.get(e)):
+                stale.append(e)
+                continue
             _approve(con, event_id, e, s, now)
             n += 1
         if not n:
+            if stale:
+                raise _stale_error(stale)
             raise HTTPException(409, "승인할 메일이 없어요.")
-        return {"approved": n, "skipped": len(wanted) - n}
+        out = {"approved": n, "skipped": len(wanted) - n - len(stale)}
+        return {**out, "stale": sorted(stale)} if stale else out
     return _write(event_id, fn)
 
 
@@ -820,21 +854,28 @@ def _schedule_value(value, now):
 
 @router.post("/personal-mail/{event_id}/send")
 def personal_mail_send(event_id: str, body: SendBody):
-    """지금 발송 / 예약 발송 (시뮬레이션). 승인이 유효하고 제외하지 않은 검토 대기 메일만. 나머지는 그대로 남음."""
+    """지금 발송 / 예약 발송 (시뮬레이션). 승인이 유효하고 제외하지 않은 검토 대기 메일만. 나머지는 그대로 남음.
+    화면이 본 초안과 버전이 달라진 메일은 보내지 않고 result.stale 에 이메일 (보낼 수 있는 메일이 없고 그런 메일만 있으면 409)."""
+    seen = _versions(body.versions)
+
     def fn(con, ev, mails, states, now):
         sched = _schedule_value(body.scheduledAt, now) if body.mode == "scheduled" else None
-        ready, left, invalid_email = [], 0, 0
+        ready, left, invalid_email, stale = [], 0, 0, []
         for e, m in mails.items():
             s = person_state(m, states.get((event_id, e)), now)
             if s["excluded"] or s["status"] != "review":
                 continue
             if not s["approved"]:
                 left += 1
+            elif _is_stale(mails[e], seen.get(e)):
+                stale.append(e)
             elif not VALID_EMAIL.match(e):
                 invalid_email += 1
             else:
                 ready.append(e)
         if not ready:
+            if stale:
+                raise _stale_error(stale)
             raise HTTPException(400, "승인된 메일이 없어요. 메일을 승인한 뒤 다시 눌러 주세요.")
         people = {} if sched else _attended(con, event_id).get(event_id, {})
         for e in ready:
@@ -850,8 +891,9 @@ def personal_mail_send(event_id: str, body: SendBody):
             warnings.append(f"예약 시각({sched[:16]})이 발송 기한({send_by[:10]})보다 늦어요.")
         if invalid_email:
             warnings.append(f"이메일 형식이 맞지 않아 {invalid_email}건은 보내지 않았어요.")
-        return {"mode": body.mode, "count": len(ready), "remaining": left + invalid_email,
-                "at": sched or now, "warnings": warnings}
+        out = {"mode": body.mode, "count": len(ready), "remaining": left + invalid_email,
+               "at": sched or now, "warnings": warnings}
+        return {**out, "stale": sorted(stale)} if stale else out
     return _write(event_id, fn)
 
 

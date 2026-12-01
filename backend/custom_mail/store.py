@@ -19,8 +19,10 @@ def norm_email(value):
 
 
 def load_rows(con):
-    """저장된 초안 행 목록 (CSV 와 같은 dict)."""
-    return [json.loads(r[0]) for r in con.execute("SELECT row_json FROM custom_mail_rows ORDER BY event_id, email")]
+    """저장된 초안 행 목록 (CSV 와 같은 dict + '_version').
+    _version = 그 초안이 만들어진 시각(generated_at). 다시 만들 때마다 바뀌어, 화면이 본 초안과 지금 초안이 같은지 가림."""
+    return [{**json.loads(r[0]), "_version": r[1]}
+            for r in con.execute("SELECT row_json, generated_at FROM custom_mail_rows ORDER BY event_id, email")]
 
 
 def save_row(con, row, input_hash, generated_at):

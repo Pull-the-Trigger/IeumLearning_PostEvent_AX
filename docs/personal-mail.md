@@ -135,9 +135,9 @@ DB에 있으면 DB, DB 표를 읽지 못할 때만 `data/processed/profiles.json
 |---|---|---|
 | `GET /personal-mail` | — | 행사 요약 목록: `eventId, eventName, eventDate, phase, status, attendanceUploaded, attendedCount, recipientCount, unmatchedCount, excludedCount, finalCount, individualCount, approvedCount, invalidCount, individualLeft, bulkLeft, individualApproved, bulkApproved, scheduledCount, sentCount, pendingCount, sendBy, sendByPassed, scheduledAt?, sentAt?, sentSource` |
 | `GET /personal-mail/{event_id}` | — | 요약 + `recipients[]`(`email, name, company, title, approvalType, approvalReason, approvalTags, branch, branchLabel, questionTopic, status, approved, approvalInvalid, excluded, edited, approvedBy, subject, body, sentenceSource, evidence{…}, warnings[], request{send, dept, due}, validEmail`) + `history[]` + `departments[]` |
-| `POST /personal-mail/{id}/recipients/{email}/approve` | — | 상세 |
+| `POST /personal-mail/{id}/recipients/{email}/approve` | `{version?}` (없어도 됨) | 상세. `version` 이 지금 초안 버전과 다르면 처리하지 않고 409 (아래 "초안 버전") |
 | `POST /personal-mail/{id}/recipients/{email}/unapprove` | — | 상세 + `result.unapproved` (승인 취소, 검토 대기인 사람만. 아니면 409) |
-| `POST /personal-mail/{id}/approve-selected` | `{emails[]}` | 상세 + `result{approved, skipped}` (선택 승인: 검토 대기만 승인, 나머지는 건너뜀. 빈 목록 400, 승인한 사람 0명이면 409) |
+| `POST /personal-mail/{id}/approve-selected` | `{emails[], versions?{이메일: 버전}}` | 상세 + `result{approved, skipped, stale?}` (선택 승인: 검토 대기만 승인, 나머지는 건너뜀. 빈 목록 400, 승인한 사람 0명이면 409) |
 | `POST /personal-mail/{id}/unapprove-all` | — | 상세 + `result.unapproved` (승인 취소 n건: 검토 대기 중 승인 완료 전체, 중요 포함. 없으면 409) |
 | `PUT /personal-mail/{id}/recipients/{email}/excluded` | `{excluded}` | 상세 |
 | `PUT /personal-mail/{id}/exclusions` | `{excludedEmails[]}` | 상세 (대상 편집 창 [적용]) |
@@ -183,3 +183,12 @@ DB에 있으면 DB, DB 표를 읽지 못할 때만 `data/processed/profiles.json
 ## 알려진 한계
 
 - **근거 상자와 본문이 어긋날 수 있음**: 근거 상자의 설문 응답은 DB(`surveys`)에서 그때그때 읽지만, 메일 본문은 `custom_mail_rows`(만들 때의 설문 응답 기준)에서 읽습니다. 업로드·설문 가져오기 뒤에는 서버가 백그라운드로 바뀐 사람의 초안만 다시 만들기 때문에 잠깐(AI 문장을 만드는 동안) 어긋날 수 있습니다. 승인·예약·발송·제외·직접 편집한 메일은 다시 만들지 않으므로 입력이 바뀌어도 문장이 그대로입니다.
+
+## 초안 버전 (업로드로 초안이 다시 만들어졌을 때)
+
+업로드 뒤 백그라운드에서 손대지 않은 초안이 다시 만들어질 수 있어서, 화면에 옛 문장이 떠 있는 채로 승인하면 읽지 않은 새 문장이 승인될 수 있습니다. 그래서 받는 사람마다 `version`(초안이 만들어진 시각, `custom_mail_rows.generated_at`)을 내려 주고, 화면은 승인·예약 때 그 값을 돌려보냅니다.
+
+- 같으면 지금처럼 처리. 버전을 보내지 않으면(옛 화면·테스트) 비교하지 않고 지금처럼 처리.
+- 다르면 처리하지 않고 `409 {detail: {code: "stale_draft", message, emails[]}}`. 화면은 "업로드로 초안이 새로 만들어졌어요. 다시 확인해 주세요."를 띄우고 상세를 다시 불러옵니다.
+- 선택 승인·예약 발송은 버전이 같은 사람만 처리하고 다른 사람은 `result.stale`(이메일 목록)로 돌려줍니다. 처리할 사람이 없고 그런 사람만 있으면 409.
+- 직접 편집 저장·복원·제외·제외 취소·승인 취소·요청함 설정은 버전을 비교하지 않습니다.
