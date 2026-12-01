@@ -4,7 +4,7 @@ import * as XLSX from "xlsx";
 import type { UploadPlan } from "@/components/data-upload-dialog";
 import { getEventRows } from "@/lib/data-management-data";
 import { previewContentsFile, previewEventsFile, previewInteractionsFile, saveContentsFile, saveEventsFile, saveInteractionsFile, type RecordsFilePreview } from "@/lib/data-upload-api";
-import { previewAttendance, previewSurveyFile, saveAttendance, saveSurveyFile, type SurveyFilePreview } from "@/lib/thanks-api";
+import { previewAttendance, previewSurveyFile, saveAttendance, saveSurveyFile, type AutoAnalysis, type SurveyFilePreview } from "@/lib/thanks-api";
 
 export type UploadKind = "events" | "participation" | "surveys" | "interactions" | "contents";
 export type ReloadKey = "events" | "customers" | "participation" | "surveys" | "interactions" | "contents";
@@ -23,11 +23,11 @@ async function eventsPlan(file: File): Promise<UploadPlan> {
   };
 }
 
-function recordsPlan<P extends RecordsFilePreview>(preview: P, label: string, save: () => Promise<P>, extra: [string, string][] = []): UploadPlan {
+function recordsPlan<P extends RecordsFilePreview>(preview: P, label: string, save: () => Promise<P & { autoAnalysis?: AutoAnalysis }>, extra: [string, string][] = []): UploadPlan {
   return {
     facts: [["행 수", `${preview.rowCount}행`], ["새 기록", `${preview.newRows}건`], ["갱신", `${preview.updatedRows}건`], ["변화 없음", `${preview.unchangedRows}건`], ...extra],
     errors: preview.errors, warnings: preview.warnings, canSave: preview.canSave,
-    save: async () => { const saved = await save(); return { lines: [`${label} ${saved.newRows}건 추가, ${saved.updatedRows}건 갱신했어요.`], failed: false }; },
+    save: async () => { const saved = await save(); return { lines: [`${label} ${saved.newRows}건 추가, ${saved.updatedRows}건 갱신했어요.`, ...(saved.autoAnalysis?.lines ?? [])], failed: false }; },
   };
 }
 
@@ -36,7 +36,7 @@ async function attendancePlan(file: File, eventId: string): Promise<UploadPlan> 
   return {
     facts: [["행 수", `${preview.rowCount}행`], ["저장할 행", `${preview.validRows}행`], ["출석", `${preview.attendedCount}명`], ["수신 동의", `${preview.consentCount}명`], ["처음 보는 참가자", `${preview.newPeople}명`]],
     errors: preview.errors, warnings: preview.warnings, canSave: preview.canSave,
-    save: async () => { const saved = await saveAttendance(eventId, file); return { lines: [`${eventId} 참가자 명단 ${saved.validRows}행을 저장했어요.`, ...saved.warnings], failed: false }; },
+    save: async () => { const saved = await saveAttendance(eventId, file); return { lines: [`${eventId} 참가자 명단 ${saved.validRows}행을 저장했어요.`, ...saved.warnings, ...saved.autoAnalysis.lines], failed: false }; },
   };
 }
 
@@ -73,6 +73,7 @@ async function surveyPlan(file: File): Promise<UploadPlan> {
     table: { head: ["행사", "새 응답", "이미 있음", "기준일 뒤", "처리"], rows: previews.map((preview) => [preview.eventId, `${preview.newRows}건`, `${preview.duplicateRows}건`, `${preview.futureRows}건`, preview.canSave ? (preview.newRows ? "저장" : "새 응답 없음") : preview.errors.join(" ")]) },
     save: async () => {
       const lines: string[] = [];
+      const auto = new Set<string>();   // 행사마다 같은 안내가 오므로 한 번씩만
       let added = 0;
       let failed = false;
       for (const target of targets) {
@@ -80,12 +81,13 @@ async function surveyPlan(file: File): Promise<UploadPlan> {
           const saved = await saveSurveyFile(target.eventId, file);
           added += saved.newResponses;
           lines.push(`${target.eventId} 응답 ${saved.newResponses}건 저장`);
+          saved.autoAnalysis.lines.forEach((line) => auto.add(line));
         } catch (error) {
           failed = true;
           lines.push(`${target.eventId} 저장 실패: ${errorMessage(error)}`);
         }
       }
-      return { lines: [`설문 응답 ${added}건을 저장했어요.`, ...lines], failed };
+      return { lines: [`설문 응답 ${added}건을 저장했어요.`, ...lines, ...auto], failed };
     },
   };
 }

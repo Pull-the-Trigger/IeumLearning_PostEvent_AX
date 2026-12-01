@@ -76,6 +76,7 @@ def analyze(db_path: str | Path | None = None, event_id: str | None = None, dry_
         con.close(); return result
     run_id = uuid.uuid4().hex; started = now().isoformat(timespec="seconds")
     con.execute("INSERT INTO question_analysis_runs(run_id,analysis_version,status,requested_count,started_at) VALUES(?,?,?,?,?)", (run_id, ANALYSIS_VERSION, "running", len(pending), started))
+    con.commit()  # 실패해서 rollback 해도 run 행은 남아 failed 로 기록
     try:
         pending_keys = {item[0] for item in pending}
         for key, event, email_hash, qhash, code in work:

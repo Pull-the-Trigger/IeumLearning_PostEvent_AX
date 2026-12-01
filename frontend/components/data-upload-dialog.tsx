@@ -73,7 +73,7 @@ export function DataUploadDialog({ title, fileName, prepare, events, initialEven
   return createPortal(<div className="modal-backdrop upload-backdrop" role="presentation"><div className="upload-modal" role="dialog" aria-modal="true" aria-labelledby="data-upload-title">
     <div className="modal-header"><div><h2 id="data-upload-title">{title}</h2><p>{fileName}</p></div><button className="icon-button" onClick={onClose} type="button" aria-label="닫기" disabled={saving}><X size={20} /></button></div>
     <div className="upload-modal-body">
-      {outcome ? <ul className="upload-messages">{outcome.lines.map((line, index) => <li key={`${index}-${line}`}><StatusText tone={outcome.failed ? "danger" : "complete"}>{outcome.failed ? "확인" : "저장"}</StatusText><span>{line}</span></li>)}</ul> : <>
+      {outcome ? <ul className="upload-messages">{outcome.lines.map((line, index) => { const autoFailed = line.startsWith("자동 분석 실패"); return <li key={`${index}-${line}`}><StatusText tone={outcome.failed ? "danger" : autoFailed ? "warning" : "complete"}>{outcome.failed || autoFailed ? "확인" : "저장"}</StatusText><span>{line}</span></li>; })}</ul> : <>
         {needsEvent && <label className="data-form-field"><span>행사 *</span><select value={eventId} onChange={(event) => { setEventId(event.target.value); setSaveError(""); }} disabled={saving}><option value="">선택하세요</option>{events.map((item) => <option key={item.eventId} value={item.eventId}>{item.eventId} · {item.eventName}</option>)}</select></label>}
         {waiting ? <p className="form-help">{events.length ? "행사를 고르면 파일 내용을 확인합니다." : "등록된 행사가 없어요. 데이터 관리 › 행사에서 먼저 등록해 주세요."}</p>
           : !current ? <><span className="skeleton skeleton-line" /><p className="form-help">파일 내용을 확인하는 중…</p></>

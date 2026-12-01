@@ -2023,3 +2023,13 @@ button:disabled .ai-mark { color: var(--icon-muted); }
 .personal-content-story-notice .story-ok { color: var(--complete); border-color: color-mix(in srgb, var(--complete) 40%, transparent); }
 .personal-content-story-notice details { width: 100%; color: var(--muted); font-size: 11px; }
 .personal-content-story-notice details p { margin: 4px 0 0; line-height: 1.5; }
+
+/* 행사 성과 상세 창의 AI [분석하기] */
+.survey-analysis-action { display: grid; justify-items: center; gap: 8px; margin-top: 12px; }
+.survey-analysis-action > div { display: flex; align-items: center; gap: 6px; }
+.survey-analysis-action small { color: var(--muted); font-size: 13px; }
+.survey-analysis-action.has-result { justify-items: start; }
+.survey-analysis-action.has-result > div > span { color: var(--muted); font-size: 13px; }
+.survey-analysis-action.has-result .text-button { min-height: 0; padding: 0; color: var(--accent); font-size: 13px; }
+.survey-analysis-action.has-result .text-button:disabled { color: var(--icon-muted); }
+.event-performance-analysis-backdrop ~ .confirmation-backdrop { z-index: 1500; }

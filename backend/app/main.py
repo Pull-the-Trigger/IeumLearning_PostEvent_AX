@@ -17,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app import mail_approvals
 from backend.app import thanks
+from backend.app import auto_analysis
 from backend.app.audience import role_of, router as audience_router  # 직함 사전은 audience.py 한 곳에서
 from backend.app.dashboard import router as dashboard_router
 from backend.app.data_uploads import router as data_uploads_router
@@ -39,6 +40,7 @@ from backend.app.uploads import router as uploads_router
 from backend.db.conn import connect, demo_today, read_env, today
 from backend.inquiry import department_requests as dept_rules
 from backend.inquiry import rules as inquiry_rules
+from backend.survey_analysis import topic_analysis
 
 DEFAULT_CORS_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 ADOPTION_LABEL = {"Y": "예", "REVIEW": "검토 중", "N": "아니오"}  # 설문 Q6 (화면 설문 선택지)
@@ -58,6 +60,7 @@ def _ensure_schema():
 
 
 _ensure_schema()
+auto_analysis.fail_stale_jobs()
 
 
 def cors_origins():
@@ -73,6 +76,7 @@ app.include_router(personal_content_router)  # 개인 맞춤 콘텐츠 화면 (b
 app.include_router(personal_content_drafts_router)  # 맞춤 콘텐츠 메일 초안 저장 (backend/app/personal_content_drafts.py)
 app.include_router(audience_router)  # 뉴스레터 수신 대상 + 직함 사전 (backend/app/audience.py)
 app.include_router(thanks_router)  # 감사 메일 승인 (backend/app/thanks.py)
+app.include_router(auto_analysis.router)  # 설문 희망 주제 [분석하기] (backend/app/auto_analysis.py)
 app.include_router(uploads_router)  # 참석 명단·설문 응답 업로드, 설문 응답 가져오기 (backend/app/uploads.py)
 app.include_router(event_registry_router)  # 행사 등록·00 행사목록 업로드 (backend/app/event_registry.py)
 app.include_router(data_uploads_router)  # 03 발행 글·04 후속 연락 기록 업로드 (backend/app/data_uploads.py)
@@ -295,18 +299,17 @@ def stored_survey_topics(event_id, question_code):
             "SELECT COUNT(*) FROM survey_analysis_items WHERE event_id=? AND question_code=? AND status IN ('pending','failed')",
             (event_id, question_code),
         ).fetchone()[0]
-        completed = con.execute(
-            "SELECT COUNT(*) FROM survey_analysis_items WHERE event_id=? AND question_code=? AND status = 'completed' AND successful_hash IS NOT NULL",
-            (event_id, question_code),
-        ).fetchone()[0]
+        # 끝난 응답 = 지금 내용 그대로 분석에 성공한 것. 주제가 없는 응답(status 'empty')도 끝난 것으로 셈
+        responses = [r for r in topic_analysis.load_responses(con, [event_id]) if r.question_code == question_code and r.text]
+        waiting = len(topic_analysis.pending_responses(con, responses))
         total_items = con.execute(
             "SELECT COUNT(*) FROM survey_analysis_items WHERE event_id=? AND question_code=?",
             (event_id, question_code),
         ).fetchone()[0]
         status = "no_responses" if not valid else (
-            "completed" if completed == valid and not pending else
+            "completed" if responses and not waiting else
             "not_started" if total_items == 0 else
-            "failed" if pending and not completed else "partial"
+            "failed" if pending and waiting == len(responses) else "partial"
         )
         return {
             "status": status,

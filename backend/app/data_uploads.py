@@ -11,6 +11,7 @@ from datetime import date
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
+from backend.app import auto_analysis
 from backend.app import mail_approvals as ma
 from backend.app import uploads as up
 from backend.db import event_data as ed
@@ -132,7 +133,8 @@ def contents_preview(file: UploadFile = File(...)):
 
 @router.post("/contents/upload")
 def contents_save(file: UploadFile = File(...)):
-    return _run_save(_analyze_contents, ed.upsert_contents, file)
+    saved = _run_save(_analyze_contents, ed.upsert_contents, file)
+    return {**saved, "autoAnalysis": auto_analysis.after_save()}
 
 
 @router.post("/interactions/upload/preview")

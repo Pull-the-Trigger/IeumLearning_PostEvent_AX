@@ -1,4 +1,5 @@
 /** 데이터 관리 화면의 등록·업로드 API. 파일 업로드는 미리보기(저장 안 함) → 같은 파일로 저장. */
+import type { AutoAnalysis } from "@/lib/thanks-api";
 import { apiPost, apiPostForm } from "@/lib/api";
 
 type FilePreviewBase = { fileName: string; rowCount: number; errors: string[]; warnings: string[]; canSave: boolean };
@@ -18,6 +19,6 @@ export type RecordsFilePreview = FilePreviewBase & { newRows: number; updatedRow
 export type InteractionsFilePreview = RecordsFilePreview & { linkedRows: number; unlinkedRows: number };
 
 export function previewContentsFile(file: File) { return apiPostForm<RecordsFilePreview>("/contents/upload/preview", fileForm(file)); }
-export function saveContentsFile(file: File) { return apiPostForm<RecordsFilePreview>("/contents/upload", fileForm(file)); }
+export function saveContentsFile(file: File) { return apiPostForm<RecordsFilePreview & { autoAnalysis: AutoAnalysis }>("/contents/upload", fileForm(file)); }
 export function previewInteractionsFile(file: File) { return apiPostForm<InteractionsFilePreview>("/interactions/upload/preview", fileForm(file)); }
 export function saveInteractionsFile(file: File) { return apiPostForm<InteractionsFilePreview>("/interactions/upload", fileForm(file)); }

@@ -9,6 +9,7 @@ from unittest import mock
 import pandas as pd
 from fastapi import HTTPException, UploadFile
 
+from backend.app import auto_analysis
 from backend.app import data_uploads as du
 from backend.db.conn import connect
 from backend.db.event_data import SCHEMA_PATH, ensure_schema
@@ -33,6 +34,7 @@ class DataUploadTest(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"DB_PATH": str(Path(folder.name) / "test.db"), "DEMO_TODAY": "2026-09-17"})
         env.start()
         self.addCleanup(env.stop)
+        self.addCleanup(auto_analysis.wait_idle)  # 발행 글 저장 뒤 키워드 후보를 백그라운드로 만듦
         con = connect()
         con.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
         ensure_schema(con)

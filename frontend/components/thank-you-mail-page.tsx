@@ -38,7 +38,8 @@ function pullNotice(result: SurveyPullResult): SyncNotice {
     ? `동기화 완료 · 새 응답 ${result.newResponses}건 · 설문 요청이 빠진 사람 ${result.surveyAskRemoved}명 · 승인 무효 ${result.invalidatedCount}명`
     : "동기화 완료 · 새 응답 없음"];
   if (result.draftsFrozen && result.newResponses) lines.push("발송 완료된 행사라 초안은 바뀌지 않았어요.");
-  return { tone: result.invalidatedCount ? "warning" : "complete", lines };
+  lines.push(...result.autoAnalysis.lines);
+  return { tone: result.invalidatedCount || result.autoAnalysis.failed ? "warning" : "complete", lines };
 }
 function sameFields(a: ThanksTemplateInput, b: ThanksTemplateInput, fields: readonly ThanksTemplateField[]) { return fields.every((key) => a[key] === b[key]); }
 
@@ -401,7 +402,7 @@ export function ThankYouMailPage() {
     setUploadMode(null);
     setSurveyRefresh((n) => n + 1);
     if (!attendance) {
-      if (survey) setSyncNotices((current) => ({ ...current, [id]: { tone: survey.invalidatedCount ? "warning" : "complete", lines: [`응답 파일을 올렸어요 · 새 응답 ${survey.newResponses}건 · 설문 요청이 빠진 사람 ${survey.surveyAskRemoved}명 · 승인 무효 ${survey.invalidatedCount}명`, ...survey.warnings] } }));
+      if (survey) setSyncNotices((current) => ({ ...current, [id]: { tone: survey.invalidatedCount ? "warning" : "complete", lines: [`응답 파일을 올렸어요 · 새 응답 ${survey.newResponses}건 · 설문 요청이 빠진 사람 ${survey.surveyAskRemoved}명 · 승인 무효 ${survey.invalidatedCount}명`, ...survey.warnings, ...survey.autoAnalysis.lines] } }));
       await Promise.all([fetchList(), loadDetail(id), loadSync(id)]);
       return;
     }
@@ -412,6 +413,7 @@ export function ThankYouMailPage() {
     if (survey) lines.push(`만족도 설문 응답 ${survey.newResponses}건을 넣었어요${survey.surveyAskRemoved ? ` · 설문 요청이 빠진 사람 ${survey.surveyAskRemoved}명` : ""}.`);
     if (surveyError) lines.push(`만족도 설문 응답은 저장하지 못했어요: ${surveyError}`);
     lines.push(...attendance.warnings);
+    lines.push(...new Set([...attendance.autoAnalysis.lines, ...(survey?.autoAnalysis.lines ?? [])]));
     setNotice({ eventId: id, area: "upload", tone: surveyError ? "warning" : "complete", lines });
     await Promise.all([fetchList(), loadDetail(id), loadSync(id)]);
   }

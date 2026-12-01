@@ -73,6 +73,7 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 | `/surveys` | 설문 응답 (행사명, 고객 연결 상태 포함) |
 | `/interactions` | 후속 연락 기록 (행사명 포함) |
 | `/contents` | 발행 글 |
+| `GET /event-performance/{event_id}/survey-analysis` · `POST` 같은 주소 | 설문 희망 주제·긍정 평가 AI 분석 (`backend/app/auto_analysis.py`). GET `{eventId, aiAvailable, pendingCount, job}` (`pendingCount` = 아직 분석 안 된 Q4·Q5 응답 수, `job` `{status: running/completed/failed, requestedCount, startedAt, completedAt}` 또는 null). POST 는 그 행사만 백그라운드 분석: OpenAI 키 없음·진행 중·분석할 응답 없음 409 |
 | `GET /thanks` | 감사 메일 행사별 요약: `eventId`, `eventName`, `eventDate`, `draftCount`, `excludedCount`, `status`, `sendBy`, `sendByPassed`, `scheduledAt`(있으면), `sentAt`(있으면), `phase`(`before` 행사 전 / `after`), `sentSource`(발송 완료일 때 `approval` 시스템 승인 / `record` 원본 기록), `attendance`(`uploaded`, 업로드됐으면 `fileName`·`rowCount`·`uploadedAt`·`source`), `slidesShared`, `personalMailDeadline`(행사일 + 7일, 홈과 같은 기한), `approvedBy`(이 시스템에서 승인했으면 승인한 사람 이름, 원본 기록 발송·예전 승인 기록이면 없음). `sendBy`는 초안이 없는 행사도 `config.json` 기준(행사일 다음 날 12:00)으로 나옴 |
 | `GET /thanks/{event_id}` | 위 요약 + `recipients`: `draftId`, `email`, `name`, `company`, `title`, `subject`, `body`, `sender`, `surveyIncluded`, `approvalStatus`(`none`/`scheduled`/`sent`/`excluded`), `approvalInvalid` + `exclusions`(제외할 이메일 목록: 검토·작성 대기는 저장된 제외 목록 중 지금 초안에 있는 사람, 발송 예정·완료는 실제 승인 기록의 excluded) |
 | `PUT /thanks/{event_id}/exclusions` | 본문 `{excludedEmails: []}`. 발송 대상 제외 목록을 `thanks_exclusions`에 통째로 저장(화면 [적용]). 응답 = 상세(받는 사람 빼고). 초안에 없는 이메일·전원 제외 400, 명단 없음·발송 예정·발송 완료 409. 명단을 수정해도 지우지 않음(새 명단에 남은 사람의 제외 유지) |
@@ -96,6 +97,13 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 | `/newsletters` | 뉴스레터 저장 (`backend/app/newsletters.py`, `newsletters` 표). `GET /newsletters`(목록 요약, record 제외) · `GET /newsletters/{id}`(NewsletterRecord 통째) · `POST /newsletters`(빈 초안, 본문 `{record}`를 주면 그 초안. 같은 id 409) · `PUT /newsletters/{id}`(record 통째 저장, 지난 호·발송 완료 409) · `DELETE /newsletters/{id}`(작성 대기 초안만, 아니면 409). `createdAt`·`updatedAt`은 기준일, `sentAt`·`reviewRequestedAt`은 저장할 때 서버가 기준일 + 실제 시각으로 정함(화면이 보낸 값은 무시). 만든 지 하루가 지난 빈 초안은 `GET /newsletters` 때 지움, `recipient_count`는 저장할 때 `/newsletter/audience/preview`와 같은 함수로 계산(지난 호 NULL). 지난 호(5·6월호)는 서버 시작 때 넣음 |
 | `/dashboard` | 홈 화면 집계 (읽기만 함, `backend/app/dashboard.py`). `today`, `tasks`(처리 대기 카드: `key`, `href`, `team`?, `count`, `unit`, `tone`, `ready`, `reason`?, 맞춤 메일만 `done`·`total` = 끝난 행사 받는 사람 중 완료·전체), `events`(`total` + 행사별 후속 진행 최대 3개: 감사 메일·설문 `응답 수 / 참석 인원`·맞춤 메일 상태), `schedules`(감사 메일 기한·맞춤 메일 기한·맞춤 콘텐츠 회차·행사 개최). 아래 "홈 집계 규칙" 참고 |
 | `/newsletter/audience` | 뉴스레터 수신 대상: 수신 동의 고객별 직무(직함 사전)·산업군(KSIC 묶음)·관심 주제(사전 질문·설문 Q5 → Q01~Q08). 직함 사전은 `backend/app/audience.py`의 `TITLE_ROLE` 한 곳에서 관리하고 개인 맞춤 콘텐츠도 같은 기준을 씀 |
+
+업로드 뒤 자동 분석 (`backend/app/auto_analysis.py` `after_save`, AI 안 씀):
+- 참석 명단 저장 → 그 행사 사전 질문 분류(`question_analysis`, 요청 안에서 실행)
+- 참석 명단·설문 파일·설문 가져오기(새 응답이 있을 때)·발행 글 저장 → 뉴스레터 키워드 후보 다시 만들기(`--build-simple`과 같은 것, 백그라운드. 도는 중에 온 요청은 끝난 뒤 한 번으로 합침)
+- 저장 응답의 `autoAnalysis` `{lines, failed}`에 결과 한 줄씩. 분석이 실패해도 업로드는 저장된 채이고 "자동 분석 실패: …" 한 줄
+- 백그라운드 작업 상태는 `analysis_jobs` 표. 서버를 다시 시작하면 남은 `running`은 `failed`
+- 후속 연락 기록(04)·행사(00) 업로드는 자동 분석을 돌리지 않음. 맞춤 메일·맞춤 콘텐츠·영업 후보는 아직 연결 안 됨
 
 감사 메일 상태 규칙 (`backend/app/thanks.py` `event_status`, 행사 단위, `/thanks`와 `/dashboard`가 같은 함수를 씀):
 - `draft` 초안 없음 / `review` 초안은 있고 유효한 승인 없음 / `scheduled` 예약 시각 전 / `sent` 지금 발송했거나 예약 시각이 지남 (`mail_approvals.py` `event_state`)
