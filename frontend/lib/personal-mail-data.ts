@@ -48,7 +48,7 @@ export type PersonalMailAnalysis = {
 };
 export type PersonalMailApiResponse = { events: ThankYouEvent[]; drafts: Record<string, PersonalMailDraft>; goals: Record<string, PersonalMailGoal> };
 export const PERSONAL_MAIL_API_STORAGE_KEY = "ieum-learning-personal-mail-api-v1";
-export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000";
+export { API_BASE_URL } from "@/lib/api";  // 서버 주소는 lib/api.ts 한 곳에서
 
 export type PersonalMailGoal = { businessDays: number; targetDate: string };
 export type PersonalMailState = { drafts: Record<string, PersonalMailDraft>; goals: Record<string, PersonalMailGoal> };
