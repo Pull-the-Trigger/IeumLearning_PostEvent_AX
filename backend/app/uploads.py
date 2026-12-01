@@ -181,6 +181,7 @@ def attendance_save(event_id: str, file: UploadFile = File(...)):
             ed.replace_event_participation(con, event_id, rows)
             ed.update_event_counts(con, event_id)
             ed.refresh_survey_matched(con)
+            ed.link_interactions(con, event_id)   # 명단보다 먼저 들어온 후속 연락 기록 연결
             cur = con.execute("INSERT INTO event_uploads (event_id, kind, file_name, row_count, uploaded_at, source)"
                               " VALUES (?, 'attendance', ?, ?, ?, 'upload')", [event_id, fname, preview["rowCount"], now])
             return cur.lastrowid, ed.sync_thanks_drafts(con, event_id, t, now)

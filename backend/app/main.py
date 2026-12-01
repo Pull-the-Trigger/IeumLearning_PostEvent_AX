@@ -672,7 +672,7 @@ def surveys():
 @app.get("/interactions")
 def interactions():
     return query("""
-        SELECT i.interaction_id AS id, i.event_id AS eventId, e.event_name AS eventName,
+        SELECT i.interaction_id AS id, COALESCE(i.event_id, i.source_event_id) AS eventId, e.event_name AS eventName,
                i.name, i.company, i.email,
                i.contact_date AS contactDate, i.method, i.memo, i.result
         FROM interactions i

@@ -161,6 +161,11 @@ def load(con, data):
     con.executescript("BEGIN;\n" + SCHEMA_PATH.read_text(encoding="utf-8"))
     # events·customers 를 비웠다 다시 넣는 동안 mail_drafts·surveys 의 외래 키가 막지 않도록 COMMIT 때 검사
     con.execute("PRAGMA defer_foreign_keys = ON")
+    # CSV 에는 없는 원본 행사 ID 칸 (행사 ID 와 같은 값)
+    cols, rows = data["interactions"]
+    if "source_event_id" not in cols:
+        data = {**data, "interactions": (cols + ["source_event_id"],
+                                         [{**r, "source_event_id": r["event_id"]} for r in rows])}
     for t in TABLES:
         table_cols = [r[1] for r in con.execute(f"PRAGMA table_info({t})")]
         if table_cols != data[t][0]:

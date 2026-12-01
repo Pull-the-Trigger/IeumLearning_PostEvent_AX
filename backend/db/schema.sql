@@ -89,7 +89,8 @@ CREATE TABLE IF NOT EXISTS interactions (
     method         TEXT,
     memo           TEXT,
     result         TEXT,
-    email          TEXT REFERENCES customers (email)                        -- 행사+이름+회사로 찾음, 못 찾으면 NULL
+    email          TEXT REFERENCES customers (email),                       -- 행사+이름+회사로 찾음, 못 찾으면 NULL
+    source_event_id TEXT                                                    -- 원본의 행사 ID. 행사가 아직 등록 전이면 event_id 는 NULL
 );
 
 -- 발행 글 (03_발행글목록)

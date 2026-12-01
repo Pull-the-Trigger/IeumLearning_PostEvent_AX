@@ -4,6 +4,9 @@
 - update_event_counts          events 신청·참석 인원을 participation 에서 다시 계산
 - refresh_survey_matched       surveys.matched (이메일이 참가자 명단에 있는지) 다시 계산
 - insert_new_surveys           아직 없는 설문 응답만 추가 (중복 판정 = survey_key)
+- content_rows · interaction_rows  03·04 파일 → 저장할 행 (init.py 와 업로드 API 가 같이 씀)
+- upsert_contents · upsert_interactions  같은 기록은 갱신, 없으면 추가
+- link_interactions            나중에 등록된 행사·명단에 연락 기록 연결 (load.py 와 같은 규칙)
 - sync_thanks_drafts           그 행사 감사 메일 초안을 DB 기준으로 다시 맞춤 (바뀐 사람만 승인 무효)
 - ensure_schema                기존 DB 에 새 표·칸 추가 (서버 시작·load.py 때, 분석·영업·뉴스레터 표 + 지난 호 포함)
 
@@ -11,6 +14,7 @@
 """
 import hashlib
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -133,6 +137,123 @@ def insert_new_surveys(con, rows):
                     [f"R{k[:10]}", *[r[c] for c in KEY_COLS], "N"])
         added.append(r)
     return added
+
+
+# ---- 발행 글 · 후속 연락 기록 ----
+
+CONTENT_COLS = bp.CONTENT_FIELDS
+INTERACTION_KEY = ["source_event_id", "name", "company", "contact_date", "method"]   # 같은 연락 기록으로 보는 칸
+
+
+def date_text(v):
+    """엑셀 날짜 칸('2026-07-09 00:00:00')은 날짜만 남김. 그 밖의 값은 그대로."""
+    if v and re.fullmatch(r"\d{4}-\d{2}-\d{2} 00:00:00", v):
+        return v[:10]
+    return v
+
+
+def content_rows(src, fname):
+    """03 파일 → (행 목록, 열 변환)."""
+    df, columns = bp.parse_contents_file(src, fname)
+    rows = bp.records(df)
+    for r in rows:
+        r["published_date"] = date_text(r["published_date"])
+    return rows, columns
+
+
+def interaction_rows(src, fname):
+    """04 파일 → (행 목록, 열 변환). 원본 행사 ID 는 source_event_id."""
+    df, columns = bp.parse_interactions_file(src, fname)
+    rows = bp.records(df)
+    for r in rows:
+        r["source_event_id"] = r.pop("event_id")
+        r["contact_date"] = date_text(r["contact_date"])
+    return rows, columns
+
+
+def plan_contents(con, rows):
+    """[(행, 'new' | 'update' | 'same')]. 같은 글 = content_id."""
+    have = {r["content_id"]: dict(r) for r in con.execute(f"SELECT {', '.join(CONTENT_COLS)} FROM contents")}
+    out = []
+    for r in rows:
+        old = have.get(r["content_id"])
+        out.append((r, "new" if old is None else "same" if all(old[c] == r[c] for c in CONTENT_COLS) else "update"))
+        have[r["content_id"]] = r
+    return out
+
+
+def upsert_contents(con, rows):
+    """같은 ID 는 갱신, 없으면 추가. 돌려주는 값: {'new', 'update', 'same'} 건수."""
+    count = {"new": 0, "update": 0, "same": 0}
+    updates = ", ".join(f"{c} = excluded.{c}" for c in CONTENT_COLS[1:])
+    for r, kind in plan_contents(con, rows):
+        count[kind] += 1
+        con.execute(f"INSERT INTO contents ({', '.join(CONTENT_COLS)}) VALUES ({', '.join('?' * len(CONTENT_COLS))})"
+                    f" ON CONFLICT(content_id) DO UPDATE SET {updates}", [r[c] for c in CONTENT_COLS])
+    return count
+
+
+def plan_interactions(con, rows):
+    """[(행, 'new' | 'update' | 'same', 기존 interaction_id)]. 파일에 ID 가 없어 INTERACTION_KEY 가 같으면 같은 기록.
+    같은 키가 여러 건이면 순서대로 하나씩 짝지음 (같은 파일을 다시 올려도 늘지 않음)."""
+    have = {}
+    for r in con.execute(f"SELECT interaction_id, {', '.join(INTERACTION_KEY)}, memo, result"
+                         " FROM interactions ORDER BY interaction_id"):
+        have.setdefault(tuple(r[c] for c in INTERACTION_KEY), []).append(r)
+    out = []
+    for r in rows:
+        queue = have.get(tuple(r[c] for c in INTERACTION_KEY))
+        if not queue:
+            out.append((r, "new", None))
+            continue
+        old = queue.pop(0)
+        kind = "same" if (old["memo"], old["result"]) == (r["memo"], r["result"]) else "update"
+        out.append((r, kind, old["interaction_id"]))
+    return out
+
+
+def upsert_interactions(con, rows):
+    """같은 기록은 메모·결과 갱신, 없으면 다음 번호로 추가 → 행사·명단에 연결. 돌려주는 값: 건수."""
+    count = {"new": 0, "update": 0, "same": 0}
+    numbers = [int(m.group(1)) for (i,) in con.execute("SELECT interaction_id FROM interactions")
+               if (m := re.fullmatch(r"I(\d+)", i))]
+    number = max(numbers, default=0)
+    cols = ["interaction_id", *INTERACTION_KEY, "memo", "result"]
+    for r, kind, old_id in plan_interactions(con, rows):
+        count[kind] += 1
+        if kind == "update":
+            con.execute("UPDATE interactions SET memo = ?, result = ? WHERE interaction_id = ?",
+                        [r["memo"], r["result"], old_id])
+        elif kind == "new":
+            number += 1
+            con.execute(f"INSERT INTO interactions ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                        [f"I{number:03d}", *[r[c] for c in cols[1:]]])
+    link_interactions(con)
+    return count
+
+
+def participants(con):
+    """연락 기록 연결에 쓰는 참가자 색인 (테스트 아닌 명단)."""
+    return bp.participant_index(dict(r) for r in con.execute(
+        "SELECT event_id, name, company, email FROM participation WHERE is_test = 0"))
+
+
+def link_interactions(con, event_id=None):
+    """행사·명단이 나중에 들어온 연락 기록 연결. 행사가 등록됐으면 event_id 를 채우고, 이메일이 빈 기록은
+    (행사, 이름, 회사)가 같은 참가자가 1명일 때 채움. 이미 연결된 값은 바꾸지 않음. 돌려주는 값: 새로 연결한 이메일 수."""
+    where, args = (" AND source_event_id = ?", [event_id]) if event_id else ("", [])
+    con.execute("UPDATE interactions SET event_id = source_event_id WHERE event_id IS NULL"
+                f" AND source_event_id IN (SELECT event_id FROM events){where}", args)
+    index = participants(con)
+    linked = 0
+    rows = con.execute(f"SELECT interaction_id, event_id, name, company FROM interactions WHERE email IS NULL{where}",
+                       args).fetchall()
+    for interaction_id, eid, name, company in rows:
+        email, _ = bp.match_participant(index, eid, name, company)
+        if email:
+            con.execute("UPDATE interactions SET email = ? WHERE interaction_id = ?", [email, interaction_id])
+            linked += 1
+    return linked
 
 
 # ---- 감사 메일 초안 ----
@@ -259,6 +380,12 @@ def ensure_schema(con):
             con.execute(statement)
         from backend.app.newsletters import seed_history
         seed_history(con)
+    if "interactions" in tables:
+        cols = {r[1] for r in con.execute("PRAGMA table_info(interactions)")}
+        if "source_event_id" not in cols:
+            con.execute("ALTER TABLE interactions ADD COLUMN source_event_id TEXT")
+        con.execute("UPDATE interactions SET source_event_id = event_id"
+                    " WHERE source_event_id IS NULL AND event_id IS NOT NULL")
     if "mail_approvals" in tables:
         cols = {r[1] for r in con.execute("PRAGMA table_info(mail_approvals)")}
         if "approved_by" not in cols:
