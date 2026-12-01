@@ -23,6 +23,7 @@
   외부 글(external)은 믿을 곳 목록(sources.json)에 있는 곳의 실제 공개 글이며, 출처를 함께 내려 준다.
 """
 import json
+import re
 import sqlite3
 
 from fastapi import APIRouter
@@ -42,7 +43,37 @@ ADOPTION_LABEL = {"Y": "예", "REVIEW": "검토 중", "N": "아니오"}
 YES_NO_LABEL = {"Y": "예", "N": "아니오"}
 AUDIENCE_ROLE = {"경영진": "경영진", "HR 담당자": "HR", "교육 담당자": "교육", "DX 담당자": "DX·AX",
                  "IT 담당자": "IT", "개발팀장": "개발", "현업 팀장": "현업"}
-REVIEW_EVENT = {"HR": "E02", "CEO": "E01", "부산": "E04", "빌더톤": "E03"}  # 행사 후기 글 제목 → 행사
+
+
+def _words(text):
+    return {w.lower() for w in re.findall(r"[0-9A-Za-z가-힣]+", text or "") if len(w) >= 2}
+
+
+def review_event(title, published_date, events):
+    """행사 후기 글 제목 → 그 후기가 다룬 행사 ID (없으면 None). 행사 표(행사명·유형·개최일)의 단어와 제목을 비교.
+      · 행사명·유형 단어 중 제목에 들어 있는 단어가 2개 이상이거나, 행사 유형 전체가 제목에 있으면 후보 ('특강' 하나만 겹치면 아님)
+      · 제목에 'N월'이 있으면 개최 월이 다른 행사는 뺌
+      · 겹치는 단어가 가장 많은 행사. 동률이면 발행일 이전에 열린 가장 가까운 행사, 없으면 연결하지 않음
+    events: {event_id: 행 (event_name, event_type, event_date)}"""
+    low = (title or "").lower()
+    month = re.search(r"(\d{1,2})월", title or "")
+    scored = []
+    for eid, e in events.items():
+        day = e.get("event_date") or ""
+        if not day or (month and int(day[5:7]) != int(month.group(1))):
+            continue
+        hits = sum(w in low for w in _words(f"{e.get('event_name')} {e.get('event_type')}"))
+        kind = (e.get("event_type") or "").strip().lower()
+        if hits >= 2 or (kind and kind in low):
+            scored.append((hits, day, eid))
+    if not scored:
+        return None
+    top = max(hit for hit, _, _ in scored)
+    tied = sorted((day, eid) for hit, day, eid in scored if hit == top)
+    if len(tied) == 1:
+        return tied[0][1]
+    before = [t for t in tied if t[0] <= (published_date or "")]
+    return before[-1][1] if before else None
 
 
 def _inputs():
@@ -152,7 +183,7 @@ def build_personal_content(as_of=None):
             pub["external"] = bool(n.get("external"))
         publications.append(pub)
         topic = a["topic"]
-        review_eid = next((eid for k, eid in REVIEW_EVENT.items() if k in a["title"]), None) if topic == "행사 후기" else None
+        review_eid = review_event(a["title"], a["published_date"], events) if topic == "행사 후기" else None
         review_after_event = bool(review_eid) and a["published_date"] > events.get(review_eid, {}).get("event_date", "9999")
         for x in people:
             p = x["p"]
