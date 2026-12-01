@@ -7,11 +7,12 @@ import { EmptyState } from "@/components/empty-state";
 import { CountBoxes } from "@/components/inquiry-common";
 import { DateField as ScheduleDateField, TimeFields } from "@/components/newsletter-page";
 import { nowOn } from "@/components/newsletter-wizard";
+import { LoadError } from "@/components/mail-common";
 import { StatusText } from "@/components/status-text";
 import { PageHeader } from "@/components/page-header";
-import { buildRecommendations, createContentDraft, getRecommendationType, PERSONAL_CONTENT_STORAGE_KEY, publicationCatalog, readContentDrafts, recommendationTypes, type ContentMailDraft, type ContentMailStatus, type ContentPublication, type Recommendation, type RecommendationType, hasStory } from "@/lib/personal-content-data";
+import { createContentDraft, getRecommendationType, recommendationTypes, type ContentMailDraft, type ContentMailStatus, type ContentPublication, type Recommendation, type RecommendationType, hasStory } from "@/lib/personal-content-data";
 import type { Publication } from "@/lib/newsletter-data";
-import { API_BASE_URL } from "@/lib/api";
+import { CONTENT_SAVE_FAILED, getPersonalContent, listContentDrafts, migrateLegacyContentDrafts, saveContentDraft, saveContentDrafts } from "@/lib/personal-content-api";
 import type { StatusTone } from "@/lib/dashboard-data";
 import { getHealth } from "@/lib/thanks-api";
 import { useModalClose } from "@/lib/use-modal-close";
@@ -43,47 +44,65 @@ export function PersonalContentPage() {
   const [selectedPublication, setSelectedPublication] = useState<Publication | null>(null);
   const [overviewType, setOverviewType] = useState<RecommendationType | "all">("all");
   const [selectedRecommendation, setSelectedRecommendation] = useState<Recommendation | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, ContentMailDraft>>(() => readContentDrafts());
-  // 백엔드(/personal-content)가 켜져 있으면 3분기 실제 기록으로 고른 추천, 꺼져 있으면 기존 규칙형 목업.
-  const [publications, setPublications] = useState<Publication[]>(publicationCatalog);
-  const [apiRecommendations, setApiRecommendations] = useState<Record<string, Recommendation[]> | null>(null);
-  const [apiError, setApiError] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, ContentMailDraft>>({});
+  // 백엔드(/personal-content)가 3분기 실제 기록으로 고른 추천과 저장된 초안
+  const [publications, setPublications] = useState<Publication[]>([]);
+  const [apiRecommendations, setApiRecommendations] = useState<Record<string, Recommendation[]>>({});
+  const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
+  const [attempt, setAttempt] = useState(0);
+  const [migrateFailed, setMigrateFailed] = useState(false);
   // 기준일(백엔드 today()). null 불러오는 중, "" 실패
   const [today, setToday] = useState<string | null>(null);
-  useEffect(() => { getHealth().then((health) => setToday(health.today)).catch(() => setToday("")); }, []);
+  useEffect(() => { getHealth().then((health) => setToday(health.today)).catch(() => setToday("")); }, [attempt]);
   useEffect(() => {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 15000);
-    fetch(`${API_BASE_URL}/personal-content`, { signal: controller.signal })
-      .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
-      .then((data: { publications: Publication[]; recommendations: Record<string, Recommendation[]> }) => { setPublications(data.publications); setApiRecommendations(data.recommendations); setApiError(""); })
-      .catch((error: unknown) => setApiError(error instanceof Error ? error.message || error.name : "연결 실패"))
-      .finally(() => window.clearTimeout(timer));
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, []);
-  const recommendationsFor = (publication: Publication) => apiRecommendations?.[publication.id] ?? buildRecommendations(publication);
-  const publicationRows = useMemo(() => publications.map((publication) => ({ publication, recommendations: apiRecommendations?.[publication.id] ?? buildRecommendations(publication) })), [publications, apiRecommendations]);
+    let cancelled = false;
+    const load = async () => {
+      // 브라우저에 남은 초안을 먼저 옮겨야 목록에 같이 보임
+      let migrated = true;
+      try { await migrateLegacyContentDrafts(); } catch { migrated = false; }
+      try {
+        const [data, saved] = await Promise.all([getPersonalContent(controller.signal), listContentDrafts(controller.signal)]);
+        if (cancelled) return;
+        setPublications(data.publications);
+        setApiRecommendations(data.recommendations);
+        setDrafts(Object.fromEntries(saved.items.map((item) => [item.recommendationId, item])));
+        setMigrateFailed(!migrated);
+        setLoadState("ready");
+      } catch {
+        if (!cancelled) setLoadState("error");
+      } finally {
+        window.clearTimeout(timer);
+      }
+    };
+    void load();
+    return () => { cancelled = true; window.clearTimeout(timer); controller.abort(); };
+  }, [attempt]);
+  const retry = () => { setLoadState("loading"); setToday(null); setAttempt((current) => current + 1); };
+  const recommendationsFor = (publication: Publication) => apiRecommendations[publication.id] ?? [];
+  const publicationRows = useMemo(() => publications.map((publication) => ({ publication, recommendations: apiRecommendations[publication.id] ?? [] })), [publications, apiRecommendations]);
   const topics = [...new Set(publications.map((item) => item.topic))];
   const filtered = publicationRows.filter(({ publication, recommendations }) => { const haystack = `${publication.title} ${publication.topic}`.toLowerCase(); const status = getPublicationStatus(recommendations, drafts); return (!query || haystack.includes(query.toLowerCase())) && (topic === "all" || publication.topic === topic) && (!from || publication.publishedAt >= from) && (!to || publication.publishedAt <= to) && (statusFilter === "all" || status === statusFilter) && (overviewType === "all" || recommendations.some((item) => item.type === overviewType && (overviewType === "R03" ? item.excludedReason?.startsWith("영업 담당 전달") : overviewType === "R05" ? item.excludedReason?.startsWith("직무만") : isThisRound(item)))); });
   const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
-  /** 여러 건을 한 번에 모아 저장 (한 건씩 반복 저장하면 앞사람 것을 덮어씀) */
-  function updateDrafts(recommendations: Recommendation[], change: Partial<ContentMailDraft>) {
-    const nextDrafts = { ...drafts };
-    for (const recommendation of recommendations) {
+  /** 서버에 저장하고, 저장된 값(발송 시각 등)을 화면에 반영. 여러 건은 요청 한 번. 실패하면 오류를 던지고 화면은 그대로 */
+  async function updateDrafts(recommendations: Recommendation[], change: Partial<ContentMailDraft>) {
+    const next = recommendations.map((recommendation) => {
       const publication = publications.find((item) => item.id === recommendation.publicationId)!;
-      nextDrafts[recommendation.id] = { ...(nextDrafts[recommendation.id] ?? createContentDraft(recommendation, publication)), ...change };
-    }
-    setDrafts(nextDrafts);
-    window.localStorage.setItem(PERSONAL_CONTENT_STORAGE_KEY, JSON.stringify(nextDrafts));
+      return { ...(drafts[recommendation.id] ?? createContentDraft(recommendation, publication)), ...change };
+    });
+    const saved = next.length === 1 ? [await saveContentDraft(next[0])] : (await saveContentDrafts(next)).items;
+    setDrafts((current) => ({ ...current, ...Object.fromEntries(saved.map((item) => [item.recommendationId, item])) }));
+    return saved;
   }
-  const updateDraft = (recommendation: Recommendation, change: Partial<ContentMailDraft>) => updateDrafts([recommendation], change);
+  const updateDraft = async (recommendation: Recommendation, change: Partial<ContentMailDraft>) => (await updateDrafts([recommendation], change))[0];
   /** 일괄 생성: 발송 완료·발송 예정·발송 제외인 사람은 그대로 두고, 사유별로 건너뛴 수를 돌려줌 */
-  function createMails(recommendations: Recommendation[]) {
+  async function createMails(recommendations: Recommendation[]) {
     const isSent = (item: Recommendation) => { const status = drafts[item.id]?.status; return status === "sent" || status === "scheduled"; };
     const sent = recommendations.filter(isSent);
     const excluded = recommendations.filter((item) => !isSent(item) && drafts[item.id]?.excluded);
     const targets = recommendations.filter((item) => !isSent(item) && !drafts[item.id]?.excluded);
-    if (targets.length) updateDrafts(targets, { status: "review", reviewed: false });
+    if (targets.length) await updateDrafts(targets, { status: "review", reviewed: false });
     return { sent: sent.length, excluded: excluded.length };
   }
   function resetFilters() { setQuery(""); setTopic("all"); setStatusFilter("all"); setFrom(""); setTo(""); setPage(1); }
@@ -96,8 +115,12 @@ export function PersonalContentPage() {
   const chipCount = (status: "all" | PublicationStatus) => status === "all" ? publicationRows.length : publicationRows.filter(({ recommendations }) => getPublicationStatus(recommendations, drafts) === status).length;
   const filterByStatus = (status: "all" | PublicationStatus) => { setStatusFilter(status); setPage(1); };
 
+  const header = <PageHeader href="/broadcast/personal-content" description="새로 발행한 글을 관심 있을 참가자에게 골라 보내요." badge="발송 시뮬레이션" />;
+  if (loadState !== "ready") return <div className="mail-page personal-content-page">{header}<section className="mail-card">{loadState === "loading" ? <p className="inquiry-note">불러오는 중…</p> : <LoadError onRetry={retry} />}</section></div>;
+
   return <div className="mail-page personal-content-page">
-    <PageHeader href="/broadcast/personal-content" description="새로 발행한 글을 관심 있을 참가자에게 골라 보내요." badge={apiRecommendations ? "발송 시뮬레이션" : "예시 데이터"} actions={apiError ? <span title={`백엔드 연결 실패: ${apiError}`}><StatusText tone="danger">데이터를 불러오지 못했습니다</StatusText></span> : undefined} />
+    {header}
+    {migrateFailed && <p className="personal-content-notice" role="alert">{CONTENT_SAVE_FAILED}</p>}
     <CountBoxes items={statusKeys.map((status) => ({ label: statusLabels[status], count: chipCount(status), unit: "편", tone: statusTones[status], active: statusFilter === status, onClick: () => filterByStatus(statusFilter === status ? "all" : status) }))} />
     <section className="mail-card personal-content-reasons">
       <div className="personal-content-reasons-head"><h2>추천 이유별 참가자</h2><p>누르면 그 이유가 있는 글만 남아요 · 한 사람이 여러 글에 추천될 수 있어요</p></div>
@@ -150,7 +173,7 @@ function getPublicationStatus(recommendations: Recommendation[], drafts: Record<
 
 function DateField({ value, onChange, base: baseDate }: { value: string; onChange: (value: string) => void; base?: string }) { const [open, setOpen] = useState(false); const containerRef = useRef<HTMLDivElement>(null); const base = value ? new Date(`${value}T00:00:00`) : new Date(); const [month, setMonth] = useState(new Date(base.getFullYear(), base.getMonth(), 1)); const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(); const offset = new Date(month.getFullYear(), month.getMonth(), 1).getDay(); useEffect(() => { if (!open) return; const outside = (event: MouseEvent) => { if (containerRef.current && !containerRef.current.contains(event.target as Node)) setOpen(false); }; const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); setOpen(false); } }; document.addEventListener("mousedown", outside); document.addEventListener("keydown", escape); return () => { document.removeEventListener("mousedown", outside); document.removeEventListener("keydown", escape); }; }, [open]); return <div ref={containerRef} className="personal-content-date-field"><button type="button" onClick={() => { const shown = value || baseDate; setMonth(shown ? new Date(`${shown}T00:00:00`) : month); setOpen((current) => !current); }}>{value || "날짜 선택"}</button>{open && <div className="newsletter-calendar personal-content-calendar"><div className="newsletter-calendar-head"><strong>{month.getFullYear()}년 {month.getMonth() + 1}월</strong><div className="newsletter-calendar-nav"><button type="button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} aria-label="이전 달"><ChevronLeft size={14} /></button><button type="button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} aria-label="다음 달"><ChevronRight size={14} /></button></div></div><div className="newsletter-calendar-grid"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>{Array.from({ length: offset }, (_, index) => <span key={`empty-${index}`} />)}{Array.from({ length: days }, (_, index) => { const day = index + 1; const date = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`; return <button type="button" key={date} className={date === value ? "selected" : ""} onClick={() => { onChange(date); setOpen(false); }}>{day}</button>; })}</div></div>}</div>; }
 
-function RecommendationModal({ publication, recommendations, drafts, onClose, onOpenCustomer, onBulkGenerate }: { publication: Publication; recommendations: Recommendation[]; drafts: Record<string, ContentMailDraft>; onClose: () => void; onOpenCustomer: (recommendation: Recommendation) => void; onBulkGenerate: (recommendations: Recommendation[]) => { sent: number; excluded: number } }) {
+function RecommendationModal({ publication, recommendations, drafts, onClose, onOpenCustomer, onBulkGenerate }: { publication: Publication; recommendations: Recommendation[]; drafts: Record<string, ContentMailDraft>; onClose: () => void; onOpenCustomer: (recommendation: Recommendation) => void; onBulkGenerate: (recommendations: Recommendation[]) => Promise<{ sent: number; excluded: number }> }) {
   useModalClose({ onClose });
   const [query, setQuery] = useState("");
   const [type, setType] = useState<RecommendationType | "all">("all");
@@ -168,9 +191,16 @@ function RecommendationModal({ publication, recommendations, drafts, onClose, on
   // 전체 선택·선택 해제는 지금 보이는 목록 기준
   const visibleIds = filtered.filter((item) => !item.excludedReason).map((item) => item.id);
   const changeSelected = (next: (current: string[]) => string[]) => { setCreateNotice(null); setSelected(next); };
-  const generate = () => {
+  const [generating, setGenerating] = useState(false);
+  const generate = async () => {
     const total = selectedItems.length;
-    const { sent, excluded } = onBulkGenerate(selectedItems);
+    setGenerating(true);
+    setCreateNotice(null);
+    let result: { sent: number; excluded: number };
+    try { result = await onBulkGenerate(selectedItems); }
+    catch { setCreateNotice({ text: CONTENT_SAVE_FAILED, skipped: true }); return; }
+    finally { setGenerating(false); }
+    const { sent, excluded } = result;
     const created = total - sent - excluded;
     const reasons = [sent ? `${sent}명은 이미 발송(예정)이라` : "", excluded ? `${excluded}명은 발송 제외라` : ""].filter(Boolean);
     // 한 가지 사유로 전원을 건너뛰면 "n명 모두 …"
@@ -206,26 +236,37 @@ function RecommendationModal({ publication, recommendations, drafts, onClose, on
     </table>{!filtered.length && <EmptyState message="조건에 맞는 추천 참가자가 없습니다." />}</div>
     <div className="personal-content-excluded">{nextRound.length > 0 && <><button type="button" className="text-button" onClick={() => setShowNext((current) => !current)}>다음 회차 후보 {nextRound.length}명 {showNext ? "닫기" : "보기"}</button>{showNext && <span>2주에 1편만 보내므로 이번 회차에는 다른 글을 받는 분들입니다. 이 글을 보낼 차례가 되면 그때 초안을 만듭니다 — {nextRound.map((item) => `${item.customer.name}${item.customer.title ? ` ${item.customer.title}` : ""}`).join(" · ")}</span>}</>}<button type="button" className="text-button" onClick={() => setShowExcluded((current) => !current)}>제외 참가자 {excluded.length}명 {showExcluded ? "닫기" : "보기"}</button>{showExcluded && <span>{excluded.map((item) => `${item.customer.name}: ${item.excludedReason}`).join(" · ")}</span>}</div>
     {createNotice && <p className={`personal-content-notice ${createNotice.skipped ? "" : "is-done"}`} role="status">{createNotice.text}</p>}
-    <div className="modal-footer"><div><button type="button" className="secondary-button" disabled={!visibleIds.length} onClick={selectVisible}>전체 선택</button><button type="button" className="text-button" disabled={!visibleIds.some((id) => selected.includes(id))} onClick={clearVisible}>선택 해제</button><span>추천 {eligible.length}명 중 <strong>{selectedItems.length}명</strong> 선택</span></div><div><button type="button" className="secondary-button" onClick={onClose}>닫기</button><button type="button" className="primary-button" disabled={!selected.length} onClick={generate}>선택한 {selectedItems.length}명 메일 만들기</button></div></div>
+    <div className="modal-footer"><div><button type="button" className="secondary-button" disabled={!visibleIds.length} onClick={selectVisible}>전체 선택</button><button type="button" className="text-button" disabled={!visibleIds.some((id) => selected.includes(id))} onClick={clearVisible}>선택 해제</button><span>추천 {eligible.length}명 중 <strong>{selectedItems.length}명</strong> 선택</span></div><div><button type="button" className="secondary-button" onClick={onClose}>닫기</button><button type="button" className="primary-button" disabled={!selected.length || generating} onClick={generate}>선택한 {selectedItems.length}명 메일 만들기</button></div></div>
   </div></div>, document.body);
 }
 
-function ContentDraftModal({ publication, recommendation, recommendations, draft, blockedBy, today, onClose, onNavigate, onChange }: { today: string | null; blockedBy?: string; publication: Publication; recommendation: Recommendation; recommendations: Recommendation[]; draft: ContentMailDraft; onClose: () => void; onNavigate: (recommendation: Recommendation) => void; onChange: (change: Partial<ContentMailDraft>) => void }) {
-  useModalClose({ onClose });
+function ContentDraftModal({ publication, recommendation, recommendations, draft, blockedBy, today, onClose, onNavigate, onChange }: { today: string | null; blockedBy?: string; publication: Publication; recommendation: Recommendation; recommendations: Recommendation[]; draft: ContentMailDraft; onClose: () => void; onNavigate: (recommendation: Recommendation) => void; onChange: (change: Partial<ContentMailDraft>) => Promise<ContentMailDraft> }) {
+  const [saving, setSaving] = useState(false);
+  useModalClose({ onClose, busy: saving });
   const [local, setLocal] = useState(draft);
   const index = recommendations.findIndex((item) => item.id === recommendation.id);
   const disabled = local.status === "sent";
+  const locked = disabled || saving;  // 저장 중에는 고치지 못하게 (응답으로 덮어쓰므로)
   const change = (patch: Partial<ContentMailDraft>) => setLocal((current) => ({ ...current, ...patch, reviewed: false, status: current.status === "sent" ? "sent" : "review" }));
-  const save = () => { onChange(local); onClose(); };
   const [scheduling, setScheduling] = useState(false);
   const [notice, setNotice] = useState("");
+  /** 저장에 성공하면 서버 값(발송·예약 시각)으로 바꾸고, 실패하면 입력을 그대로 둔 채 알림 */
+  const commit = async (patch: Partial<ContentMailDraft>) => {
+    setSaving(true);
+    setNotice("");
+    try { setLocal(await onChange(patch)); return true; }
+    catch { setNotice(CONTENT_SAVE_FAILED); return false; }
+    finally { setSaving(false); }
+  };
+  const save = async () => { if (await commit(local)) onClose(); };
+  const exclude = async () => { if (await commit({ excluded: true, reviewed: false, status: "draft", scheduledAt: undefined })) onClose(); };
   // 검토 완료·발송·예약은 누르는 즉시 저장 (저장 안 한 제목·본문 수정도 함께). 창은 열어 둠
-  const persist = (patch: Partial<ContentMailDraft>) => { const next = { ...local, ...patch }; setLocal(next); onChange(next); setNotice(""); };
-  // 예약해 둔 메일(scheduledAt 있음)을 고친 뒤 다시 검토하면 예약 유지. 그사이 다른 글이 발송·예약됐으면(2주에 1편) 검토 완료만
-  const review = () => persist({ reviewed: true, excluded: false, status: local.scheduledAt && !local.excluded && !blockedBy ? "scheduled" : "review" });
-  const schedule = (scheduledAt: string) => { setScheduling(false); persist({ scheduledAt, reviewed: true, status: "scheduled" }); };
-  // 발송 시각은 기준일 날짜 + 실제 시각. 기준일을 모르면 브라우저 날짜로 남기지 않고 발송하지 않음
-  const sendNow = () => { if (!today) return setNotice(today === null ? "기준일을 불러오는 중이에요. 잠시 뒤 다시 눌러 주세요." : "기준일을 불러오지 못해 지금은 발송할 수 없어요."); persist({ status: "sent", sentAt: nowOn(today) }); };
+  const persist = (patch: Partial<ContentMailDraft>) => commit({ ...local, ...patch });
+  // 예약해 둔 메일(scheduledAt 있음)을 고친 뒤 다시 검토하면 예약 유지. 그사이 다른 글이 발송·예약됐거나(2주에 1편) 예약일이 기준일 전이면 검토 완료만
+  const review = () => persist({ reviewed: true, excluded: false, status: local.scheduledAt && !local.excluded && !blockedBy && !(today && local.scheduledAt.slice(0, 10) < today) ? "scheduled" : "review" });
+  const schedule = async (scheduledAt: string) => { const saved = await persist({ scheduledAt, reviewed: true, status: "scheduled" }); if (saved) setScheduling(false); return saved; };
+  // 발송 시각은 서버가 기준일 + 실제 시각으로 정함
+  const sendNow = () => persist({ status: "sent" });
   const view = viewStatus(local);
   // 파란(주요) 버튼은 상태별로 하나만. 발송 완료·발송 제외는 없음
   const primary = local.excluded || view === "sent" ? null : view === "draft" ? "review" : "send";
@@ -239,8 +280,8 @@ function ContentDraftModal({ publication, recommendation, recommendations, draft
 
   return createPortal(<div className="modal-backdrop personal-content-nested-backdrop" role="presentation"><div className="recipient-modal personal-content-draft-modal" role="dialog" aria-modal="true">
     <div className="modal-header">
-      <div><div className="personal-content-draft-title"><h2>{recommendation.customer.name} · {recommendation.customer.company}</h2><StatusText tone={statusTones[view]}>{badge}</StatusText></div><p>{recommendation.customer.title || "직함 미등록"} · {recommendation.customer.email}</p></div>
-      <div className="personal-content-navigation"><button type="button" className="secondary-button" disabled={index <= 0} onClick={() => onNavigate(recommendations[index - 1])}><ChevronLeft size={14} /> 이전 참가자</button><span>{index + 1} / {recommendations.length}</span><button type="button" className="secondary-button" disabled={index < 0 || index >= recommendations.length - 1} onClick={() => onNavigate(recommendations[index + 1])}>다음 참가자 <ChevronRight size={14} /></button><button className="icon-button" type="button" onClick={onClose} aria-label="닫기"><X size={20} /></button></div>
+      <div><div className="personal-content-draft-title"><h2>{recommendation.customer.name} · {recommendation.customer.company}</h2>{local.excluded && view !== "sent" && view !== "scheduled" ? <StatusText tone="muted">발송 제외</StatusText> : <StatusText tone={statusTones[view]}>{badge}</StatusText>}</div><p>{recommendation.customer.title || "직함 미등록"} · {recommendation.customer.email}</p></div>
+      <div className="personal-content-navigation"><button type="button" className="secondary-button" disabled={saving || index <= 0} onClick={() => onNavigate(recommendations[index - 1])}><ChevronLeft size={14} /> 이전 참가자</button><span>{index + 1} / {recommendations.length}</span><button type="button" className="secondary-button" disabled={saving || index < 0 || index >= recommendations.length - 1} onClick={() => onNavigate(recommendations[index + 1])}>다음 참가자 <ChevronRight size={14} /></button><button className="icon-button" type="button" disabled={saving} onClick={onClose} aria-label="닫기"><X size={20} /></button></div>
     </div>
     <div className="personal-content-draft-grid">
       <aside className="personal-content-evidence-panel" aria-label="문안 반영 정보">
@@ -251,39 +292,43 @@ function ContentDraftModal({ publication, recommendation, recommendations, draft
       </aside>
       <section className="personal-content-compose">
         <StoryNotice publication={publication as ContentPublication} />
-        <label>발신자<input value={local.sender} readOnly={disabled} onChange={(event) => change({ sender: event.target.value })} /></label>
+        <label>발신자<input value={local.sender} readOnly={locked} onChange={(event) => change({ sender: event.target.value })} /></label>
         <label>받는 사람<input value={`${recommendation.customer.name} <${recommendation.customer.email}>`} readOnly /></label>
-        <label>메일 제목<input value={local.subject} readOnly={disabled} onChange={(event) => change({ subject: event.target.value })} /></label>
-        <div className="personal-content-body-head"><label htmlFor="personal-content-body">메일 본문</label><button type="button" className="secondary-button" disabled={disabled} onClick={() => setLocal((current) => ({ ...createContentDraft(recommendation, publication), scheduledAt: current.scheduledAt, excluded: current.excluded }))}><RefreshCw size={14} /> 재작성</button></div>
-        <div className={`personal-content-editable ${disabled ? "is-locked" : ""}`}><textarea id="personal-content-body" value={local.body} readOnly={disabled} onChange={(event) => change({ body: event.target.value })} />{!disabled && <span className="personal-content-editable-hint" aria-hidden="true"><Pencil size={14} /></span>}</div>
+        <label>메일 제목<input value={local.subject} readOnly={locked} onChange={(event) => change({ subject: event.target.value })} /></label>
+        <div className="personal-content-body-head"><label htmlFor="personal-content-body">메일 본문</label><button type="button" className="secondary-button" disabled={locked} onClick={() => setLocal((current) => ({ ...createContentDraft(recommendation, publication), scheduledAt: current.scheduledAt, excluded: current.excluded }))}><RefreshCw size={14} /> 재작성</button></div>
+        <div className={`personal-content-editable ${disabled ? "is-locked" : ""}`}><textarea id="personal-content-body" value={local.body} readOnly={locked} onChange={(event) => change({ body: event.target.value })} />{!disabled && <span className="personal-content-editable-hint" aria-hidden="true"><Pencil size={14} /></span>}</div>
       </section>
     </div>
     {notice && <p className="personal-content-notice" role="alert">{notice}</p>}
     <div className="modal-footer">
-      <button type="button" className="secondary-button" disabled={disabled} onClick={() => { onChange({ excluded: true, reviewed: false, status: "draft", scheduledAt: undefined }); onClose(); }}>발송 제외</button>
-      <div><button type="button" className="secondary-button" onClick={onClose}>취소</button><button type="button" className="secondary-button" onClick={save}>저장</button><button type="button" className={primary === "review" ? "primary-button" : "secondary-button"} disabled={disabled || local.status === "scheduled"} onClick={review}><Check size={14} /> 검토 완료</button><button type="button" className="secondary-button" disabled={disabled || !local.reviewed || Boolean(blockedBy)} onClick={() => setScheduling(true)}>예약 발송</button><button type="button" className={primary === "send" ? "primary-button" : "secondary-button"} disabled={disabled || !local.reviewed || Boolean(blockedBy)} onClick={sendNow}><Send size={14} /> 지금 발송</button></div>
+      <button type="button" className="secondary-button" disabled={locked} onClick={exclude}>발송 제외</button>
+      <div><button type="button" className="secondary-button" disabled={saving} onClick={onClose}>취소</button><button type="button" className="secondary-button" disabled={saving} onClick={save}>저장</button><button type="button" className={primary === "review" ? "primary-button" : "secondary-button"} disabled={locked || local.status === "scheduled"} onClick={review}><Check size={14} /> 검토 완료</button><button type="button" className="secondary-button" disabled={locked || !local.reviewed || Boolean(blockedBy)} onClick={() => setScheduling(true)}>예약 발송</button><button type="button" className={primary === "send" ? "primary-button" : "secondary-button"} disabled={locked || !local.reviewed || Boolean(blockedBy)} onClick={sendNow}><Send size={14} /> 지금 발송</button></div>
     </div>
     {scheduling && <ScheduleDialog today={today} initial={local.scheduledAt} onClose={() => setScheduling(false)} onConfirm={schedule} />}
   </div></div>, document.body);
 }
 
 /** 예약 발송 일시 선택. 뉴스레터 6단계 예약과 같은 달력·시간 선택, 기준일 이전·지난 시각은 막음 */
-function ScheduleDialog({ today, initial, onClose, onConfirm }: { today: string | null; initial?: string; onClose: () => void; onConfirm: (scheduledAt: string) => void }) {
-  useModalClose({ onClose });
+function ScheduleDialog({ today, initial, onClose, onConfirm }: { today: string | null; initial?: string; onClose: () => void; onConfirm: (scheduledAt: string) => Promise<boolean> }) {
+  const [saving, setSaving] = useState(false);
+  useModalClose({ onClose, busy: saving });
   const match = initial?.match(SCHEDULE_FORMAT);
   const [date, setDate] = useState(match && (!today || match[1] >= today) ? match[1] : "");
   const [time, setTime] = useState(match?.[4] ?? "09:00");
   const [notice, setNotice] = useState("");
-  const submit = () => {
+  const submit = async () => {
     if (!date || (today && `${date} ${time}` <= nowOn(today))) return setNotice("발송 날짜와 지금 이후 시각을 골라 주세요.");
-    onConfirm(`${date} ${time}`);
+    setSaving(true);
+    setNotice("");
+    // 성공하면 부모가 이 창을 닫음
+    if (!(await onConfirm(`${date} ${time}`))) { setSaving(false); setNotice(CONTENT_SAVE_FAILED); }
   };
   return createPortal(<div className="modal-backdrop personal-content-schedule-backdrop" role="presentation"><div className="send-confirm-modal personal-content-schedule-modal" role="dialog" aria-modal="true" aria-labelledby="personal-content-schedule-title">
     <h2 id="personal-content-schedule-title">예약 발송</h2>
     <div className="newsletter-schedule-grid"><label>발송 예정일<ScheduleDateField value={date} min={today || undefined} onChange={(value) => { setDate(value); setNotice(""); }} /></label><label>발송 예정 시간<TimeFields value={time} onChange={(value) => { setTime(value); setNotice(""); }} /></label></div>
     {today === "" && <p>기준일을 불러오지 못해 발송 날짜를 직접 골라 주세요.</p>}
     {notice && <p className="personal-content-schedule-notice" role="alert">{notice}</p>}
-    <div className="send-confirm-actions"><button type="button" className="secondary-button" onClick={onClose}>취소</button><button type="button" className="primary-button" disabled={today === null} onClick={submit}>예약 발송</button></div>
+    <div className="send-confirm-actions"><button type="button" className="secondary-button" disabled={saving} onClick={onClose}>취소</button><button type="button" className="primary-button" disabled={today === null || saving} onClick={submit}>예약 발송</button></div>
   </div></div>, document.body);
 }
 

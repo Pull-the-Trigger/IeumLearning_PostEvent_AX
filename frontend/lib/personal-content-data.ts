@@ -11,7 +11,8 @@ export type ContentMailDraft = { recommendationId: string; sender: string; subje
 export const recommendationTypes: { code: RecommendationType; label: string; description: string }[] = [
   { code: "R01", label: "질문 연계형", description: "사전 질문·현장 질문" }, { code: "R02", label: "관심 주제형", description: "설문 관심 주제" }, { code: "R03", label: "도입 검토형", description: "도입 검토 응답 → 영업 담당 전달" }, { code: "R04", label: "교류 이력형", description: "문의·상담·자료 요청" }, { code: "R05", label: "직무 연계형", description: "직무 (여러 글 중 고를 때 참고)" }, { code: "R06", label: "행사 연계형", description: "신청 후 불참한 행사의 후기" },
 ];
-export const PERSONAL_CONTENT_STORAGE_KEY = "ieum-learning-personal-content-v1";
+/** 예전에 초안을 두던 브라우저 키. DB 로 옮길 때만 읽음 (lib/personal-content-api.ts) */
+export const LEGACY_CONTENT_STORAGE_KEY = "ieum-learning-personal-content-v1";
 
 function eventForCustomer(customer: CustomerProfile): ThankYouEvent | undefined { return initialThankYouEvents.find((event) => event.recipients.some((person) => person.id === customer.id)); }
 export function getAllCustomers() { const people = [...initialThankYouEvents.flatMap((event) => event.recipients), ...getNewsletterProfiles()]; const seen = new Set<string>(); return people.filter((person) => { if (seen.has(person.id)) return false; seen.add(person.id); return true; }); }
@@ -65,5 +66,4 @@ export function createContentDraft(recommendation: Recommendation, publication: 
   const linkTitle = publication.external && note?.source ? `${publication.title} (${note.source})` : publication.title;
   return { recommendationId: recommendation.id, sender: SENDER, subject: `[이음러닝] ${note?.subject || publication.title}`, body: `${greeting}\n\n${middle}\n\n${linkTitle}\n${publication.link}\n\n${SENDER} 드림`, status: "draft", reviewed: false, excluded: false };
 }
-export function readContentDrafts(): Record<string, ContentMailDraft> { if (typeof window === "undefined") return {}; try { return JSON.parse(window.localStorage.getItem(PERSONAL_CONTENT_STORAGE_KEY) || "{}") as Record<string, ContentMailDraft>; } catch { return {}; } }
 export { publicationCatalog };

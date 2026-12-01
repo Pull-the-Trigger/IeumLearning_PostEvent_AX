@@ -1192,7 +1192,7 @@ a.event-performance-followup-row:hover { background: var(--bg-subtle); }
 .thank-you-page .thank-you-history summary { display: flex; align-items: center; gap: 8px; color: var(--heading); cursor: pointer; font-size: 15px; font-weight: 700; }
 .thank-you-page .thank-you-history summary span { color: var(--muted); font-size: 13px; font-weight: 400; }
 .thank-you-page .thank-you-history[open] summary { margin-bottom: 12px; }
-.thank-you-page .thank-you-load-error, .upload-modal .thank-you-load-error, .newsletter-page .thank-you-load-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px; }
+.thank-you-page .thank-you-load-error, .upload-modal .thank-you-load-error, .newsletter-page .thank-you-load-error, .personal-content-page .thank-you-load-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px; }
 .upload-modal { display: flex; width: min(760px, calc(100vw - 48px)); max-height: min(90vh, 900px); flex-direction: column; overflow: hidden; background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; }
 .upload-modal .modal-header, .upload-modal .modal-footer { flex: 0 0 auto; }
 .upload-modal-body { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 24px; padding: 16px 24px 24px; overflow: auto; }
