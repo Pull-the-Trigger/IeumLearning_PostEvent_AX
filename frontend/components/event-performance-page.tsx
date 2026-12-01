@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/empty-state";
 import { md } from "@/components/mail-common";
 import { PageHeader } from "@/components/page-header";
 import { StatusText } from "@/components/status-text";
+import type { StatusTone } from "@/lib/dashboard-data";
 import { apiGet } from "@/lib/api";
 import { getSalesPerformance, type SalesPerformance } from "@/lib/sales-api";
 import { useModalClose } from "@/lib/use-modal-close";
@@ -368,16 +369,41 @@ function InterestDetailModal({ event, sample, onClose }: { event: PerformanceEve
 
 function AnalysisModal({ title, event, sample, onClose, children }: { title: string; event: ThankYouEvent; sample: boolean; onClose: () => void; children: ReactNode }) { useModalClose({ onClose }); return createPortal(<div className="modal-backdrop event-performance-analysis-backdrop" role="presentation"><div className="event-performance-analysis-modal" role="dialog" aria-modal="true" aria-label={title}><div className="modal-header"><div><h2>{title}</h2><p>{event.name}</p></div><button className="icon-button" type="button" onClick={onClose} aria-label="상세 분석 닫기"><X size={20} /></button></div><div className="event-performance-analysis-modal-body">{children}</div><div className="modal-footer"><span>{sample && <StatusText tone="muted">예시 데이터</StatusText>}</span><button className="secondary-button" type="button" onClick={onClose}>닫기</button></div></div></div>, document.body); }
 function StackedBar({ items, total, variant }: { items: readonly CountItem[]; total: number; variant: string }) { return <div className={`event-performance-stacked-chart ${variant}`}><div className="event-performance-stacked-bar">{items.map(([label, count]) => <i key={label} style={{ width: `${(count / total) * 100}%` }} title={`${label} ${count}건`} />)}</div><div className="event-performance-chart-legend">{items.map(([label, count]) => <span key={label}><i />{label} · {count}건 · {((count / total) * 100).toFixed(1)}%</span>)}</div></div>; }
+type FollowupRow = { label: string; href: string; done?: { value: number; total: number; prefix?: string }; doneText?: string; badge?: { label: string; tone: StatusTone } };
+/** 감사 메일 칸: thankYouStats 그대로. 완료 = 발송 완료 / 최종 발송 대상, 기한 = 준수 · n일 / 기한 지남 / 진행 중 */
+function thankYouRow(stats: ThankYouStats | undefined, href: string): FollowupRow {
+  const row: FollowupRow = { label: "감사 메일", href };
+  if (!stats || stats.status === "not_loaded") return row;
+  if (stats.status === "no_targets" || stats.status === "excluded") return { ...row, doneText: "발송 대상이 없어요" };
+  if (stats.status === "partial") row.done = { value: stats.draftCount, total: stats.expectedTargetCount, prefix: "초안 " };
+  else if (stats.targetCount != null) row.done = { value: stats.completedCount, total: stats.targetCount };
+  if (stats.deadlineStatus === "compliant") row.badge = { label: stats.durationDays != null ? `준수 · ${stats.durationDays}일` : "준수", tone: "complete" };
+  else if (stats.deadlineStatus === "overdue") row.badge = { label: "기한 지남", tone: "danger" };
+  else if (stats.deadlineStatus === "in_progress") row.badge = { label: "진행 중", tone: "pending" };
+  return row;
+}
 function FollowupPanel({ event, sample }: { event: PerformanceEvent; sample: boolean }) {
-  const stats = event.thankYouStats;
-  const statusLabel = stats?.status === "not_loaded" ? "미적재" : stats?.status === "no_targets" || stats?.status === "excluded" ? "해당 없음" : stats?.status === "partial" ? "미확인" : stats?.completionRate == null ? "미확인" : `${stats.completionRate.toFixed(1)}%`;
-  const countLabel = stats?.status === "partial" ? `초안 ${stats.draftCount}/${stats.expectedTargetCount}` : stats?.status === "not_loaded" ? "미확인" : stats?.targetCount == null ? "미확인" : `${stats.completedCount}/${stats.targetCount}`;
-  const durationLabel = stats?.durationStatus === "complete" && stats.durationDays != null ? `${stats.durationDays}일` : stats?.durationStatus === "in_progress" ? "발송 진행 중" : stats?.durationStatus === "not_loaded" ? "미적재" : stats?.durationStatus === "not_applicable" ? "해당 없음" : "미확인";
-  const deadlineLabel = stats?.deadlineStatus === "compliant" ? "준수" : stats?.deadlineStatus === "overdue" ? "미준수" : stats?.deadlineStatus === "in_progress" ? "진행 중" : stats?.deadlineStatus === "not_loaded" ? "미적재" : stats?.deadlineStatus === "not_applicable" ? "해당 없음" : "미확인";
-  const cards = sample
-    ? [["감사 메일", "100.0%", "80/80", "발송 완료 / 발송 대상"], ["개인 맞춤 메일", "85.0%", "51/60", "발송 완료 / 발송 대상"], ["전체 문의 답변", "80.0%", "16/20", "답변 완료 / 전체 문의"]]
-    : [["감사 메일", statusLabel, countLabel, "발송 완료 / 최종 발송 대상"], ["개인 맞춤 메일", "미연동", "미확인", "발송 완료 / 발송 대상"], ["전체 문의 답변", "미연동", "미확인", "답변 완료 / 전체 문의"]];
-  return <div className="event-performance-followup-panel"><div className="event-performance-followup-cards">{cards.map(([label, ratio, count, detail]) => <div className="event-performance-followup-card" key={label}><span>{label}</span><strong>{ratio}</strong><b>{count}</b><small>{detail}</small></div>)}</div><div className="event-performance-supporting-metrics"><Stat label="감사 메일 발송 소요 기간" value={sample ? "1일" : durationLabel} /><Stat label="감사 메일 발송 기한" value={sample ? "준수" : deadlineLabel} /><Stat label="개인 맞춤 메일 기한 준수율" value={sample ? "92.2%" : "미연동"} /></div></div>;
+  const eventQuery = sample ? "" : `?event=${encodeURIComponent(event.id)}`;
+  const personal = event.followupStats?.personalMail;
+  const inquiries = event.followupStats?.inquiries;
+  const requests = event.followupStats?.departmentRequests;
+  const rows: FollowupRow[] = [
+    thankYouRow(event.thankYouStats, `/follow-up/thank-you${eventQuery}`),
+    { label: "맞춤 메일", href: `/follow-up/personal-mail${eventQuery}`, ...(personal ? { done: { value: personal.sentCount, total: personal.targetCount }, badge: personal.overdueCount > 0 ? { label: `기한 지남 ${personal.overdueCount}건`, tone: "danger" } : { label: "기한 준수", tone: "complete" } } : {}) },
+    { label: "문의 답변", href: "/requests/replies", ...(inquiries ? { done: { value: inquiries.answeredCount, total: inquiries.totalCount }, badge: inquiries.overdueCount > 0 ? { label: `기한 지남 ${inquiries.overdueCount}건`, tone: "danger" } : inquiries.lateCount > 0 ? { label: `답변 늦음 ${inquiries.lateCount}건`, tone: "warning" } : { label: "기한 준수", tone: "complete" } } : {}) },
+    { label: "부서 확인 요청", href: "/requests/department-replies", ...(requests ? { done: { value: requests.repliedCount, total: requests.totalCount }, badge: requests.overdueCount > 0 ? { label: `기한 지남 ${requests.overdueCount}건`, tone: "danger" } : requests.checkingCount > 0 ? { label: `확인중 ${requests.checkingCount}건`, tone: "pending" } : { label: "회신 완료", tone: "complete" } } : {}) },
+  ];
+  return <div className="event-performance-followup-table" role="table" aria-label="후속 연락 성과">
+    <div className="event-performance-followup-row event-performance-followup-head" role="row"><span role="columnheader">업무</span><span role="columnheader">완료</span><span role="columnheader">기한</span><span aria-hidden="true" /></div>
+    {rows.map((row) => <Link key={row.label} href={row.href} className="event-performance-followup-row" role="row">
+      <strong role="cell">{row.label}</strong>
+      {row.done || row.doneText ? <>
+        <span role="cell">{row.done ? <><b>{row.done.prefix}{row.done.value}/{row.done.total}</b>{row.done.total > 0 && <small>{percent(row.done.value, row.done.total)}</small>}</> : row.doneText}</span>
+        <span role="cell">{row.badge ? <StatusText tone={row.badge.tone}>{row.badge.label}</StatusText> : "—"}</span>
+      </> : <span role="cell" className="event-performance-followup-empty">{NOT_READY}</span>}
+      <span className="event-performance-followup-arrow" aria-hidden="true">›</span>
+    </Link>)}
+  </div>;
 }
 /** 목록 옆 비율은 Q4 주제 분석 결과에서 같은 이름을 찾아 붙인다 (없으면 건수만) */
 function TopicList({ items, rates }: { items: readonly CountItem[]; rates?: { topics: { label: string; rate: number }[] } }) { return <ul className="event-performance-topic-list">{items.map(([label, count]) => { const rate = rates?.topics.find((item) => item.label === label)?.rate; return <li key={label}><span>{label}</span><strong>{count}건{rate == null ? "" : ` · ${rate.toFixed(1)}%`}</strong></li>; })}</ul>; }
