@@ -621,3 +621,19 @@ CREATE TABLE IF NOT EXISTS newsletters (
     updated_at      TEXT,
     record_json     TEXT NOT NULL
 );
+
+-- 맞춤 콘텐츠 메일 초안 (backend/app/personal_content_drafts.py). draft_json = 화면의 ContentMailDraft 통째, 나머지 칸은 조회·집계용.
+-- recommendation_id = "글 ID:받는 사람 이메일" 이라 데이터를 다시 불러와도 같음. load.py 는 이 표를 비우지 않습니다.
+CREATE TABLE IF NOT EXISTS content_mail_drafts (
+    recommendation_id TEXT PRIMARY KEY,
+    publication_id    TEXT NOT NULL,
+    customer_email    TEXT NOT NULL,
+    status            TEXT NOT NULL CHECK (status IN ('draft', 'review', 'scheduled', 'sent')),
+    reviewed          INTEGER NOT NULL DEFAULT 0 CHECK (reviewed IN (0, 1)),
+    excluded          INTEGER NOT NULL DEFAULT 0 CHECK (excluded IN (0, 1)),
+    scheduled_at      TEXT,             -- 'YYYY-MM-DD HH:MM'
+    sent_at           TEXT,             -- 서버가 정함 (기준일 + 실제 시각)
+    updated_at        TEXT NOT NULL,
+    draft_json        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_content_mail_drafts_email ON content_mail_drafts (customer_email);

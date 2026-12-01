@@ -45,7 +45,7 @@ python backend/custom_mail/build_mails.py  # /personal-mail 용 맞춤 메일 �
 python -m backend.newsletter_keywords --db data/processed/ieum.db --build-simple  # 뉴스레터 키워드 후보 (LLM 안 씀, 표는 처음 조회할 때도 만들어지지만 후보는 이 명령으로 채움)
 uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지: /docs)
 ```
-조회는 GET, 감사 메일 승인·취소·문안 저장·파일 업로드·가져오기는 POST입니다(뉴스레터 저장은 PUT·DELETE도 씁니다). 응답 필드는 화면 타입과 같은 camelCase입니다.
+조회는 GET, 감사 메일 승인·취소·문안 저장·파일 업로드·가져오기는 POST입니다(뉴스레터 저장은 PUT·DELETE, 맞춤 콘텐츠 초안 저장은 PUT도 씁니다). 응답 필드는 화면 타입과 같은 camelCase입니다.
 파일 업로드는 `multipart/form-data`의 `file` 칸으로 보냅니다 (`python-multipart` 필요, `pip install -r backend/requirements.txt`).
 
 | 주소 | 내용 |
@@ -76,6 +76,7 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 | `POST /thanks/{event_id}/survey-sync/pull` | 동기화(화면의 [동기화] 버튼): 원본 `data/raw/02_만족도설문_문항과응답.xlsx`에서 그 행사·응답일 ≤ 기준일 중 아직 없는 응답만 추가 → 초안 맞춤. 응답 `newResponses`, `linkedAttendees`(새 응답 중 그 행사 참석자 이메일), `surveyAskRemoved`, `invalidatedCount`, `draftsFrozen`, `lastSyncedAt`, `responseCount`, `status`. 연결 안 됨·행사 전 409 |
 | `/personal-mail` | 맞춤 메일 화면 (`backend/app/personal_mail.py`). 받는 사람 = DB 참석 명단 ⋈ `out/custom_mails.csv`, 상태 = `personal_mail_drafts`. `GET /personal-mail`(행사 요약) · `GET /personal-mail/{id}`(받는 사람·초안·근거·이력) · 승인 · 선택 승인 · 승인 취소 · 제외 · 편집 · 초안 복원 · 요청함 연결 · 지금/예약 발송 · 예약 취소. 경로·입출력은 [docs/personal-mail.md](../docs/personal-mail.md) |
 | `/personal-content` | 개인 맞춤 콘텐츠 화면: 발행 글마다 추천 고객. R01 질문·R04 교류·R02 관심 주제·R06 불참 신청자 후기는 마케팅 발송, R03 도입 검토는 영업 담당 전달, R05 직무는 글 고를 때만. 수신 동의자만, 맞춤 메일에서 보낸 글 제외, 2주에 1편은 화면에서 보낼 때 막음 (`backend/app/personal_content.py`) |
+| `/personal-content/drafts` | 맞춤 콘텐츠 메일 초안 저장 (`backend/app/personal_content_drafts.py`, `content_mail_drafts` 표). `GET`(전체 초안 `items`) · `PUT /{recommendationId}`(ContentMailDraft 한 건) · `PUT`(본문 `{drafts: []}`, 일괄 생성용, 한 트랜잭션. `?legacy=true`는 브라우저에 남은 초안 옮기기: DB에 없는 것만 넣고 발송·예약 시각 유지). `updatedAt`과 `sentAt`(발송 완료로 바뀔 때)은 서버가 기준일 + 실제 시각으로 정함. 기준일 이전 예약 422, 발송 완료를 다른 상태로 되돌리면 409 |
 | `/newsletters` | 뉴스레터 저장 (`backend/app/newsletters.py`, `newsletters` 표). `GET /newsletters`(목록 요약, record 제외) · `GET /newsletters/{id}`(NewsletterRecord 통째) · `POST /newsletters`(빈 초안, 본문 `{record}`를 주면 그 초안. 같은 id 409) · `PUT /newsletters/{id}`(record 통째 저장, 지난 호·발송 완료 409) · `DELETE /newsletters/{id}`(작성 대기 초안만, 아니면 409). `createdAt`·`updatedAt`은 기준일, `sentAt`·`reviewRequestedAt`은 저장할 때 서버가 기준일 + 실제 시각으로 정함(화면이 보낸 값은 무시). 만든 지 하루가 지난 빈 초안은 `GET /newsletters` 때 지움, `recipient_count`는 저장할 때 `/newsletter/audience/preview`와 같은 함수로 계산(지난 호 NULL). 지난 호(5·6월호)는 서버 시작 때 넣음 |
 | `/dashboard` | 홈 화면 집계 (읽기만 함, `backend/app/dashboard.py`). `today`, `tasks`(처리 대기 카드: `key`, `href`, `team`?, `count`, `unit`, `tone`, `ready`, `reason`?, 맞춤 메일만 `done`·`total` = 끝난 행사 받는 사람 중 완료·전체), `events`(`total` + 행사별 후속 진행 최대 3개: 감사 메일·설문 `응답 수 / 참석 인원`·맞춤 메일 상태), `schedules`(감사 메일 기한·맞춤 메일 기한·맞춤 콘텐츠 회차·행사 개최). 아래 "홈 집계 규칙" 참고 |
 | `/newsletter/audience` | 뉴스레터 수신 대상: 수신 동의 고객별 직무(직함 사전)·산업군(KSIC 묶음)·관심 주제(사전 질문·설문 Q5 → Q01~Q08). 직함 사전은 `backend/app/audience.py`의 `TITLE_ROLE` 한 곳에서 관리하고 개인 맞춤 콘텐츠도 같은 기준을 씀 |
@@ -96,7 +97,7 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 - "끝났다" 기준은 원본 기록과 이 시스템의 승인 기록을 둘 다 인정합니다
   - 감사 메일(행사): `thanks_mail_sent='Y'`이고 `thanks_mail_date <= T`, 또는 `mail_approvals` 상태가 `sent` (위 감사 메일 상태 규칙, `/thanks`와 같은 `event_status`)
   - 맞춤 메일(사람): `personal_mail_drafts`에서 발송(시뮬레이션)된 사람. 대상은 `/personal-mail`과 같은 받는 사람(제외한 사람 빼고, `event_summaries` 같은 함수). 참석 명단이 없는 행사는 작성 대기
-  - 맞춤 콘텐츠: `/personal-content`의 이번 회차 추천(`primary`, 제외 사유 없음)을 T 기준 기록으로 다시 계산(`build_personal_content(as_of=T)`)하고, 이번 회차에 `content:` 승인이 `sent`인 사람은 뺍니다
+  - 맞춤 콘텐츠: `/personal-content`의 이번 회차 추천(`primary`, 제외 사유 없음)을 T 기준 기록으로 다시 계산(`build_personal_content(as_of=T)`)하고, 이번 회차 기간(직전 회차 다음 날 ~ 회차일, 첫 회차는 시작 제한 없음)에 `content_mail_drafts`에서 어느 글이든 발송 완료(발송일)·발송 예정(예약일)·발송 제외(마지막 저장일)인 사람은 뺍니다. 발송 제외도 그 기간에만 빼고 다음 회차에는 다시 셉니다
 - 기한: 감사 메일 = 행사일 + 1일 12:00, 맞춤 메일 = 행사 다음 날부터 영업일 7일째 23:59 (REQ-A16, 팀 결정으로 7영업일로 변경, 주말·org.json holidays 제외, `mail_approvals.personal_mail_deadline`, `/personal-mail`·`/thanks`의 `personalMailDeadline`·홈 공통)
 - 맞춤 콘텐츠 회차: 첫 행사일 + 7일부터 14일마다 (REQ-B04). T 이후(T 포함) 가장 가까운 회차 하나, 보낼 추천이 있을 때만 일정에 넣습니다
 - 안 끝난 일은 기한이 지나도 남기고 `기한 지남`(`danger`)으로 표시합니다. 기한 시각이 지나야 지남입니다. `tone`은 `frontend/DESIGN_RULES.md` 3-2장 값
@@ -136,7 +137,7 @@ python backend/db/load.py                    # 감사 메일 초안을 DB 기준
 | `events`, `companies`, `customers`, `participation`, `interactions`, `contents` | CSV로 비우고 다시 넣음. 단 **화면에서 참석 명단을 업로드한 행사**(`event_uploads` attendance source `upload`)는 DB에 있던 명단을 그대로 다시 넣고, 그 사람들의 `customers`·`companies`와 그 행사 신청·참석 인원을 명단 기준으로 다시 계산 |
 | `surveys` | **비우지 않음.** 처음 한 번(`event_uploads`에 survey `initial_load` 기록이 없을 때)만 CSV 중 응답일 ≤ `config.json` `initial_uploads.survey_until`(2026-09-17)인 응답을 넣고 행사별 survey `initial_load` 기록. 그 뒤로는 화면의 가져오기·파일 업로드로만 늘어남 |
 | `mail_drafts` (thanks) | CSV를 읽지 않고 행사마다 DB 기준으로 맞춤(`event_data.sync_thanks_drafts`). 바뀐 사람만 승인 무효, 발송 완료 행사는 그대로, 명단 기록 없는 행사는 초안 없음. custom·content 초안은 건드리지 않음 |
-| `mail_approvals`, `thanks_exclusions`, `thanks_settings`, `event_mail_settings`, `event_uploads`, `survey_connections`, `newsletters` | 비우지 않음 |
+| `mail_approvals`, `thanks_exclusions`, `thanks_settings`, `event_mail_settings`, `event_uploads`, `survey_connections`, `newsletters`, `content_mail_drafts` | 비우지 않음 |
 - 처음 한 번만 넣는 값: `event_uploads`에 `config.json` `initial_uploads.attendance` 행사(E01~E05)의 참석 명단 기록(`source='initial_load'`), `event_mail_settings`에 행이 없는 행사의 `config.json` `links`(자료 공유 `Y`).
 
 ### 3. 출석자별 후속 연락 계획: `backend/pre_question/` → `out/followup_plan.csv`

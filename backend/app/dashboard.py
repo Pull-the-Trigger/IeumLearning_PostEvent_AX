@@ -12,7 +12,7 @@
                      (참석 명단이 업로드되지 않은 행사는 초안이 있어도 작성 대기)
   맞춤 메일 (사람)   personal_mail_drafts 에서 발송(시뮬레이션)된 사람. 제외한 사람은 세지 않음
                      (참석 명단이 업로드되지 않은 행사는 작성 대기)
-  맞춤 콘텐츠        이번 회차 1편(primary, 제외 사유 없음) 중 이번 회차 시작일 이후 'content:' 승인이 sent 인 사람은 뺌
+  맞춤 콘텐츠        이번 회차 1편(primary, 제외 사유 없음) 중 이번 회차 기간에 어느 글이든 발송 완료·발송 예정·발송 제외(content_mail_drafts)인 사람은 뺌
 
 기한 (인터뷰 7 · REQ-A02 · REQ-B04)
   감사 메일 = 발송 기한 send_by(행사일 + 1일 12:00, /thanks 의 sendBy·sendByPassed 와 같음)
@@ -144,7 +144,7 @@ def _personal_mail_status(s):
 
 
 def _content_round(first_event_date, t):
-    """첫 행사일 + 7일부터 14일마다인 회차 중 t 이후(t 포함) 가장 가까운 날, 그 회차 시작일(직전 회차 다음 날)."""
+    """첫 행사일 + 7일부터 14일마다인 회차 중 t 이후(t 포함) 가장 가까운 날, 그 회차 시작일(직전 회차 다음 날, 첫 회차는 None)."""
     start = first_event_date + timedelta(days=CONTENT_START_DAYS)
     if t <= start:
         return start, None
@@ -153,20 +153,31 @@ def _content_round(first_event_date, t):
     return day, day - timedelta(days=CONTENT_INTERVAL - 1)
 
 
-def _content_recommendations(con, t, round_from, now):
-    """이번 회차에 보낼 추천 (사람당 1편). 이번 회차에 이미 보낸 사람은 뺌."""
+def _content_handled(con, t, round_from, round_day):
+    """이번 회차 기간(round_from~round_day)에 어느 글이든 발송 완료·발송 예정이거나 발송 제외한 사람의 이메일.
+    기간은 발송 완료 = 발송일, 발송 예정 = 예약일, 발송 제외 = 마지막 저장일로 봄. 첫 회차는 시작일 제한 없음."""
+    try:
+        rows = con.execute("SELECT customer_email, status, excluded, scheduled_at, sent_at, updated_at FROM content_mail_drafts"
+                           " WHERE status IN ('sent', 'scheduled') OR excluded = 1").fetchall()
+    except sqlite3.OperationalError:  # 서버 시작 때 만드는 표라 보통은 있음
+        return set()
+    start, today_, end = round_from.isoformat() if round_from else "", t.isoformat(), round_day.isoformat()
+
+    def within(value, last):
+        return start <= (value or "")[:10] <= last
+
+    return {r["customer_email"] for r in rows
+            if (r["status"] == "sent" and within(r["sent_at"], today_))
+            or (r["status"] == "scheduled" and within(r["scheduled_at"], end))
+            or (r["excluded"] and within(r["updated_at"], today_))}
+
+
+def _content_recommendations(con, t, round_from, round_day):
+    """이번 회차에 보낼 추천 (사람당 1편). 이번 회차에 이미 보냈거나 예약·발송 제외한 사람은 뺌."""
     data = build_personal_content(as_of=t.isoformat())
     rows = [r for items in data["recommendations"].values() for r in items if r.get("primary") and "excludedReason" not in r]
-    sent_people = set()
-    if round_from:
-        for r in con.execute("SELECT draft_id, status AS a_status, body_hash AS a_body_hash, scheduled_at, sent_at"
-                             " FROM mail_approvals WHERE draft_id LIKE 'content:%'"):
-            row = dict(r)
-            st, _ = ma.row_state({**row, "body_hash": row["a_body_hash"]}, now)  # 승인 상태만 봄 (예약 시각이 지났으면 sent)
-            when = (r["sent_at"] or r["scheduled_at"] or "")[:10]
-            if st == "sent" and when >= round_from.isoformat():
-                sent_people.add(r["draft_id"].rsplit(":", 1)[-1])
-    return [r for r in rows if r["customer"]["id"] not in sent_people]
+    handled = _content_handled(con, t, round_from, round_day)
+    return [r for r in rows if r["customer"]["id"] not in handled]
 
 
 def requests_href(department=None):
@@ -272,7 +283,7 @@ def dashboard():
 
         first_day = _d(next(iter(events.values()))["event_date"]) if events else None
         round_day, round_from = _content_round(first_day, t) if first_day else (None, None)
-        content = _content_recommendations(con, t, round_from, now) if first_day else []
+        content = _content_recommendations(con, t, round_from, round_day) if first_day else []
         newsletter = _newsletter_task(con)
         work = _inquiry_work(con, t)
         if work:  # 기한 지남은 확인중 요청마다 같은 함수로 (요청함 overdue 와 같음)
