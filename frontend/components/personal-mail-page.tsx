@@ -1,191 +1,563 @@
 "use client";
 
-import { createPortal } from "react-dom";
-import { useEffect, useMemo, useState } from "react";
+/**
+ * 맞춤 메일 화면 (/follow-up/personal-mail). 데이터·상태는 백엔드 /personal-mail (backend/app/personal_mail.py, docs/personal-mail.md).
+ * 화면 구성·부품은 감사 메일(thank-you-mail-page.tsx)과 같게: 행사 머리 카드 → 안내 줄 → 작업 칸(사람 목록 + 메일 칸) → 하단 발송 바 → 발송 이력.
+ * 실제 메일은 보내지 않고 상태만 기록한다 (발송 시뮬레이션).
+ */
 import Link from "next/link";
-import { AlertTriangle, BriefcaseBusiness, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardCheck, FilePlus2, FileText, History, MessageCircle, Paperclip, Plus, RefreshCw, Search, Send, Settings2, Trash2, Upload, UserPlus, X } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { AlertCircle, AlertTriangle, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, History, RotateCcw, Save, Search, Send, Settings2, Upload, Users, X } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
 import { StatusText } from "@/components/status-text";
-import { getBaseRecipients, initialThankYouEvents, isValidEmail, type CustomerProfile, type ThankYouEvent } from "@/lib/thank-you-mail-data";
-import { addBusinessDays, API_BASE_URL, PERSONAL_MAIL_API_STORAGE_KEY, countBusinessDays, createDraft, createInitialPersonalState, getDefaultBody, getDefaultGoal, getPersonalKey, getQuestion, getRecipients, isSendable, questionTypes, readPersonalState, type PersonalAttachment, type PersonalMailAnalysis, type PersonalMailApiResponse, type PersonalMailDraft, type PersonalMailGoal, type PersonalMailState, type PersonalMailStatus, type QuestionTypeId } from "@/lib/personal-mail-data";
+import { ConfirmDialog, useMetricFlash, DatePicker, EventList, LoadError, Metric, NoticeBanner, RecipientEditorDialog, STAGE_LABEL, STAGE_TONE, SendConfirmationDialog, TimeSelect, errorMessage, koDateTime, md, mdTime, type EventRow, type Load, type MailStage, type NoticeTone, type Schedule, type StageFilter } from "@/components/mail-common";
+import type { StatusTone } from "@/lib/dashboard-data";
+import { branchFilters, questionTypes, type BranchFilter } from "@/lib/personal-mail-data";
+import { approvePersonalMail, approvePersonalMailSelected, cancelPersonalMail, unapprovePersonalMail, unapprovePersonalMailAll, getPersonalMailDetail, getPersonalMailList, restorePersonalMailDraft, savePersonalMailDraft, savePersonalMailExclusions, savePersonalMailRequest, sendPersonalMail, setPersonalMailExcluded, type PersonalMailDetail, type PersonalMailSummary, type PersonalRecipient } from "@/lib/personal-mail-api";
+import { getHealth, nextDay } from "@/lib/thanks-api";
+import { useModalClose } from "@/lib/use-modal-close";
 
-type TypeFilter = "all" | "none" | QuestionTypeId;
-type ListFilter = "all" | "draft" | "review" | "sent";
+const DEFAULT_SCHEDULE_TIME = "09:00";
+const IMPORTANT_TIP = "대표·임원, 설문에서 연락을 원한 분이에요";
+const RESTORE_TIP = "직접 고친 내용을 지우고 처음 초안으로 돌려요";
+const EXCLUDE_TIP = "이 분께는 맞춤 메일을 보내지 않아요 (감사 메일은 그대로 가요)";
 
-const statusLabel: Record<PersonalMailStatus, string> = { draft: "작성 대기", review: "검토 대기", sent: "발송 완료" };
-const statusTone: Record<PersonalMailStatus, "warning" | "pending" | "complete"> = { draft: "warning", review: "pending", sent: "complete" };
+type Notice = { eventId: string; area: "mail" | "bar" | "summary"; tone: NoticeTone; lines: string[] };
+type TypeFilter = "all" | "important" | "review" | "sent";
+type DraftText = { subject: string; body: string };
 
-function formatBytes(size: number) { if (size <= 0) return "용량 미확인"; return size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))}KB` : `${(size / 1024 / 1024).toFixed(1)}MB`; }
-function formatTotalBytes(files: PersonalAttachment[]) { const total = files.reduce((sum, file) => sum + file.size, 0); return files.some((file) => file.size <= 0) ? "총 용량 미확인" : `총 ${formatBytes(total)}`; }
+// ---- 행사 목록 ----
+
+function stageOf(row: PersonalMailSummary): MailStage { return row.phase === "before" ? "before" : row.status; }
+/** 기한 지남: 끝난 행사이고 다 보내지 않았는데 발송 기한(sendBy)이 지남 (sendByPassed 는 API 값) */
+function isOverdue(row: PersonalMailSummary) { return row.phase === "after" && row.status !== "sent" && !!row.sendByPassed; }
+function rowMeta(row: PersonalMailSummary) {
+  if (row.phase === "before") return `${md(row.eventDate)} 개최 예정`;
+  if (!row.attendanceUploaded) return `${md(row.eventDate)} · 참석 명단 없음`;
+  return `${md(row.eventDate)} · 맞춤 메일 ${row.recipientCount}건`;
+}
+function eventRowOf(row: PersonalMailSummary): EventRow { return { eventId: row.eventId, eventName: row.eventName, stage: stageOf(row), overdue: isOverdue(row), meta: rowMeta(row) }; }
+/** 행사일 내림차순 (최근 행사가 위) — 감사 메일과 같음 */
+function sortEvents(rows: PersonalMailSummary[]) { return [...rows].sort((a, b) => b.eventDate.localeCompare(a.eventDate) || a.eventId.localeCompare(b.eventId)); }
+/** 처음 선택: 발송 완료·행사 전이 아닌 가장 최근 행사, 없으면 첫 행 (감사 메일 defaultEvent 와 같은 규칙) */
+function defaultEvent(rows: PersonalMailSummary[]) { return rows.find((row) => stageOf(row) !== "sent" && stageOf(row) !== "before") ?? rows[0]; }
+function summaryOf(detail: PersonalMailDetail): PersonalMailSummary {
+  const { recipients, history, departments, result, ...summary } = detail;
+  void recipients; void history; void departments; void result;
+  return summary;
+}
+
+// ---- 받는 사람 ----
+
+function personStatus(person: PersonalRecipient): { label: string; tone: StatusTone } {
+  if (person.excluded) return { label: "발송 제외", tone: "muted" };
+  if (person.status === "sent") return { label: "발송 완료", tone: "complete" };
+  if (person.status === "scheduled") return { label: "발송 예정", tone: "pending" };
+  if (person.approvalInvalid) return { label: "재승인 필요", tone: "warning" };
+  if (person.approved) return { label: "승인 완료", tone: "complete" };
+  return { label: "검토 대기", tone: "pending" };
+}
+function canApprove(person: PersonalRecipient) { return !person.excluded && person.status === "review" && !person.approved; }
+function isLocked(person: PersonalRecipient) { return person.status !== "review"; }
+const isImportant = (person: PersonalRecipient) => person.approvalType === "individual";
+/** 칩: 중요 = 중요 대상 전체 / 검토 대기 = 아직 승인 안 함(재승인 필요 포함, 제외 빼고) / 발송 완료 = 발송 완료 + 발송 예정 */
+const TYPE_LABEL: Record<TypeFilter, string> = { all: "전체", important: "중요", review: "검토 대기", sent: "발송 완료" };
+function matchesType(person: PersonalRecipient, type: TypeFilter) {
+  if (type === "important") return isImportant(person);
+  if (type === "review") return canApprove(person);
+  if (type === "sent") return person.status === "sent" || person.status === "scheduled";
+  return true;
+}
+const topicLabel = (id?: string | null) => questionTypes.find(([code]) => code === id)?.[1];
 
 export function PersonalMailPage() {
-  // 백엔드(/personal-mail)가 켜져 있으면 3분기 실제 명단과 AI 초안, 꺼져 있으면 기존 모의 데이터.
-  const [events, setEvents] = useState<ThankYouEvent[]>(initialThankYouEvents);
-  const [source, setSource] = useState<"api" | "demo">("demo");
-  const [baseDrafts, setBaseDrafts] = useState<Record<string, PersonalMailDraft>>({});
-  const [eventId, setEventId] = useState(initialThankYouEvents[0].id);
-  const [state, setState] = useState<PersonalMailState>(() => createInitialPersonalState());
-  const [customPeople] = useState<Record<string, CustomerProfile[]>>({});
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
-  const [listFilter, setListFilter] = useState<ListFilter>("all");
-  const [query, setQuery] = useState("");
-  const [questionFilter, setQuestionFilter] = useState("");
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [recipientOpen, setRecipientOpen] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [attendanceOpen, setAttendanceOpen] = useState(false);
-  const [goalDraftState, setGoalDraftState] = useState<{ eventId: string; value: PersonalMailGoal }>({ eventId: initialThankYouEvents[0].id, value: getDefaultGoal(initialThankYouEvents[0]) });
-  const [goalDateOpen, setGoalDateOpen] = useState(false);
-  const [goalNotice, setGoalNotice] = useState("");
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const requestedEventId = searchParams.get("event") ?? "";
+  /** ?person=이메일 (부서 회신 모아보기 [맞춤 메일 보기 ›]): 그 행사에서 처음 고를 사람 */
+  const requestedPerson = searchParams.get("person") ?? "";
+  const [list, setList] = useState<Load<PersonalMailSummary[]>>({ status: "loading" });
+  const [details, setDetails] = useState<Record<string, Load<PersonalMailDetail>>>({});
+  const [today, setToday] = useState<string | null>(null);
+  const [filter, setFilter] = useState<StageFilter>("all");
+  const [listOpen, setListOpen] = useState(false);
+  const [selected, setSelected] = useState<Record<string, string>>({});
+  const [typeFilter, setTypeFilterState] = useState<TypeFilter>("all");
+  const [branchFilter, setBranchFilterState] = useState<BranchFilter>("all");
+  /** 선택 승인 체크 (그 행사 기준). 행사·칩·필터·검색을 바꾸면 비움 */
+  const [checked, setChecked] = useState<{ eventId: string; emails: Set<string> }>({ eventId: "", emails: new Set() });
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const metricFlash = useMetricFlash();
+  const [topicFilter, setTopicFilterState] = useState("all");
+  const [query, setQueryState] = useState("");
+  function clearChecked() { setChecked((value) => value.emails.size ? { eventId: "", emails: new Set() } : value); }
+  function setTypeFilter(value: TypeFilter) { setTypeFilterState(value); clearChecked(); }
+  function setBranchFilter(value: BranchFilter) { setBranchFilterState(value); clearChecked(); }
+  function setTopicFilter(value: string) { setTopicFilterState(value); clearChecked(); }
+  function setQuery(value: string) { setQueryState(value); clearChecked(); }
+  /** 저장하지 않은 편집 (행사:이메일 → 제목·본문). 사람·행사를 옮겨도 지우지 않음 */
+  const [drafts, setDrafts] = useState<Record<string, DraftText>>({});
+  const [scheduleByEvent, setScheduleByEvent] = useState<Record<string, Schedule>>({});
+  const [confirmation, setConfirmation] = useState<"immediate" | "scheduled" | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [historyPerson, setHistoryPerson] = useState<PersonalRecipient | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  /** 아래 바 안내는 바 위에 겹쳐 뜨는 알림: 완료 4초, 확인 필요·오류 8초 뒤 사라짐 */
+  useEffect(() => {
+    if (notice?.area !== "bar") return;
+    const timer = setTimeout(() => setNotice((current) => current === notice ? null : current), notice.tone === "complete" ? 4000 : 8000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  const requested = useRef(new Set<string>());
+
+  function fetchList() {
+    return getPersonalMailList().then((rows) => setList({ status: "ready", data: rows })).catch(() => setList({ status: "error" }));
+  }
 
   useEffect(() => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 4000);
-    fetch(`${API_BASE_URL}/personal-mail`, { signal: controller.signal })
-      .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
-      .then((data: PersonalMailApiResponse) => {
-        let saved: PersonalMailState | null = null;
-        try { saved = JSON.parse(window.localStorage.getItem(PERSONAL_MAIL_API_STORAGE_KEY) || "null") as PersonalMailState | null; } catch { saved = null; }
-        const next: PersonalMailState = { drafts: { ...data.drafts, ...(saved?.drafts ?? {}) }, goals: { ...data.goals, ...(saved?.goals ?? {}) } };
-        const first = data.events[0];
-        setEvents(data.events); setBaseDrafts(data.drafts); setSource("api"); setState(next); setEventId(first.id);
-        setGoalDraftState({ eventId: first.id, value: next.goals[first.id] ?? getDefaultGoal(first) });
-      })
-      .catch(() => { const next = readPersonalState(); setState(next); const initialEvent = initialThankYouEvents[0]; setGoalDraftState({ eventId: initialEvent.id, value: next.goals[initialEvent.id] ?? getDefaultGoal(initialEvent) }); })
-      .finally(() => window.clearTimeout(timer));
-    return () => { window.clearTimeout(timer); controller.abort(); };
+    void fetchList();
+    getHealth().then((health) => setToday(health.today)).catch(() => setToday(""));
   }, []);
 
-  const event = events.find((item) => item.id === eventId) ?? events[0];
-  const people = [...getRecipients(event), ...(customPeople[event.id] ?? [])];
-  const drafts = people.map((person, index) => state.drafts[getPersonalKey(event.id, person.id)] ?? createDraft(event, person, index));
-  const selectedDraft = selectedKey ? state.drafts[selectedKey] : undefined;
-  const selectedPerson = selectedKey ? people.find((person) => getPersonalKey(event.id, person.id) === selectedKey) : undefined;
-  const goal = state.goals[event.id] ?? getDefaultGoal(event);
-  const goalDraft = goalDraftState.eventId === event.id ? goalDraftState.value : goal;
+  const sorted = useMemo(() => (list.status === "ready" ? sortEvents(list.data) : []), [list]);
+  const eventRows = useMemo(() => sorted.map(eventRowOf), [sorted]);
+  const eventId = (sorted.find((row) => row.eventId === requestedEventId) ?? defaultEvent(sorted))?.eventId ?? "";
 
-  function persist(next: PersonalMailState) { setState(next); if (typeof window !== "undefined") window.localStorage.setItem(source === "api" ? PERSONAL_MAIL_API_STORAGE_KEY : "ieum-learning-personal-mail-v1", JSON.stringify(next)); }
-  function updateDraft(key: string, change: Partial<PersonalMailDraft>) { persist({ ...state, drafts: { ...state.drafts, [key]: { ...state.drafts[key], ...change, updatedAt: new Date().toISOString() } } }); }
-  function updateGoalDraft(change: Partial<PersonalMailGoal>) { setGoalDraftState({ eventId: event.id, value: { ...goalDraft, ...change } }); setGoalNotice(""); }
-  function saveGoal() {
-    if (!Number.isInteger(goalDraft.businessDays) || goalDraft.businessDays < 0 || goalDraft.businessDays > 30 || goalDraft.targetDate < event.eventDate) return;
-    persist({ ...state, goals: { ...state.goals, [event.id]: goalDraft } });
-    setGoalNotice("설정이 저장되었습니다.");
+  function applyDetail(id: string, detail: PersonalMailDetail) {
+    setDetails((current) => ({ ...current, [id]: { status: "ready", data: detail } }));
+    setList((current) => current.status === "ready" ? { status: "ready", data: current.data.map((row) => row.eventId === id ? summaryOf(detail) : row) } : current);
   }
 
-  const records = drafts.map((draft) => ({ draft, person: people.find((person) => person.id === draft.customerId)! })).filter((item) => item.person);
-  const filteredRecords = records.filter(({ draft, person }) => {
-    const haystack = `${person.name} ${person.company} ${person.title} ${person.email}`.toLowerCase();
-    const matchesType = typeFilter === "all" || (typeFilter === "none" ? draft.questionTypes.length === 0 : draft.questionTypes.includes(typeFilter));
-    const matchesQuestion = !questionFilter || draft.questions.includes(questionFilter);
-    return matchesType && matchesQuestion && (listFilter === "all" || draft.status === listFilter) && (!query || haystack.includes(query.toLowerCase()));
-  });
-  const counts = records.reduce((acc, item) => { acc[item.draft.status] += 1; return acc; }, { draft: 0, review: 0, sent: 0 });
-  const typeCounts = questionTypes.map(([id, label]) => ({ id, label, questions: records.filter(({ draft }) => draft.questionTypes.includes(id)).reduce((sum, item) => sum + item.draft.questions.length, 0), customers: records.filter(({ draft }) => draft.questionTypes.includes(id)).length }));
-  const questionOptions = [...new Set(records.flatMap(({ draft }) => draft.questions))];
-  const readyToSend = records.filter(({ draft, person }) => draft.reviewed && isSendable(person, draft));
-  const history = records.flatMap(({ draft, person }) => draft.history.map((item) => ({ ...item, person }))).sort((a, b) => b.sentAt.localeCompare(a.sentAt));
-
-  function changeEvent(nextEventId: string) { const currentGoal = state.goals[event.id] ?? getDefaultGoal(event); if (goalDraft.businessDays !== currentGoal.businessDays || goalDraft.targetDate !== currentGoal.targetDate) { const proceed = window.confirm("저장하지 않은 목표 설정 변경사항이 있습니다. 저장하지 않고 행사를 변경하시겠습니까?"); if (!proceed) return; } const nextEvent = events.find((item) => item.id === nextEventId) ?? events[0]; setGoalDraftState({ eventId: nextEventId, value: state.goals[nextEventId] ?? getDefaultGoal(nextEvent) }); setEventId(nextEventId); setGoalDateOpen(false); setGoalNotice(""); setTypeFilter("all"); setListFilter("all"); setQuestionFilter(""); setQuery(""); setSelectedKey(null); }
-  function focusCustomerList(filter: ListFilter) { setListFilter(filter); setTypeFilter("all"); setQuestionFilter(""); setQuery(""); setSelectedKey(null); window.setTimeout(() => document.getElementById("personal-mail-review")?.scrollIntoView({ behavior: "smooth", block: "start" }), 0); }
-  function generate(targetKey?: string) {
-    const targets = targetKey ? records.filter(({ draft }) => getPersonalKey(event.id, draft.customerId) === targetKey) : filteredRecords;
-    const nextDrafts = { ...state.drafts };
-    // 백엔드 초안이 있으면 그 초안으로 되돌리고, 없으면(모의 데이터) 기존 공통 문안으로 만든다.
-    targets.forEach(({ draft, person }) => { const base = baseDrafts[getPersonalKey(event.id, person.id)]; nextDrafts[getPersonalKey(event.id, person.id)] = { ...draft, status: "review", reviewed: false, subject: base?.subject ?? `${event.name} 관련 후속 안내`, body: base?.body ?? getDefaultBody(event, person, getQuestion(person)), createdAt: draft.createdAt ?? new Date().toISOString(), updatedAt: new Date().toISOString() }; });
-    persist({ ...state, drafts: nextDrafts });
+  function loadDetail(id: string) {
+    requested.current.add(id);
+    return getPersonalMailDetail(id).then((detail) => applyDetail(id, detail)).catch(() => {
+      requested.current.delete(id);
+      setDetails((current) => ({ ...current, [id]: { status: "error" } }));
+    });
   }
-  function regenerate(key: string) { if (window.confirm("초안을 다시 작성하면 현재 제목과 본문이 대체됩니다. 계속하시겠습니까?")) generate(key); }
-  function markReviewed(key: string) { updateDraft(key, { reviewed: true, status: "review" }); }
-  function addAttachment(key: string, files: FileList | null) { if (!files) return; const additions: PersonalAttachment[] = Array.from(files).map((file) => ({ id: `${file.name}-${file.lastModified}`, name: file.name, size: file.size, type: file.type || "application/octet-stream", origin: "local" })); updateDraft(key, { attachments: [...(state.drafts[key]?.attachments ?? []), ...additions] }); }
-  function addRegisteredAttachment(key: string) { const record = records.find(({ draft }) => getPersonalKey(event.id, draft.customerId) === key); if (!record || !event.materialsUrl) return; const attachment: PersonalAttachment = { id: `${event.id}-registered-material`, name: `${event.name} 발표자료`, size: 0, type: "application/octet-stream", origin: "registered", url: event.materialsUrl }; updateDraft(key, { attachments: [...(record.draft.attachments.filter((item) => item.id !== attachment.id)), attachment], reviewed: false, status: "review" }); }
-  function sendNow(key: string) { const record = records.find(({ draft }) => getPersonalKey(event.id, draft.customerId) === key); if (!record || !isSendable(record.person, record.draft)) return; if (!window.confirm(`${record.person.name}님에게 감사 메일을 모의 발송하시겠습니까?`)) return; const sentAt = new Date().toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }); updateDraft(key, { status: "sent", reviewed: true, sentAt, history: [...record.draft.history, { sentAt, mode: "개별 즉시", result: "성공", subject: record.draft.subject, body: record.draft.body, attachments: record.draft.attachments.map((item) => item.name) }] }); }
-  function schedule(key: string, value: string) { const record = records.find(({ draft }) => getPersonalKey(event.id, draft.customerId) === key); if (!record || !isSendable(record.person, record.draft) || new Date(value).getTime() <= new Date().getTime()) return; updateDraft(key, { scheduledAt: value, reviewed: true, status: "review" }); }
-  function bulkSend() { const eligible = readyToSend.filter(({ draft }) => !draft.scheduledAt); if (!eligible.length || !window.confirm(`${eligible.length}명의 검토 완료 메일을 모의 발송하시겠습니까?`)) return; const nextDrafts = { ...state.drafts }; const sentAt = new Date().toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }); eligible.forEach(({ draft }) => { const key = getPersonalKey(event.id, draft.customerId); nextDrafts[key] = { ...draft, status: "sent", sentAt, history: [...draft.history, { sentAt, mode: "일괄 즉시", result: "성공", subject: draft.subject, body: draft.body, attachments: draft.attachments.map((item) => item.name) }] }; }); persist({ ...state, drafts: nextDrafts }); }
 
-  return <div className="mail-page personal-mail-page"><div className="mail-breadcrumb"><Link href="/">홈</Link><span>/</span><Link href="/follow-up/thank-you">행사별 후속 관리</Link><span>/</span><strong>개인 맞춤 메일</strong></div><div className="mail-page-header personal-mail-heading"><div><p className="eyebrow">PERSONAL FOLLOW-UP</p><h1>개인 맞춤 메일</h1><p>참가자의 질문과 관심사를 반영한 후속 메일을 작성하고 관리합니다.</p></div><span className="mock-badge">{source === "api" ? "3분기 실제 명단 · AI 초안 (모의 발송)" : "프론트엔드 검증용 모의 데이터"}</span></div>
-    <section className="mail-section"><div className="mail-section-heading"><div><h2>업무 현황 요약</h2><p>고객별 개인 맞춤 메일 상태를 기준으로 집계합니다.</p></div></div><div className="status-summary-grid personal-status-grid"><StatusCard label="작성 대기" value={counts.draft} tone="warning" onClick={() => focusCustomerList("draft")} /><StatusCard label="검토 대기" value={counts.review} tone="pending" onClick={() => focusCustomerList("review")} /><StatusCard label="발송 완료" value={counts.sent} tone="complete" onClick={() => focusCustomerList("sent")} /></div></section>
-    <section className="mail-card personal-section"><CardHeading index="01" title="행사 선택" /><div className="personal-event-row"><label className="personal-select-label">행사<select value={event.id} onChange={(e) => changeEvent(e.target.value)}>{events.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><div className="personal-facts"><Metric label="전체 참석자" value={`${event.attendedCount}명`} /><Metric label="맞춤 연락 목표" value={`${goal.businessDays}영업일`} /><Metric label="목표 발송일" value={goal.targetDate} /></div></div><div className="goal-editor"><label>영업일 수<input type="number" min="0" max="30" value={goalDraft.businessDays} onChange={(e) => { const days = Math.max(0, Math.min(30, Number(e.target.value) || 0)); updateGoalDraft({ businessDays: days, targetDate: addBusinessDays(event.eventDate, days) }); }} /></label><DatePicker value={goalDraft.targetDate} min={event.eventDate} open={goalDateOpen} onOpenChange={setGoalDateOpen} onChange={(value) => updateGoalDraft({ targetDate: value, businessDays: countBusinessDays(event.eventDate, value) })} /><button className="primary-button goal-save-button" type="button" disabled={goalDraft.businessDays === goal.businessDays && goalDraft.targetDate === goal.targetDate} onClick={saveGoal}><Check size={15} /> 설정 완료</button><small className="goal-help">공휴일 데이터 없이 월~금 기준으로 계산합니다. 행사 후 일주일 이내 연락을 권장합니다.</small>{goalNotice && <span className="goal-save-notice">{goalNotice}</span>}</div></section>
-    <section className="mail-card personal-section"><CardHeading index="02" title="발송 대상 확인" action={<button className="secondary-button" type="button" onClick={() => setRecipientOpen(true)}><Settings2 size={15} /> 대상 편집</button>} /><div className="personal-facts four"><Metric label="자동 선별 대상" value={`${getBaseRecipients(event).length}명`} /><Metric label="추가 대상" value={`${(customPeople[event.id] ?? []).length}명`} /><Metric label="제외 대상" value={`${records.filter(({ draft }) => draft.excluded).length}명`} /><Metric label="최종 발송 대상" value={`${records.filter(({ draft }) => !draft.excluded).length}명`} accent /></div><div className="personal-target-notes"><span>일반 검토 대상 {records.filter(({ draft }) => !draft.requiredReview).length}명</span><span>필수 개별 검토 대상 {records.filter(({ draft }) => draft.requiredReview).length}명</span><span>과거 행사 참석 고객 {records.filter(({ person }) => person.attendanceCount > 1).length}명</span></div></section>
-    <section className="mail-card personal-section"><CardHeading index="03" title="질문 유형별 분류" /><div className="question-type-grid"><button className={typeFilter === "all" ? "active" : ""} onClick={() => setTypeFilter("all")} type="button"><strong>전체 보기</strong><span>{records.length}명</span></button>{typeCounts.map((item) => <button className={typeFilter === item.id ? "active" : ""} onClick={() => setTypeFilter(item.id)} type="button" key={item.id}><strong>{item.id} · {item.label}</strong><span>질문 {item.questions}건 · 고객 {item.customers}명</span></button>)}<button className={typeFilter === "none" ? "active" : ""} onClick={() => setTypeFilter("none")} type="button"><strong>질문 없음</strong><span>{records.filter(({ draft }) => !draft.questions.length).length}명</span></button></div>{questionOptions.length > 0 && <label className="question-filter">질문 원문 필터<select value={questionFilter} onChange={(e) => setQuestionFilter(e.target.value)}><option value="">전체 질문</option>{questionOptions.map((question) => <option key={question} value={question}>{question}</option>)}</select></label>}</section>
-    <section id="personal-mail-review" className="mail-card personal-section personal-review-section"><CardHeading index="04" title="고객별 메일 작성 및 검토" action={<div className="personal-toolbar-actions"><button className="secondary-button" type="button" onClick={() => generate()}><RefreshCw size={15} /> 선택 대상 초안 생성</button><label className="secondary-button file-button"><FilePlus2 size={15} /> 등록 자료 선택<input type="file" multiple hidden onChange={(e) => selectedKey && addAttachment(selectedKey, e.target.files)} /></label></div>} /><div className="personal-list-toolbar"><label className="search-input"><Search size={16} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="이름, 회사, 직함, 이메일 검색" /></label><div className="filter-tabs">{(["all", "draft", "review", "sent"] as ListFilter[]).map((filter) => <button className={listFilter === filter ? "active" : ""} type="button" key={filter} onClick={() => setListFilter(filter)}>{filter === "all" ? "전체" : statusLabel[filter]}</button>)}</div></div><div className="personal-workspace"><div className="personal-customer-list"><div className="personal-list-header"><strong>고객 목록</strong><span>{filteredRecords.length}명</span></div>{filteredRecords.length ? filteredRecords.map(({ person, draft }) => { const key = getPersonalKey(event.id, person.id); return <button type="button" key={key} className={`personal-customer-row ${selectedKey === key ? "active" : ""}`} onClick={() => setSelectedKey(key)}><span className="personal-avatar">{person.name.slice(-2)}</span><span className="personal-customer-main"><strong>{person.name}</strong><small>{person.company} · {person.title || "직함 미등록"}</small><small>{draft.questions.length ? draft.questions[0] : "질문 없음"}</small></span><StatusText tone={statusTone[draft.status]}>{draft.scheduledAt ? "예약됨" : statusLabel[draft.status]}</StatusText></button>; }) : <EmptyState message="조건에 맞는 고객이 없습니다." />}</div>{selectedPerson && selectedDraft ? <PersonalDraftEditor event={event} person={selectedPerson} draft={selectedDraft} onChange={(change) => updateDraft(selectedKey!, change)} onGenerate={() => regenerate(selectedKey!)} onReviewed={() => markReviewed(selectedKey!)} onSend={() => sendNow(selectedKey!)} onSchedule={(value) => schedule(selectedKey!, value)} onAttachment={(files) => addAttachment(selectedKey!, files)} onRegisteredAttachment={() => addRegisteredAttachment(selectedKey!)} onAttendance={() => setAttendanceOpen(true)} onPrevious={() => { const index = filteredRecords.findIndex(({ person }) => person.id === selectedPerson.id); const next = filteredRecords[Math.max(0, index - 1)]; if (next) setSelectedKey(getPersonalKey(event.id, next.person.id)); }} onNext={() => { const index = filteredRecords.findIndex(({ person }) => person.id === selectedPerson.id); const next = filteredRecords[Math.min(filteredRecords.length - 1, index + 1)]; if (next) setSelectedKey(getPersonalKey(event.id, next.person.id)); }} /> : <div className="personal-empty-editor"><MessageCircle size={28} /><p>고객을 선택하면 개인 맞춤 메일 초안을 작성하고 검토할 수 있습니다.</p></div>}</div></section>
-    <section className="mail-card personal-section"><CardHeading index="05" title="발송 관리" action={<div className="personal-toolbar-actions"><button className="primary-button" type="button" disabled={!readyToSend.length} onClick={bulkSend}><Send size={15} /> 검토 완료 메일 일괄 발송</button><button className="secondary-button" type="button" disabled={!readyToSend.length}>일괄 예약 발송</button></div>} /><div className="personal-facts four"><Metric label="최종 발송 대상" value={`${records.filter(({ draft }) => !draft.excluded).length}명`} /><Metric label="검토 미완료" value={`${records.filter(({ draft }) => !draft.reviewed).length}명`} /><Metric label="검토 완료·미발송" value={`${readyToSend.length}명`} accent /><Metric label="예약됨" value={`${records.filter(({ draft }) => draft.scheduledAt).length}명`} /></div><p className="personal-note"><AlertTriangle size={15} /> 실제 이메일은 발송하지 않으며, 현재 화면에서는 브라우저 내 모의 상태만 변경됩니다.</p></section>
-    <section className="mail-card personal-section"><CardHeading index="06" title="발송 이력" action={<button className="secondary-button" type="button" onClick={() => setHistoryOpen(true)}><History size={15} /> 전체 이력 보기</button>} />{history.length ? <div className="personal-history-preview">{history.slice(0, 5).map((item) => <div key={`${item.person.id}-${item.sentAt}`}><span className="history-icon"><Check size={15} /></span><div><strong>{item.person.name} · {item.person.company}</strong><small>{item.sentAt} · {item.mode} · {item.subject}</small></div><StatusText tone="complete">성공</StatusText></div>)}</div> : <EmptyState message="선택한 행사에 발송된 개인 맞춤 메일이 없습니다." />}</section>
-    {recipientOpen && <RecipientSelectionModal event={event} records={records} customPeople={customPeople[event.id] ?? []} onClose={() => setRecipientOpen(false)} onChange={(next, excludedIds) => { const nextDrafts = { ...state.drafts }; next.forEach((person, index) => { const key = getPersonalKey(event.id, person.id); nextDrafts[key] = { ...(nextDrafts[key] ?? createDraft(event, person, records.length + index)), excluded: excludedIds.has(person.id) }; }); persist({ ...state, drafts: nextDrafts }); setRecipientOpen(false); }} />}
-    {historyOpen && <HistoryModal history={history} onClose={() => setHistoryOpen(false)} />}
-    {attendanceOpen && selectedPerson && <AttendanceHistoryModal person={selectedPerson} currentEvent={event} events={events} onClose={() => setAttendanceOpen(false)} />}
+  const event = sorted.find((row) => row.eventId === eventId);
+  const stage = event ? stageOf(event) : null;
+  useEffect(() => {
+    if (!eventId || !event || stage === "before" || stage === "draft" || requested.current.has(eventId)) return;
+    void loadDetail(eventId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventId, event, stage]);
+
+  function selectEvent(id: string) {
+    setListOpen(false);
+    clearChecked();
+    setConfirmation(null);
+    setEditorOpen(false);
+    router.replace(`${pathname}?event=${encodeURIComponent(id)}`, { scroll: false });
+  }
+
+  function retryList() { setList({ status: "loading" }); void fetchList(); }
+  function retryDetail() { if (!eventId) return; setDetails((current) => ({ ...current, [eventId]: { status: "loading" } })); void loadDetail(eventId); }
+
+  if (list.status !== "ready") {
+    return <div className="mail-page thank-you-page personal-mail-page">
+      <Header />
+      <section className="mail-card">{list.status === "loading" ? <><span className="skeleton skeleton-title" /><span className="skeleton skeleton-line" /><span className="skeleton skeleton-line" /></> : <LoadError onRetry={retryList} />}</section>
+    </div>;
+  }
+  if (!event || !stage) {
+    return <div className="mail-page thank-you-page personal-mail-page"><Header /><section className="mail-card"><EmptyState message="행사가 없습니다. 데이터 관리 › 행사에서 행사를 먼저 등록해 주세요." /></section></div>;
+  }
+
+  const detailLoad = details[event.eventId];
+  const detail = detailLoad?.status === "ready" ? detailLoad.data : null;
+  const recipients = detail?.recipients ?? [];
+  const todo = sorted.filter((row) => stageOf(row) === "draft" || stageOf(row) === "review");
+  const overdue = isOverdue(event);
+  const sendByDate = event.sendBy ? md(event.sendBy) : "—";
+  const eventNotice = notice?.eventId === event.eventId ? notice : null;
+
+  // ---- 사람 목록 ----
+  const typeCount = (type: TypeFilter) => recipients.filter((person) => matchesType(person, type)).length;
+  const q = query.trim().toLowerCase();
+  const visible = recipients.filter((person) => matchesType(person, typeFilter)
+    && (branchFilter === "all" || !!branchFilters.find((item) => item.id === branchFilter)?.match(person.branch))
+    && (topicFilter === "all" || (topicFilter === "none" ? !person.questionTopic : person.questionTopic === topicFilter))
+    && (!q || [person.name, person.company, person.evidence.question].some((value) => (value ?? "").toLowerCase().includes(q))));
+  const selectedEmail = selected[event.eventId] ?? (event.eventId === requestedEventId ? requestedPerson : undefined);
+  const current = visible.find((person) => person.email === selectedEmail) ?? visible[0] ?? null;
+  const index = current ? visible.indexOf(current) : -1;
+  const key = (email: string) => `${event.eventId}:${email}`;
+  const draft = current ? drafts[key(current.email)] : undefined;
+  const dirty = !!current && !!draft && (draft.subject !== current.subject || draft.body !== current.body);
+  const text: DraftText | null = current ? draft ?? { subject: current.subject, body: current.body } : null;
+
+  function selectPerson(email: string) { setSelected((value) => ({ ...value, [event!.eventId]: email })); }
+  // ---- 선택 승인 ----
+  const checkedEmails = checked.eventId === event.eventId ? checked.emails : new Set<string>();
+  const checkedApprovable = recipients.filter((person) => checkedEmails.has(person.email) && canApprove(person));
+  const selectable = visible.filter(canApprove);
+  const allChecked = selectable.length > 0 && selectable.every((person) => checkedEmails.has(person.email));
+  const someChecked = selectable.some((person) => checkedEmails.has(person.email));
+  function setCheckedEmails(next: Set<string>) { setChecked({ eventId: event!.eventId, emails: next }); }
+  function toggleChecked(email: string) { const next = new Set(checkedEmails); if (next.has(email)) next.delete(email); else next.add(email); setCheckedEmails(next); }
+  function toggleAllChecked() { setCheckedEmails(allChecked ? new Set() : new Set(selectable.map((person) => person.email))); }
+  function move(step: number) { const next = visible[index + step]; if (next) selectPerson(next.email); }
+  const filtered = typeFilter !== "all" || branchFilter !== "all" || topicFilter !== "all" || query !== "";
+  function resetFilters() { setTypeFilter("all"); setBranchFilter("all"); setTopicFilter("all"); setQuery(""); }
+
+  /** 쓰기 공통: 서버 응답(최신 상세)으로 바꾸고, 실패하면 안내 + 다시 읽기 */
+  async function run(area: Notice["area"], call: () => Promise<PersonalMailDetail>, done?: (detail: PersonalMailDetail) => string[] | null) {
+    if (busy) return null;
+    const id = event!.eventId;
+    setBusy(true);
+    try {
+      const result = await call();
+      applyDetail(id, result);
+      const lines = done?.(result);
+      setNotice(lines ? { eventId: id, area, tone: result.result?.warnings?.length ? "warning" : "complete", lines: [...lines, ...(result.result?.warnings ?? [])] } : null);
+      return result;
+    } catch (error) {
+      setNotice({ eventId: id, area, tone: "danger", lines: [errorMessage(error)] });
+      await loadDetail(id);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function approveAndNext() {
+    if (!current) return;
+    const email = current.email;
+    const result = await run("mail", () => approvePersonalMail(event!.eventId, email));
+    if (!result) return;
+    if (checkedEmails.has(email)) { const rest = new Set(checkedEmails); rest.delete(email); setCheckedEmails(rest); }
+    // 같은 필터 목록에서 다음으로 승인할 사람 (없으면 그대로)
+    const order = visible.map((person) => person.email);
+    const fresh = new Map(result.recipients.map((person) => [person.email, person]));
+    const next = [...order.slice(order.indexOf(email) + 1), ...order.slice(0, order.indexOf(email))].find((value) => { const person = fresh.get(value); return person && canApprove(person); });
+    if (next) selectPerson(next);
+  }
+
+  async function unapprove() {
+    if (!current) return;
+    const email = current.email;
+    await run("mail", () => unapprovePersonalMail(event!.eventId, email), () => ["승인을 취소했어요."]);
+  }
+
+  async function saveDraft() {
+    if (!current || !text) return;
+    const email = current.email;
+    const result = await run("mail", () => savePersonalMailDraft(event!.eventId, email, text.subject, text.body), () => ["저장했어요."]);
+    if (result) setDrafts((value) => { const next = { ...value }; delete next[key(email)]; return next; });
+  }
+
+  function discardDraft() { if (current) setDrafts((value) => { const next = { ...value }; delete next[key(current.email)]; return next; }); }
+
+  async function restoreDraft() {
+    if (!current) return;
+    const email = current.email;
+    const result = await run("mail", () => restorePersonalMailDraft(event!.eventId, email), () => ["초안을 복원했어요."]);
+    if (result) setDrafts((value) => { const next = { ...value }; delete next[key(email)]; return next; });
+  }
+
+  // ---- 발송 바 ----
+  const today10 = today ?? "";
+  const defaultSchedule: Schedule = event.scheduledAt && event.status === "scheduled" ? { date: event.scheduledAt.slice(0, 10), time: event.scheduledAt.slice(11, 16) } : { date: today10 ? nextDay(today10) : "", time: DEFAULT_SCHEDULE_TIME };
+  const schedule = scheduleByEvent[event.eventId] ?? defaultSchedule;
+  const setSchedule = (patch: Partial<Schedule>) => setScheduleByEvent((value) => ({ ...value, [event.eventId]: { ...schedule, ...patch } }));
+  const leftCount = event.individualLeft + event.bulkLeft;
+  const leftParts = leftCount ? [`검토 대기 ${leftCount}건${event.individualLeft ? `(중요 ${event.individualLeft}건)` : ""}`] : [];
+  // ① 승인 집계 (검토 대기 기준: 제외·발송 예정·발송 완료는 뺌)
+  const individualTotal = event.individualApproved + event.individualLeft;
+  const bulkTotal = event.bulkApproved + event.bulkLeft;
+  const reviewTotal = individualTotal + bulkTotal;
+  const approvedPercent = reviewTotal ? Math.round((event.approvedCount / reviewTotal) * 100) : 0;
+
+  async function approveSelected() {
+    const emails = checkedApprovable.map((person) => person.email);
+    const result = await run("bar", () => approvePersonalMailSelected(event!.eventId, emails), (d) => [`${d.result?.approved ?? 0}건을 승인했어요.`]);
+    if (result) clearChecked();
+  }
+
+  async function send(mode: "now" | "scheduled") {
+    const result = await run("bar", () => sendPersonalMail(event!.eventId, mode === "scheduled" ? { mode, scheduledAt: `${schedule.date} ${schedule.time}` } : { mode }), (detail) => {
+      const r = detail.result;
+      const head = mode === "now" ? `발송 처리했어요 · ${mdTime(r?.at)} · ${r?.count ?? 0}건 (실제 메일은 보내지 않고 상태만 기록)` : `예약 발송을 걸었어요 · ${mdTime(r?.at)} · ${r?.count ?? 0}건`;
+      return r?.remaining ? [head, `승인 안 된 ${r.remaining}건은 남아 있어요.`] : [head];
+    });
+    void result;
+    setConfirmation(null);
+  }
+
+  async function cancelSchedule() {
+    await run("bar", () => cancelPersonalMail(event!.eventId), (d) => [`예약 발송 ${d.result?.canceled ?? 0}건을 취소했어요. 승인은 그대로예요.`]);
+    setCancelOpen(false);
+  }
+
+  const header = <Header />;
+
+  // 행사 전 · 작성 대기
+  if (stage === "before" || stage === "draft") {
+    return <div className="mail-page thank-you-page personal-mail-page">
+      {header}
+      <section className="mail-card thank-you-stage-card">
+        <EventHead event={event} stage={stage} overdue={overdue} rows={eventRows} todoCount={todo.length} filter={filter} onFilter={setFilter} listOpen={listOpen} setListOpen={setListOpen} onSelect={selectEvent} />
+        <div className="thank-you-stage-box">
+          {stage === "before" ? <>
+            <span className="thank-you-stage-icon is-muted" aria-hidden="true"><CalendarDays size={22} /></span>
+            <strong>{md(event.eventDate)} 개최 예정</strong>
+            <p>행사가 끝나고 감사 메일에서 참석 명단을 업로드하면<br />질문·설문 응답이 있는 참가자에게 보낼 맞춤 메일이 보여요.</p>
+          </> : <>
+            <span className="thank-you-stage-icon is-accent" aria-hidden="true"><Upload size={22} /></span>
+            <strong>참석 명단을 업로드해 주세요</strong>
+            <p>감사 메일에서 참석 명단을 업로드하면<br />맞춤 메일 받는 사람과 초안이 보여요.</p>
+            {overdue && <p className="thank-you-danger-text">발송 기한({sendByDate})이 지났어요.</p>}
+            <Link className="primary-button" href={`/follow-up/thank-you?event=${encodeURIComponent(event.eventId)}`}>감사 메일로 가기 ›</Link>
+          </>}
+        </div>
+      </section>
+    </div>;
+  }
+
+  if (!detail) {
+    return <div className="mail-page thank-you-page personal-mail-page">
+      {header}
+      <section className="mail-card">{detailLoad?.status === "error" ? <LoadError onRetry={retryDetail} /> : <><span className="skeleton skeleton-title" /><span className="skeleton skeleton-line" /><span className="skeleton skeleton-line" /></>}</section>
+    </div>;
+  }
+
+  const allLocked = event.status === "sent" || event.status === "scheduled";
+  const editorRows = recipients.map((person) => ({ ...person, key: person.email }));
+
+  return <div className="mail-page thank-you-page personal-mail-page">
+    {header}
+    <div className="thank-you-work">
+    <section className="mail-card thank-you-summary">
+      {eventNotice?.area === "summary" && <NoticeBanner notice={eventNotice} />}
+      {event.invalidCount > 0 && <div className="info-banner"><AlertTriangle size={16} /><span>승인 뒤 내용이 바뀌었어요. 다시 확인하고 승인해 주세요 (재승인 필요 {event.invalidCount}건)</span></div>}
+      <EventHead event={event} stage={stage} overdue={overdue} rows={eventRows} todoCount={todo.length} filter={filter} onFilter={setFilter} listOpen={listOpen} setListOpen={setListOpen} onSelect={selectEvent} />
+      <dl className="thank-you-facts"><div><dt>개최</dt><dd>{md(event.eventDate)}</dd></div><div><dt>참석</dt><dd>{event.attendedCount}명</dd></div><div><dt>발송 기한</dt><dd>{sendByDate}</dd></div></dl>
+      <div className="recipient-summary-grid"><Metric label="기본 대상" value={`${event.recipientCount}명`} /><Metric label="제외" value={`${event.excludedCount}명`} flash={metricFlash.flashing("excluded")} /><Metric label="중요" value={`${event.individualCount}명`} sub={event.individualLeft ? `검토 대기 ${event.individualLeft}` : undefined} flash={metricFlash.flashing("individual")} /><Metric label="최종 발송" value={`${event.finalCount}명`} accent flash={metricFlash.flashing("final")} /></div>
+    </section>
+
+    <div className="thank-you-guide">
+      <span>참석 명단 <strong>{event.attendedCount}</strong>명 중 질문·설문 응답이 있는 <strong>{event.recipientCount}</strong>명에게 맞춤 메일을 써요. 나머지는 감사 메일만 받아요.</span>
+      <div className="thank-you-guide-actions">
+        <button className="secondary-button" type="button" onClick={() => setEditorOpen(true)} disabled={recipients.length === 0}>{allLocked ? <><Users size={15} /> 대상 보기</> : <><Settings2 size={15} /> 대상 편집</>}</button>
+      </div>
+    </div>
+
+    {recipients.length === 0 ? <section className="mail-card"><EmptyState message="이 행사에는 맞춤 메일 초안이 있는 참가자가 없습니다. 모두 감사 메일만 받아요." /></section> : <div className="personal-work">
+      <aside className="mail-card personal-people" aria-label="받는 사람">
+        <div className="personal-people-chips-row">
+          <div className="thank-you-chips" role="group" aria-label="상태로 보기">{(["all", "important", "review", "sent"] as TypeFilter[]).map((type) => <button key={type} type="button" className={typeFilter === type ? "active" : ""} aria-pressed={typeFilter === type} onClick={() => setTypeFilter(type)}>{TYPE_LABEL[type]} <span>{typeCount(type)}</span></button>)}</div>
+        </div>
+        <div className="personal-people-filters">
+          <select className="select-sm" value={branchFilter} onChange={(e) => setBranchFilter(e.target.value as BranchFilter)} aria-label="답변 방식"><option value="all">답변 방식 전체</option>{branchFilters.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
+          <select className="select-sm" value={topicFilter} onChange={(e) => setTopicFilter(e.target.value)} aria-label="질문 유형"><option value="all">질문 유형 전체</option>{questionTypes.map(([id, label]) => <option key={id} value={id}>{id} {label}</option>)}<option value="none">질문 없음</option></select>
+        </div>
+        <div className="personal-people-search-row">
+          <div className="search-input"><Search size={16} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="이름, 회사, 질문 검색" aria-label="받는 사람 검색" /></div>
+          <button className="icon-button personal-filter-reset" type="button" onClick={resetFilters} disabled={!filtered} aria-label="필터 초기화" title="필터 초기화"><RotateCcw size={15} /></button>
+        </div>
+        {visible.length > 0 && <label className="personal-people-checkall"><input type="checkbox" checked={allChecked} ref={(el) => { if (el) el.indeterminate = someChecked && !allChecked; }} onChange={toggleAllChecked} disabled={busy || selectable.length === 0} /> 전체 선택</label>}
+        {visible.length === 0 ? <div className="personal-people-empty"><EmptyState message="조건에 맞는 사람이 없습니다." /><button className="text-button" type="button" onClick={resetFilters}>초기화</button></div> : <ul className="personal-people-list">{visible.map((person) => {
+          const st = personStatus(person);
+          const active = person.email === current?.email;
+          const unsaved = !!drafts[key(person.email)];
+          return <li key={person.email}><input type="checkbox" className="personal-person-check" checked={canApprove(person) && checkedEmails.has(person.email)} onChange={() => toggleChecked(person.email)} disabled={busy || !canApprove(person)} aria-label={`${person.name} 선택`} /><button type="button" className={active ? "selected" : ""} aria-current={active ? "true" : undefined} onClick={() => selectPerson(person.email)}>
+            <span className="personal-person-text">
+              <strong>{person.name}{person.title ? <small> {person.title}</small> : null}{unsaved && <span className="personal-unsaved" title="저장 안 된 편집이 있어요" aria-label="저장 안 됨">•</span>}</strong>
+              <small>{person.company || "회사 미등록"} · {person.branchLabel}</small>
+            </span>
+            <span className="personal-person-badges"><span className="personal-person-status">{isImportant(person) && canApprove(person) && <span className="personal-important-mark" title={IMPORTANT_TIP} aria-label="중요">★</span>}<StatusText tone={st.tone}>{st.label}</StatusText></span></span>
+          </button></li>;
+        })}</ul>}
+      </aside>
+
+      {current && text ? <section className="mail-card personal-mail-panel" aria-label="메일">
+        {eventNotice?.area === "mail" && <NoticeBanner notice={eventNotice} />}
+        {current.approvalInvalid && <div className="info-banner"><AlertTriangle size={16} /><span>승인 뒤 내용이 바뀌었어요. 다시 확인하고 승인해 주세요</span></div>}
+        <div className="personal-mail-head">
+          <div className="personal-mail-who">
+            <h2>{current.name}{current.title ? <span> {current.title}</span> : null}{isImportant(current) && <span className="personal-individual-badge" title={IMPORTANT_TIP}><StatusText tone="warning">중요</StatusText>{current.approvalTags.length > 0 && <small className="personal-individual-why">{current.approvalTags.join(" · ")}</small>}</span>}{current.excluded && <span className="personal-individual-badge"><StatusText tone="muted">발송 제외</StatusText></span>}</h2>
+            <p>{current.company || "회사 미등록"} · <span className="email-cell">{current.email}</span></p>
+          </div>
+          <div className="personal-mail-nav" role="group" aria-label="받는 사람 이동">
+            <button className="icon-button" type="button" onClick={() => move(-1)} disabled={index <= 0} aria-label="이전 사람"><ChevronLeft size={16} /></button>
+            <span>{index + 1} / {visible.length}</span>
+            <button className="icon-button" type="button" onClick={() => move(1)} disabled={index >= visible.length - 1} aria-label="다음 사람"><ChevronRight size={16} /></button>
+          </div>
+        </div>
+
+        {!current.validEmail && <div className="info-banner"><AlertTriangle size={16} /><span>이메일 형식이 맞지 않아 이 메일은 보낼 수 없어요.</span></div>}
+
+        <Evidence person={current} departments={detail.departments} today={today ?? ""} busy={busy} onHistory={() => setHistoryPerson(current)} onRequest={(body) => run("mail", () => savePersonalMailRequest(event.eventId, current.email, body))} />
+        {current.warnings.length > 0 && <ul className="personal-warnings">{current.warnings.map((line) => <li key={line}><AlertTriangle size={14} aria-hidden="true" />{line}</li>)}</ul>}
+
+        <div className="personal-compose">
+          <div className="card-heading"><div className="thank-you-card-title"><h2>메일 내용</h2>{dirty && <StatusText tone="warning">저장 안 됨</StatusText>}</div><div className="personal-compose-badges">{current.edited && <StatusText tone="muted">직접 고침</StatusText>}</div></div>
+          {isLocked(current) && <div className="info-banner muted-banner"><span>{current.status === "sent" ? "발송한 메일은 고칠 수 없어요." : "발송 예정인 메일은 고칠 수 없어요. 고치려면 [예약 취소]를 눌러 주세요."}</span></div>}
+          <label className="personal-field"><span>제목</span><input value={text.subject} disabled={isLocked(current)} onChange={(e) => setDrafts((value) => ({ ...value, [key(current.email)]: { ...text, subject: e.target.value } }))} /></label>
+          <label className="personal-field"><span>본문</span><textarea value={text.body} disabled={isLocked(current)} rows={16} onChange={(e) => setDrafts((value) => ({ ...value, [key(current.email)]: { ...text, body: e.target.value } }))} /></label>
+        </div>
+
+        <div className="thank-you-card-actions personal-mail-actions">
+          {current.edited && <button className="text-button" type="button" title={RESTORE_TIP} onClick={restoreDraft} disabled={busy || isLocked(current)}><RotateCcw size={14} /> 초안 복원</button>}
+          <button className="secondary-button" type="button" title={EXCLUDE_TIP} onClick={() => run("mail", () => setPersonalMailExcluded(event.eventId, current.email, !current.excluded))} disabled={busy || isLocked(current)}>{current.excluded ? "다시 포함" : "발송 제외"}</button>
+          <span className="thank-you-actions-spacer" />
+          {dirty ? <>
+            <button className="secondary-button" type="button" onClick={discardDraft} disabled={busy}>취소</button>
+            <button className="primary-button" type="button" onClick={saveDraft} disabled={busy || !text.subject.trim() || !text.body.trim()}><Save size={15} /> 저장</button>
+          </> : current.approved && current.status === "review" ? <button className="secondary-button" type="button" onClick={unapprove} disabled={busy}><RotateCcw size={15} /> 승인 취소</button>
+            : <button className="primary-button" type="button" onClick={approveAndNext} disabled={busy || !canApprove(current)}><Check size={15} /> 승인 후 다음</button>}
+        </div>
+        {current.approved && current.status === "review" && <p className="personal-approved-note">승인 완료{current.approvedBy ? ` · ${current.approvedBy}` : ""}</p>}
+      </section> : <section className="mail-card"><EmptyState message="왼쪽에서 받는 사람을 골라 주세요." /></section>}
+    </div>}
+
+    <section className="thank-you-approval-bar personal-send-bar" aria-label="승인·발송">
+      {/* 안내는 바 위 테두리에 겹쳐 뜸 (레이아웃 자리 차지 안 함 → 바 높이·버튼 위치 그대로) */}
+      {eventNotice?.area === "bar" && <div className="personal-bar-toast" role="status"><NoticeBanner notice={eventNotice} /></div>}
+      {event.status === "sent" ? <div className="thank-you-bar-row">
+        <dl className="thank-you-bar-facts"><div><dt>발송 일시</dt><dd>{event.sentSource === "record" ? `${md(event.sentAt)} · 기존 발송 기록` : mdTime(event.sentAt)}</dd></div><div><dt>받는 사람</dt><dd>{event.sentCount}명</dd></div></dl>
+        <div className="thank-you-bar-actions"><button className="secondary-button" type="button" disabled><Send size={15} /> 지금 발송</button><button className="primary-button" type="button" disabled><CalendarCheck size={15} /> 예약 발송</button></div>
+      </div> : <div className="personal-bar-zones">
+        <div className="personal-bar-zone personal-bar-approve" role="group" aria-label="승인">
+          <span className="personal-bar-step" aria-hidden="true">①</span>
+          <div className="personal-bar-progress">
+            {reviewTotal > 0 ? <>
+              <strong>승인 {event.approvedCount} / {reviewTotal}건</strong>
+              <span className="personal-progress" role="progressbar" aria-label="승인 진행" aria-valuemin={0} aria-valuemax={reviewTotal} aria-valuenow={event.approvedCount}><span style={{ width: `${approvedPercent}%` }} /></span>
+              <small>중요 승인 {event.individualApproved}/{individualTotal} · 제외 {event.excludedCount}</small>
+            </> : <><strong>승인할 메일이 없어요</strong><small>남은 메일은 모두 발송 예정이에요 · 제외 {event.excludedCount}</small></>}
+            {overdue && <span className="thank-you-danger-text personal-bar-alert"><AlertCircle size={14} aria-hidden="true" /> 발송 기한({sendByDate})이 지났어요</span>}
+          </div>
+          <div className="personal-bar-approve-actions">
+            <button className="secondary-button" type="button" onClick={() => run("bar", () => unapprovePersonalMailAll(event.eventId), (d) => [`${d.result?.unapproved ?? 0}건 승인을 취소했어요.`])} disabled={busy || event.approvedCount === 0}><RotateCcw size={15} /> 승인 취소 {event.approvedCount}건</button>
+            <button className="secondary-button" type="button" onClick={approveSelected} disabled={busy || checkedApprovable.length === 0}><Check size={15} /> 선택 승인 {checkedApprovable.length}건</button>
+          </div>
+        </div>
+        <div className="personal-bar-zone personal-bar-send" role="group" aria-label="발송">
+          <span className="personal-bar-step" aria-hidden="true">②</span>
+          <div className="personal-bar-send-body">
+          {event.scheduledCount > 0 && <span className="personal-bar-scheduled"><strong>{mdTime(event.scheduledAt)} 발송 예정</strong> · {event.scheduledCount}건 · <button className="text-button" type="button" onClick={() => setCancelOpen(true)} disabled={busy}>예약 취소</button></span>}
+          {reviewTotal > 0 && <div className="personal-bar-send-row">
+            <div className="thank-you-bar-schedule"><span className="thank-you-bar-label" id="pm-send-at">발송 일시</span><div className="thank-you-bar-inputs" role="group" aria-labelledby="pm-send-at"><DatePicker value={schedule.date} onChange={(date) => setSchedule({ date })} clearable={false} calendarIcon ariaLabel="발송 날짜" /><TimeSelect value={schedule.time} onChange={(time) => setSchedule({ time })} /></div></div>
+            <div className="thank-you-bar-actions"><button className="secondary-button" type="button" onClick={() => setConfirmation("immediate")} disabled={busy || event.approvedCount === 0}><Send size={15} /> 지금 발송</button><button className="primary-button" type="button" onClick={() => setConfirmation("scheduled")} disabled={busy || event.approvedCount === 0 || !schedule.date}><CalendarCheck size={15} /> 예약 발송</button></div>
+          </div>}
+          </div>
+        </div>
+      </div>}
+      {event.status !== "sent" && today === "" && <p className="thank-you-bar-note">기준일을 불러오지 못해 발송 날짜를 직접 골라 주세요.</p>}
+    </section>
+
+    <details className="mail-card thank-you-history" key={`history-${event.eventId}-${detail.history.length}`}>
+      <summary>발송 이력{detail.history.length === 0 && <span>없음</span>}</summary>
+      <div className="history-list">{detail.history.length ? detail.history.map((item) => <div className="history-row" key={`${item.at}-${item.mode}`}><span className="history-icon"><History size={16} /></span><span className="history-line">{item.mode === "record" ? `${md(item.at)} · ${item.count}건 · 기존 발송 기록` : <>{mdTime(item.at)} · {item.count}건 {item.status === "sent" ? "발송" : "발송 예정"}{item.mode === "scheduled" ? " (예약)" : ""}{item.approvedBy ? ` · 승인 ${item.approvedBy}` : ""}</>}</span></div>) : <EmptyState message="아직 발송된 맞춤 메일이 없습니다." />}</div>
+    </details>
+    </div>
+
+    {editorOpen && <RecipientEditorDialog eventName={event.eventName} recipients={editorRows} initialExcluded={new Set(recipients.filter((person) => person.excluded).map((person) => person.email))} readOnly={allLocked} readOnlyReason={event.status === "sent" ? "발송 완료(보기 전용)" : "발송 예정(보기 전용 · 고치려면 예약 취소)"} draftLabel="맞춤 메일 초안" extraMetric={IMPORTANT_METRIC} columns={EDITOR_COLUMNS}
+      footerNote={<Link className="text-button" href={`/follow-up/thank-you?event=${encodeURIComponent(event.eventId)}`}>참석 명단 수정은 감사 메일에서 해요 ›</Link>}
+      onClose={() => setEditorOpen(false)}
+      onApply={async (excluded) => { const result = await savePersonalMailExclusions(event.eventId, [...excluded]); applyDetail(event.eventId, result); setEditorOpen(false); /* 완료 안내 없이 바뀐 숫자 상자만 강조. 실패하면 창 안에 오류 */ metricFlash.flash({ excluded: event.excludedCount, individual: event.individualCount, final: event.finalCount }, { excluded: result.excludedCount, individual: result.individualCount, final: result.finalCount }); }} />}
+    {historyPerson && <AttendanceHistoryModal person={historyPerson} onClose={() => setHistoryPerson(null)} />}
+    {cancelOpen && <ConfirmDialog title="예약 취소" confirmLabel="예약 취소" cancelLabel="닫기" busy={busy} onClose={() => setCancelOpen(false)} onConfirm={cancelSchedule}>
+      <p>{mdTime(event.scheduledAt)} 발송 예정인 맞춤 메일 <strong>{event.scheduledCount}건</strong>의 예약을 취소할까요?</p>
+      <p className="send-confirm-note">승인은 그대로 남아요. 취소한 메일은 검토 대기로 돌아가요.</p>
+    </ConfirmDialog>}
+    {confirmation && <SendConfirmationDialog type={confirmation} mailName="맞춤 메일" unit="건" count={event.approvedCount} schedule={schedule} busy={busy}
+      lead={leftParts.length ? <p>{leftParts.join(" · ")}이 남았어요. 승인된 <strong>{event.approvedCount}건</strong>만 {confirmation === "immediate" ? "지금 발송할까요?" : "예약 발송할까요?"}</p> : undefined}
+      notes={leftParts.length ? <p className="send-confirm-note">남은 메일은 검토 대기로 남아요.</p> : undefined}
+      onClose={() => setConfirmation(null)} onConfirm={() => send(confirmation === "immediate" ? "now" : "scheduled")} />}
   </div>;
 }
 
-function CardHeading({ index, title, action }: { index: string; title: string; action?: React.ReactNode }) { return <div className="card-heading"><div><span className="card-kicker">{index}</span><h2>{title}</h2></div>{action}</div>; }
-function Metric({ label, value, accent = false }: { label: string; value: string; accent?: boolean }) { return <div className={`metric ${accent ? "metric-accent" : ""}`}><span>{label}</span><strong>{value}</strong></div>; }
-function StatusCard({ label, value, tone, onClick }: { label: string; value: number; tone: "warning" | "pending" | "complete"; onClick: () => void }) { return <button className={`summary-card personal-status-card summary-${tone}`} type="button" onClick={onClick}><span>{label}</span><strong>{value}<small>명</small></strong><small>고객 목록 보기</small></button>; }
-
-function DatePicker({ value, min, open, onOpenChange, onChange }: { value: string; min: string; open: boolean; onOpenChange: (open: boolean) => void; onChange: (value: string) => void }) {
-  const selected = new Date(`${value}T12:00:00+09:00`); const [month, setMonth] = useState(new Date(selected.getFullYear(), selected.getMonth(), 1));
-  useEffect(() => { if (!open) return; const close = (event: MouseEvent) => { if (!(event.target as HTMLElement).closest(".date-picker")) onOpenChange(false); }; const escape = (event: KeyboardEvent) => { if (event.key === "Escape") onOpenChange(false); }; document.addEventListener("mousedown", close); document.addEventListener("keydown", escape); return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", escape); }; }, [open, onOpenChange]);
-  const days = useMemo(() => { const start = new Date(month.getFullYear(), month.getMonth(), 1); const first = start.getDay(); const total = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(); return Array.from({ length: Math.ceil((first + total) / 7) * 7 }, (_, index) => { const day = index - first + 1; return day < 1 || day > total ? null : new Date(month.getFullYear(), month.getMonth(), day); }); }, [month]);
-  const monthLabel = `${month.getFullYear()}년 ${month.getMonth() + 1}월`;
-  return <div className="date-picker"><label className="goal-date-label">목표 발송일<button className="date-button" type="button" onClick={() => onOpenChange(!open)}><CalendarDays size={15} />{value}</button></label>{open && <div className="date-popover" role="dialog" aria-label="목표 발송일 선택"><div className="date-popover-header"><button type="button" className="icon-button" onClick={() => setMonth(new Date(month.getFullYear() - 1, month.getMonth(), 1))} aria-label="이전 연도">«</button><button type="button" className="date-month-label" onClick={() => setMonth(new Date())}>{monthLabel}</button><button type="button" className="icon-button" onClick={() => setMonth(new Date(month.getFullYear() + 1, month.getMonth(), 1))} aria-label="다음 연도">»</button></div><div className="date-month-nav"><button type="button" className="icon-button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} aria-label="이전 월"><ChevronLeft size={15} /></button><span>{monthLabel}</span><button type="button" className="icon-button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} aria-label="다음 월"><ChevronRight size={15} /></button></div><div className="date-weekdays">{["일", "월", "화", "수", "목", "금", "토"].map((day) => <span key={day}>{day}</span>)}</div><div className="date-grid">{days.map((day, index) => day ? <button type="button" key={day.toISOString()} className={day.toISOString().slice(0, 10) === value ? "selected" : ""} disabled={day.toISOString().slice(0, 10) < min} onClick={() => { onChange(day.toISOString().slice(0, 10)); onOpenChange(false); }}>{day.getDate()}</button> : <span key={`empty-${index}`} />)}</div></div>}</div>;
+function Header() {
+  return <PageHeader href="/follow-up/personal-mail" description="참가자가 남긴 질문과 설문 응답에 맞춰 행사 후 맞춤 메일을 보냅니다." badge="발송 시뮬레이션" />;
 }
 
-function FieldRequestEvidence({ person }: { person: CustomerProfile }) {
-  const requests = person.requests?.filter((item) => item.source === "field" || item.source === "contact") ?? [];
-  return <div className="evidence-block"><strong>현장 추가 질문 및 요청</strong>{requests.length ? requests.map((item) => <span className="evidence-record" key={item.id}>{item.text}<small>{item.source === "field" ? "출처: 담당자 현장 기록" : "출처: 후속 연락 기록"}{item.recordedAt ? ` · ${item.recordedAt}` : ""}</small></span>) : person.id.includes("@") ? <span>기록 없음</span> : <span className="evidence-pending">데이터 연동 대기 · 현장 질문 및 요청 등록은 참가자 및 고객 정보에서 관리합니다.</span>}<small>{requests.length ? `등록된 질문 및 요청 ${requests.length}건` : person.id.includes("@") ? "이 행사 전 후속 연락 기록 없음 · 행사장 대화 기록은 이번 데이터에 없음" : "현장 기록 데이터가 현재 프론트엔드에 연결되지 않았습니다."}</small></div>;
+type EditorRow = PersonalRecipient & { key: string };
+const IMPORTANT_METRIC = { label: "중요", count: (included: EditorRow[]) => included.filter(isImportant).length };
+const EDITOR_COLUMNS = [
+  { label: "답변 방식", cell: (person: EditorRow) => person.branchLabel },
+  { label: "중요", cell: (person: EditorRow) => isImportant(person) ? <span className="personal-important-mark" title={IMPORTANT_TIP} aria-label="중요">★</span> : null },
+  { label: "상태", cell: (person: EditorRow) => { const st = personStatus(person); return <StatusText tone={st.tone}>{st.label}</StatusText>; } },
+];
+
+/** 행사 머리: 행사 이름(선택 상자 모양 버튼 → 행사 목록이 아래로 겹쳐 뜸) + 단계 배지 + [처리할 행사 n건 ›]. 열 때마다 필터는 전체, [처리할 행사]로 열 때만 검토 대기 */
+function EventHead({ event, stage, overdue, rows, todoCount, filter, onFilter, listOpen, setListOpen, onSelect }: { event: PersonalMailSummary; stage: MailStage; overdue: boolean; rows: EventRow[]; todoCount: number; filter: StageFilter; onFilter: (filter: StageFilter) => void; listOpen: boolean; setListOpen: (open: boolean) => void; onSelect: (eventId: string) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!listOpen) return;
+    const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setListOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); setListOpen(false); } };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [listOpen, setListOpen]);
+  return <div className="personal-event-head" ref={ref}>
+    <div className="thank-you-summary-head">
+      <button type="button" className="personal-event-trigger" aria-haspopup="true" aria-expanded={listOpen} onClick={() => { if (!listOpen) onFilter("all"); setListOpen(!listOpen); }}><span>{event.eventName}</span><ChevronDown size={16} aria-hidden="true" /></button>
+      <StatusText tone={STAGE_TONE[stage]}>{STAGE_LABEL[stage]}</StatusText>
+      {overdue && <StatusText tone="danger">기한 지남</StatusText>}
+      {todoCount >= 2 && <button type="button" className="personal-todo-button" onClick={() => { onFilter("review"); setListOpen(true); }}>처리할 행사 {todoCount}건 ›</button>}
+    </div>
+    {listOpen && <EventList variant="dropdown" rows={rows} selectedId={event.eventId} filter={filter} onFilter={onFilter} onSelect={onSelect} />}
+  </div>;
 }
 
-function SurveyEvidence({ person }: { person: CustomerProfile }) {
-  const answers = person.surveyAnswers;
-  return <div className="evidence-block"><strong>만족도 설문</strong>{person.surveyResponded ? answers ? <>{answers.q4 && <span>Q4 도움이 된 내용: {answers.q4}</span>}{answers.q5 && <span>Q5 듣고 싶은 주제: {answers.q5}</span>}{answers.q6 && <span>Q6 도입 검토: {answers.q6}</span>}{answers.q7 && <span>Q7 연락 희망: {answers.q7}</span>}</> : <span className="evidence-pending">응답 확인 · Q4~Q7 상세 응답 미연동</span> : <span>응답 기록 없음</span>}<small>{person.surveyResponded ? "출처: 행사별 식별 설문 응답" : "출처: 행사 참여 기록"}</small></div>;
+/** 이 메일의 근거: 값이 있는 줄만 보여 준다 */
+function Evidence({ person, departments, today, busy, onHistory, onRequest }: { person: PersonalRecipient; departments: string[]; today: string; busy: boolean; onHistory: () => void; onRequest: (body: { send: boolean; dept: string; due?: string | null }) => void }) {
+  const e = person.evidence;
+  const survey = e.survey && [e.survey.topic && `듣고 싶은 주제 ${e.survey.topic}`, e.survey.adoption && `도입 검토 ${e.survey.adoption}`, e.survey.contactWish && `연락 희망 ${e.survey.contactWish}`].filter(Boolean).join(" · ");
+  const rows: { label: string; value: React.ReactNode }[] = [];
+  if (e.question) rows.push({ label: "남긴 질문", value: <>“{e.question}”{topicLabel(person.questionTopic) && <small className="personal-evidence-sub"> {person.questionTopic} {topicLabel(person.questionTopic)}</small>}</> });
+  if (e.contacts?.length) rows.push({ label: "현장·연락 기록", value: <ul className="personal-evidence-list">{e.contacts.map((c, i) => <li key={`${c.date}-${i}`}>{c.date ? `${md(c.date)} ` : ""}{c.method ? `${c.method} · ` : ""}{c.memo}{c.result ? ` → ${c.result}` : ""}</li>)}</ul> });
+  if (survey) rows.push({ label: "설문 응답", value: survey });
+  if (e.attendCount) rows.push({ label: "참석 이력", value: <button className="text-button" type="button" onClick={onHistory}>누적 행사 참석 {e.attendCount}회 ›</button> });
+  // 담당자 연결: 담당자 이름·연락 방식은 보여 주지 않고 부서·요청함·회신 기한만. 메일이 발송되면 요청함에 요청이 만들어짐
+  // 회신 기한을 비우면 발송일 + 3영업일 (고른 날이 발송일보다 이르면 그것도 발송일 + 3영업일, backend personal_mail.request_due)
+  const request = e.staff ? <div className="personal-request">
+    <span>담당자 연결 ·</span>
+    <select className="select-sm" value={person.request.dept} disabled={busy} onChange={(ev) => onRequest({ ...person.request, dept: ev.target.value })} aria-label="요청할 부서">{departments.map((dept) => <option key={dept} value={dept}>{dept}</option>)}</select>
+    <label className="personal-request-check"><input type="checkbox" checked={person.request.send} disabled={busy} onChange={(ev) => onRequest({ ...person.request, send: ev.target.checked })} /> 요청함에 보내기</label>
+    <span className="personal-request-due"><span className="personal-request-sep" aria-hidden="true">·</span>회신 기한<DatePicker value={person.request.due ?? ""} onChange={(due) => onRequest({ ...person.request, due: due || null })} min={today || undefined} placeholder="발송일 + 3영업일" ariaLabel="회신 기한" /></span>
+  </div> : null;
+  if (e.article) rows.push({ label: "답한 방법", value: <>추천 글 「{e.article.title}」{e.article.publishedDate ? <small className="personal-evidence-sub"> {md(e.article.publishedDate)} 발행</small> : null}{request}</> });
+  else if (e.staff || e.articleReason) rows.push({ label: "답한 방법", value: <>{request ?? "추천 글 없음"}{e.articleReason && <small className="personal-evidence-sub personal-evidence-reason">{e.articleReason}</small>}</> });
+  if (isImportant(person) && person.approvalReason) rows.push({ label: "중요 이유", value: person.approvalReason });
+  if (e.consent === "N") rows.push({ label: "수신 동의", value: "미동의 · 질문 관련 글 1편까지만" });
+  return <div className="personal-evidence">
+    <div className="personal-evidence-head"><h3>이 메일의 근거</h3><StatusText tone="muted">{person.branchLabel}</StatusText></div>
+    {rows.length ? <dl>{rows.map((row) => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}</dl> : <p className="form-help">이 메일의 근거로 보여 줄 기록이 없어요.</p>}
+  </div>;
 }
 
-type AnalysisStatus = "반영" | "부분 반영" | "미반영" | "해당 없음" | "확인 필요";
-function QuestionRequestAnalysis({ person, draft }: { person: CustomerProfile; draft: PersonalMailDraft }) {
-  const items: { category: string; text: string; source: string; status: AnalysisStatus; reason: string }[] = [];
-  draft.questions.forEach((text) => items.push({ category: "문의 답변", text, source: "사전 질문", status: draft.body.includes(text) ? "부분 반영" : "미반영", reason: draft.body.includes(text) ? "질문 원문은 메일에 언급되었지만 공식 답변 근거는 별도 확인이 필요합니다." : "현재 메일 본문에 질문 원문이 포함되어 있지 않습니다." }));
-  (person.requests ?? []).forEach((request) => { const source = request.source === "field" ? "현장 기록" : request.source === "contact" ? "후속 연락 기록" : "만족도 설문"; (request.categories?.length ? request.categories : ["reply"]).forEach((category) => { const label = category === "reply" ? "문의 답변" : category === "material" ? "자료 전달" : "영업 관리"; const mentioned = draft.body.includes(request.text); const attached = draft.attachments.length > 0; items.push({ category: label, text: request.text, source, status: mentioned && (category !== "material" || attached) ? "부분 반영" : "미반영", reason: mentioned ? category === "material" && !attached ? "요청은 언급되었지만 요청 자료가 현재 첨부되지 않았습니다." : "내용은 언급되었으나 실제 업무 처리 완료를 의미하지 않습니다." : "현재 메일에 해당 요청이 포함되어 있지 않습니다." }); }); });
-  if (person.surveyResponded && !person.surveyAnswers) items.push({ category: "확인 필요", text: "Q4~Q7 상세 응답", source: "만족도 설문", status: "확인 필요", reason: "응답 여부는 확인되지만 상세 응답 데이터가 현재 연동되지 않았습니다." });
-  const display = items.length ? items : [{ category: "해당 없음", text: "확인 가능한 질문 및 요청 없음", source: "현재 연결된 데이터", status: "해당 없음" as const, reason: "개별 분석 대상이 없습니다." }];
-  return <div className="followup-status"><div className="analysis-heading"><div><h4><ClipboardCheck size={14} /> 고객 질문 및 요청 반영 현황</h4><p>고객이 남긴 질문과 요청의 분석 결과 및 현재 메일의 반영 여부를 확인합니다.</p></div><span>규칙 기반 확인</span></div>{display.map((item, index) => <div className="followup-status-row analysis-row" key={`${item.category}-${item.text}-${index}`}><div><strong>{item.category}</strong><span className={`analysis-state state-${item.status.replaceAll(" ", "-")}`}>{item.status}</span></div><b>{item.text}</b><small>출처: {item.source} · {item.reason}</small></div>)}</div>;
+/** 행사 참석 이력 창 (그 사람이 기준일까지 참석한 행사) */
+function AttendanceHistoryModal({ person, onClose }: { person: PersonalRecipient; onClose: () => void }) {
+  useModalClose({ onClose });
+  useEffect(() => {
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previous; };
+  }, []);
+  if (typeof document === "undefined") return null;
+  const items = person.evidence.attendHistory ?? [];
+  const previous = items.filter((item) => !item.current).length;
+  return createPortal(<div className="modal-backdrop attendance-backdrop" role="presentation"><div className="recipient-modal attendance-modal" role="dialog" aria-modal="true" aria-label="행사 참석 이력">
+    <div className="modal-header"><div><h2>행사 참석 이력</h2><p>{[person.name, person.company, person.title].filter(Boolean).join(" · ")}</p></div><button className="icon-button" type="button" onClick={onClose} aria-label="닫기"><X size={20} /></button></div>
+    <div className="attendance-summary"><div><span>누적 참석</span><strong>{items.length}회</strong></div><div><span>이번 행사 이전</span><strong>{previous}회</strong></div></div>
+    <div className="attendance-list">{items.map((item) => <details className="attendance-event-card" key={item.eventId} open={item.current}>
+      <summary><span className="attendance-event-tag">{item.current ? "이번 행사" : "이전 행사"}</span><span className="attendance-event-main"><strong>{item.eventName}</strong><small>{koDateTime(item.eventDate)} · 참석</small></span><ChevronRight size={15} /></summary>
+      <div className="attendance-event-detail">
+        {item.preQuestion && <div className="attendance-detail-pair"><span>남긴 질문</span><strong>{item.preQuestion}</strong></div>}
+        <div className="attendance-detail-pair"><span>만족도 설문</span><strong>{item.surveyResponded ? "응답함" : "응답 안 함"}</strong></div>
+      </div>
+    </details>)}</div>
+    <div className="modal-footer"><span /><div><button className="secondary-button" type="button" onClick={onClose}>닫기</button></div></div>
+  </div></div>, document.body);
 }
-
-function PersonalDraftEditor({ event, person, draft, onChange, onGenerate, onReviewed, onSend, onSchedule, onAttachment, onRegisteredAttachment, onAttendance, onPrevious, onNext }: { event: ThankYouEvent; person: CustomerProfile; draft: PersonalMailDraft; onChange: (change: Partial<PersonalMailDraft>) => void; onGenerate: () => void; onReviewed: () => void; onSend: () => void; onSchedule: (value: string) => void; onAttachment: (files: FileList | null) => void; onRegisteredAttachment: () => void; onAttendance: () => void; onPrevious: () => void; onNext: () => void }) {
-  return <div className="personal-draft-editor"><div className="draft-editor-heading"><div><span className="eyebrow">CUSTOMER {person.id.includes("@") ? person.id.split("@")[0] : person.id.split("-").pop()}</span><h3>{person.name} <small>{person.title || "담당자"}님</small></h3><p>{person.company} · {person.email}</p></div><StatusText tone={statusTone[draft.status]}>{draft.scheduledAt ? `예약 ${draft.scheduledAt.replace("T", " ")}` : statusLabel[draft.status]}</StatusText></div><div className="draft-editor-grid"><div className="evidence-panel"><div className="panel-title"><h4>문안 반영 정보</h4><span>생성 근거</span></div>{draft.analysis && <AnalysisEvidence analysis={draft.analysis} />}<Evidence label="사전 질문" value={draft.questions[0] || "기록 없음"} source={draft.questions.length ? "행사 참가자 명단·pre_question" : "원천 데이터에 질문 없음"} /><FieldRequestEvidence person={person} /><SurveyEvidence person={person} /><Evidence label="직함 및 행사" value={`${person.title || "직함 미등록"} · ${event.name}`} source="참가자 프로필·행사 정보" /><Evidence label="수신 동의" value={person.consent === "Y" ? "동의" : person.consent === "N" ? "미동의" : "미확인"} source="participation.consent" /><div className="evidence-block"><strong>참고 정보</strong><button type="button" className="evidence-link" onClick={onAttendance}><BriefcaseBusiness size={13} /> 누적 행사 참석 {person.attendanceCount}회 <ChevronRight size={13} /></button><span>{draft.analysis?.industry ? `산업군 ${draft.analysis.industry}` : "산업군 미확인"}</span><span>기존 연락 {person.interactionMemo || "기록 없음"}</span></div><div className="evidence-block warning-block"><strong>담당자 확인 필요</strong><span>{draft.analysis ? `본부장 ${draft.analysis.approval} · 발송 기한 ${draft.analysis.sendBy}${draft.analysis.lint ? ` · 자동 검사 경고: ${draft.analysis.lint}` : " · 자동 검사 경고 없음"}` : draft.requiredReview ? "질문 답변 또는 수신 범위를 개별 확인해야 합니다." : "공식 답변 근거가 연결되지 않은 모의 초안입니다."}</span></div><QuestionRequestAnalysis person={person} draft={draft} /></div><div className="draft-compose"><div className="draft-fields-top"><label>발신자<input value={draft.sender ?? "이음러닝 마케팅본부장 한서윤"} readOnly={draft.status === "sent"} onChange={(e) => onChange({ sender: e.target.value, reviewed: false, status: "review" })} /></label><label>받는 사람<input value={`${person.name} <${person.email}>`} readOnly /></label><label>메일 제목<input value={draft.subject} readOnly={draft.status === "sent"} onChange={(e) => onChange({ subject: e.target.value, reviewed: false, status: "review" })} /></label></div><label className="draft-body-field">메일 본문<textarea value={draft.body} readOnly={draft.status === "sent"} onChange={(e) => onChange({ body: e.target.value, reviewed: false, status: "review" })} /></label><div className="attachment-box"><div className="panel-title"><h4><Paperclip size={15} /> 첨부파일 ({draft.attachments.length})</h4><div className="attachment-actions"><button type="button" className="secondary-button" onClick={onRegisteredAttachment} disabled={!event.materialsUrl || draft.status === "sent"}><FilePlus2 size={14} /> 등록 자료 선택</button><label className="secondary-button file-button"><Upload size={14} /> 직접 파일 첨부<input type="file" multiple hidden disabled={draft.status === "sent"} onChange={(e) => onAttachment(e.target.files)} /></label></div></div>{draft.attachments.length ? <div className="attachment-list">{draft.attachments.map((file) => <div className="attachment-row" key={file.id}><span className="attachment-file-icon"><FileText size={14} /></span><div className="attachment-file-main" title={file.name}><strong>{file.name}</strong><small>{formatBytes(file.size)} · {file.origin === "local" ? "직접 첨부" : "등록 자료"}</small></div><button type="button" className="icon-button attachment-delete" disabled={draft.status === "sent"} onClick={() => onChange({ attachments: draft.attachments.filter((item) => item.id !== file.id), reviewed: false, status: "review" })} aria-label={`${file.name} 첨부 삭제`} title={`${file.name} 첨부 삭제`}><Trash2 size={14} /></button></div>)}</div> : <small className="attachment-empty">첨부된 파일이 없습니다.</small>} {draft.attachments.length > 0 && <small className="attachment-summary">첨부파일 {draft.attachments.length}개 · {formatTotalBytes(draft.attachments)}</small>}</div></div></div><div className="draft-editor-actions"><div className="draft-customer-nav"><button className="secondary-button" type="button" onClick={onPrevious}><ChevronLeft size={15} /> 이전 고객</button><span>고객 순서 · {person.name}</span><button className="secondary-button" type="button" onClick={onNext}><ChevronRight size={15} /> 다음 고객</button></div><div className="draft-action-group"><span className="draft-save-state">{draft.status === "sent" ? "발송 완료" : draft.reviewed ? "검토 완료" : "저장 시 브라우저 세션에 유지"}</span><button className="secondary-button" type="button" disabled={draft.status === "sent"} onClick={onGenerate}><RefreshCw size={15} /> 초안 재작성</button><button className="secondary-button" type="button" disabled={draft.status === "sent" || draft.reviewed} onClick={onReviewed}><Check size={15} /> 검토 완료</button><button className="secondary-button" type="button" disabled={draft.status === "sent" || !draft.reviewed} onClick={() => { const value = window.prompt("예약 발송 일시를 ISO 형식으로 입력하세요. 예: 2026-12-01T09:00", "2026-12-01T09:00"); if (value) onSchedule(value); }}>예약 발송</button><button className="primary-button" type="button" disabled={draft.status === "sent" || !draft.reviewed} onClick={onSend}><Send size={15} /> 지금 발송</button></div></div></div>;
-}
-
-// 백엔드 맞춤 메일 근거: 갈래·약속·추천 글. 값만 보여 준다.
-function AnalysisEvidence({ analysis: a }: { analysis: PersonalMailAnalysis }) {
-  return <div className="evidence-block"><strong>AI 초안 근거 · {a.branchLabel} ({a.branch})</strong>
-    {a.promiseDue && <span>약속: {a.assignedStaff ?? "담당자"} · {a.promiseDue}까지 연락</span>}
-    {a.contactMode && <span>연락 방식: {a.contactMode}</span>}
-    {a.answer && <span>답변 재료: {a.answer === "approved" ? "승인된 답변 사용" : a.answer === "draft" ? "검수 전 답변 포함 (본부장 승인 필요)" : a.answer}</span>}
-    {a.article ? <span>추천 글: {a.article}</span> : a.articleReason && <span>추천 글 없음: {a.articleReason}</span>}
-    {a.surveyTopic && <span>설문 관심 주제: {a.surveyTopic}</span>}
-    {a.note && <span>메모: {a.note}</span>}
-    <small>출처: backend/custom_mail · 문장 {a.sentenceSource === "template" ? "템플릿" : "템플릿 + AI 연결 문장"}</small></div>;
-}
-
-function Evidence({ label, value, source }: { label: string; value: string; source: string }) { return <div className="evidence-block"><strong>{label}</strong><span>{value}</span><small>출처: {source}</small></div>; }
-
-function AttendanceHistoryModal({ person, currentEvent, events: allEvents, onClose }: { person: CustomerProfile; currentEvent: ThankYouEvent; events: ThankYouEvent[]; onClose: () => void }) {
-  const suffix = person.id.split("-").pop() ?? "01";
-  // 실제 명단(백엔드)은 이메일이 id라 그대로 찾고, 모의 데이터는 번호 끝자리로 찾는다.
-  const events = allEvents.filter((event) => event.eventDate <= currentEvent.eventDate).map((event) => ({ event, person: event.recipients.find((item) => item.id === person.id || (!person.id.includes("@") && item.id.endsWith(`-${suffix}`))) })).filter((item): item is { event: ThankYouEvent; person: CustomerProfile } => Boolean(item.person?.attended)).sort((a, b) => b.event.eventDate.localeCompare(a.event.eventDate));
-  const previous = events.filter(({ event }) => event.id !== currentEvent.id && event.eventDate < currentEvent.eventDate).length;
-  return createPortal(<div className="modal-backdrop attendance-backdrop" role="presentation"><div className="recipient-modal attendance-modal" role="dialog" aria-modal="true" aria-label="행사 참석 이력"><div className="modal-header"><div><p className="eyebrow">ATTENDANCE HISTORY</p><h2>행사 참석 이력</h2><p>{person.name} · {person.company} · {person.title || "직함 미등록"}</p></div><button className="icon-button" type="button" onClick={onClose} aria-label="닫기"><X size={20} /></button></div><div className="attendance-summary"><div><span>누적 참석</span><strong>{events.length}회</strong></div><div><span>현재 행사 이전</span><strong>{previous}회</strong></div></div><div className="attendance-list">{events.map(({ event, person: eventPerson }) => <AttendanceEventCard key={event.id} event={event} person={eventPerson} current={event.id === currentEvent.id} />)}</div><div className="modal-footer"><button className="secondary-button" type="button" onClick={onClose}>닫기</button></div></div></div>, document.body);
-}
-
-function AttendanceEventCard({ event, person, current }: { event: ThankYouEvent; person: CustomerProfile; current: boolean }) {
-  return <details className="attendance-event-card" open={current}><summary><span className="attendance-event-tag">{current ? "현재 행사" : "이전 행사"}</span><span className="attendance-event-main"><strong>{event.name}</strong><small>{event.eventDate} · 행사 유형 미확인 · {person.attended ? "참석" : "불참"}</small></span><ChevronRight size={15} /></summary><div className="attendance-event-detail"><DetailPair label="사전 질문" value={person.preQuestion || "기록 없음"} /><DetailPair label="만족도 조사" value={person.surveyResponded ? "응답 확인" : "응답 기록 없음"} /><DetailPair label="Q1~Q7 응답" value={person.surveyResponded ? "기존 응답 데이터 상세 미확인" : "기록 없음"} /><DetailPair label="현장 메모 및 후속 연락" value={person.interactionMemo || "기록 없음"} /><DetailPair label="감사 메일 발송 이력" value="행사 단위 기록만 확인 가능 · 개별 성공으로 단정하지 않음" /><DetailPair label="개인 맞춤 메일 발송 이력" value="개별 발송 기록 없음" /><DetailPair label="미해결 질문 및 요청" value={person.preQuestion ? "담당자 확인 필요" : "기록 없음"} /></div></details>;
-}
-
-function DetailPair({ label, value }: { label: string; value: string }) { return <div className="attendance-detail-pair"><span>{label}</span><strong>{value}</strong></div>; }
-
-function RecipientSelectionModal({ event, records, customPeople, onClose, onChange }: { event: ThankYouEvent; records: { person: CustomerProfile; draft: PersonalMailDraft }[]; customPeople: CustomerProfile[]; onClose: () => void; onChange: (people: CustomerProfile[], excludedIds: Set<string>) => void }) {
-  const [query, setQuery] = useState(""); const [excluded, setExcluded] = useState(() => new Set(records.filter(({ draft }) => draft.excluded).map(({ person }) => person.id))); const [page, setPage] = useState(1); const [pageSize, setPageSize] = useState(20); const [addOpen, setAddOpen] = useState(false); const [name, setName] = useState(""); const [email, setEmail] = useState("");
-  const people = records.map(({ person }) => person).concat(customPeople); const filtered = people.filter((person) => `${person.name} ${person.company} ${person.title} ${person.email}`.toLowerCase().includes(query.toLowerCase())); const visible = filtered.slice((page - 1) * pageSize, page * pageSize); const allVisible = filtered.length > 0 && filtered.every((person) => !excluded.has(person.id));
-  function addPerson() { const normalizedEmail = email.trim().toLowerCase(); if (!name.trim() || !isValidEmail(normalizedEmail) || people.some((person) => person.email.toLowerCase() === normalizedEmail)) return; const person: CustomerProfile = { id: `${event.id}-custom-${normalizedEmail}`, name: name.trim(), company: "직접 등록", title: "", email: normalizedEmail, attended: true, consent: "UNKNOWN", attendanceCount: 1, surveyResponded: false }; onChange([...people, person], excluded); }
-  return createPortal(<div className="modal-backdrop" role="presentation"><div className="recipient-modal" role="dialog" aria-modal="true" aria-label="개인 맞춤 메일 발송 대상 편집"><div className="modal-header"><div><p className="eyebrow">PERSONAL RECIPIENTS</p><h2>발송 대상 편집</h2><p>{event.name} · 참석자 {event.attendedCount}명</p></div><button className="icon-button" type="button" onClick={onClose} aria-label="닫기"><X size={20} /></button></div><div className="modal-toolbar"><label className="search-input"><Search size={16} /><input value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} placeholder="이름, 회사, 직함, 이메일 검색" /></label><button className="secondary-button" type="button" onClick={() => setAddOpen(!addOpen)}><UserPlus size={15} /> 참석자 추가</button></div>{addOpen && <div className="add-person-panel"><input value={name} onChange={(e) => setName(e.target.value)} placeholder="이름 *" /><input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="이메일 *" /><button className="primary-button" type="button" onClick={addPerson}><Plus size={14} /> 등록</button></div>}<div className="recipient-table-wrap"><table className="recipient-table"><thead><tr><th><input type="checkbox" checked={allVisible} onChange={() => setExcluded((current) => { const next = new Set(current); filtered.forEach((person) => allVisible ? next.add(person.id) : next.delete(person.id)); return next; })} aria-label="현재 결과 전체 선택" /></th><th>이름</th><th>회사</th><th>직함</th><th>이메일</th><th>질문 여부</th><th>수신 동의</th><th>과거 참석</th></tr></thead><tbody>{visible.map((person) => <tr key={person.id} className={excluded.has(person.id) ? "excluded-row" : ""}><td><input type="checkbox" checked={!excluded.has(person.id)} onChange={() => setExcluded((current) => { const next = new Set(current); if (next.has(person.id)) next.delete(person.id); else next.add(person.id); return next; })} aria-label={`${person.name} 발송 대상`} /></td><td>{person.name}</td><td>{person.company}</td><td>{person.title || "미등록"}</td><td className="email-cell">{person.email}</td><td>{getQuestion(person) ? "질문 있음" : "없음"}</td><td>{person.consent === "Y" ? "동의" : person.consent === "N" ? "미동의" : "미확인"}</td><td>{person.attendanceCount}회</td></tr>)}</tbody></table></div><div className="pagination"><span>전체 {filtered.length}명 중 {filtered.length ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, filtered.length)}` : "0"}명</span><div><select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} aria-label="페이지당 표시 수"><option value="10">10명</option><option value="20">20명</option><option value="50">50명</option></select><button className="page-button" disabled={page <= 1} onClick={() => setPage(page - 1)} type="button">‹</button><span>{page} / {Math.max(1, Math.ceil(filtered.length / pageSize))}</span><button className="page-button" disabled={page >= Math.ceil(filtered.length / pageSize)} onClick={() => setPage(page + 1)} type="button">›</button></div></div><div className="modal-footer"><strong>최종 발송 대상 {people.length - excluded.size}명</strong><div><button className="secondary-button" type="button" onClick={() => setExcluded(new Set())}>전체 복원</button><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" onClick={() => { onChange(people, excluded); }}>적용</button></div></div></div></div>, document.body);
-}
-
-function HistoryModal({ history, onClose }: { history: { person: CustomerProfile; sentAt: string; mode: string; subject: string; result: string; body: string; attachments: string[] }[]; onClose: () => void }) { return createPortal(<div className="modal-backdrop" role="presentation"><div className="recipient-modal history-modal" role="dialog" aria-modal="true" aria-label="개인 맞춤 메일 발송 이력"><div className="modal-header"><div><p className="eyebrow">PERSONAL MAIL HISTORY</p><h2>발송 이력</h2><p>발송 시점의 문안과 첨부 정보를 보존합니다.</p></div><button className="icon-button" type="button" onClick={onClose} aria-label="닫기"><X size={20} /></button></div><div className="survey-management-body">{history.length ? history.map((item) => <div className="personal-history-row" key={`${item.person.id}-${item.sentAt}`}><div><strong>{item.person.name} · {item.person.company}</strong><span>{item.sentAt} · {item.mode} · 첨부 {item.attachments.length}개</span><small>{item.subject}</small></div><StatusText tone="complete">{item.result}</StatusText><details><summary>상세</summary><pre>{item.body}</pre></details></div>) : <EmptyState message="발송 이력이 없습니다." />}</div><div className="modal-footer"><button className="secondary-button" type="button" onClick={onClose}>닫기</button></div></div></div>, document.body); }

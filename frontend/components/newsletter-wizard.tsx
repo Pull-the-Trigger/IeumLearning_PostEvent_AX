@@ -6,6 +6,7 @@ import { NewsletterCopyEditor } from "@/components/newsletter-copy-editor";
 import { getNewsletterProfiles, newsletterCompanySizes, newsletterIndustries, newsletterInterests, newsletterRoles, publicationCatalog, type NewsletterApprovalMode, type NewsletterAudience, type NewsletterContentCandidateState, type NewsletterContentRecommendationState, type NewsletterCopyBlock, type NewsletterRecord, type Publication } from "@/lib/newsletter-data";
 import { generateNewsletterContentRecommendations, generateNewsletterCopy, generateNewsletterTitle, getNewsletterAudienceOptions, getNewsletterContentVersion, getNewsletterKeywords, previewNewsletterAudience, rerunNewsletterContentRecommendations, type NewsletterAudienceOptions, type NewsletterAudienceProfile, type NewsletterTitlePlan } from "@/lib/newsletter-api";
 import { NewsletterAudienceStep } from "@/components/newsletter-audience-step";
+import { useModalClose } from "@/lib/use-modal-close";
 import type { CustomerProfile } from "@/lib/thank-you-mail-data";
 type WizardProps = {
   record: NewsletterRecord;
@@ -142,8 +143,7 @@ export function NewsletterWizard({ record, onChange, onBack }: WizardProps) {
   }, [copySignature]);
 
   React.useEffect(() => {
-    let cancelled = false;
-    setKeywordPoolStatus("loading");
+    let cancelled = false;  // 처음 상태가 "loading", 다시 시도는 recommend() 에서 "loading" 으로 바꾼 뒤 keywordRetry 를 올림
     getNewsletterKeywords().then((result) => {
       if (cancelled) return;
       const pool = result.keywords.map((item) => item.name);
@@ -316,6 +316,7 @@ export function NewsletterWizard({ record, onChange, onBack }: WizardProps) {
   };
   const recommend = () => {
     if (keywordPoolStatus === "error" || keywordPoolStatus === "loading") {
+      setKeywordPoolStatus("loading");
       setKeywordRetry((value) => value + 1);
       return;
     }
@@ -697,6 +698,7 @@ function MailStep({ record, selectedContents, recipients, profiles, onChange, on
 }
 
 function MailPreviewModal({ record, selectedContents, onClose }: { record: NewsletterRecord; selectedContents: Publication[]; onClose: () => void }) {
+  useModalClose({ onClose });
   return <div className="newsletter-mail-full-preview" role="dialog" aria-modal="true" aria-label="뉴스레터 전체 보기"><div className="newsletter-mail-full-preview-dialog"><div className="modal-header"><div><p className="eyebrow">NEWSLETTER PREVIEW</p><h2>뉴스레터 전체 보기</h2></div><button className="icon-button" type="button" onClick={onClose} aria-label="닫기"><X size={20} /></button></div><div className="newsletter-mail-full-preview-body"><NewsletterCopyEditor record={record} selectedContents={selectedContents} onGenerate={() => undefined} onChange={() => undefined} onUpdateBlock={() => undefined} onUpdateClosing={() => undefined} onAttach={() => undefined} onOpenMaterials={() => undefined} onRemoveAttachment={() => undefined} readOnly showToolbar={false} showAttachments={false} /></div><div className="modal-footer"><button className="secondary-button" type="button" onClick={onClose}>닫기</button></div></div></div>;
 }
 
@@ -755,6 +757,7 @@ function ApprovalStep({ record, recipients, onChange }: { record: NewsletterReco
 }
 
 function ReviewConfirm({ note, onChange, onClose, onConfirm }: { note: string; onChange: (value: string) => void; onClose: () => void; onConfirm: () => void }) {
+  useModalClose({ onClose });
   return <div className="modal-backdrop" role="presentation"><div className="send-confirm-modal newsletter-review-confirm" role="dialog" aria-modal="true" aria-labelledby="newsletter-review-confirm-title"><h2 id="newsletter-review-confirm-title">상급자 검토 요청</h2><p>뉴스레터를 검토 대기 상태로 전환하시겠습니까?</p><label>검토 요청 내용 <span>(선택)</span><textarea value={note} onChange={(event) => onChange(event.target.value)} placeholder="검토가 필요한 내용을 입력하세요." /></label><div className="send-confirm-actions"><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" onClick={onConfirm}><ClipboardCheck size={15} /> 검토 요청</button></div></div></div>;
 }
 

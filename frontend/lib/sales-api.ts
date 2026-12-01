@@ -101,8 +101,6 @@ export type SalesPerformance = {
   evidenceSources: Array<{ source_type: string; candidateCount: number; evidenceCount: number }>;
 };
 
-export type SalesEventOption = { eventId: string; eventName: string; eventDate?: string | null };
-
 export function getSalesCandidates(params: Record<string, string | number | boolean | undefined>, signal?: AbortSignal) {
   const query = new URLSearchParams();
   Object.entries(params).forEach(([key, value]) => {
@@ -117,8 +115,4 @@ export function getSalesCandidate(candidateId: string, signal?: AbortSignal) {
 
 export function getSalesPerformance(eventId: string, signal?: AbortSignal) {
   return apiGet<SalesPerformance>(`/sales/performance/${encodeURIComponent(eventId)}`, { signal });
-}
-
-export function getSalesEvents(signal?: AbortSignal) {
-  return apiGet<SalesEventOption[]>("/events", { signal });
 }

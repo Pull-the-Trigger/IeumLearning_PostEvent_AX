@@ -61,9 +61,22 @@ def note_for_screen(n):
     return {k: n.get(k) for k in keys if n.get(k)}
 
 
-def build_personal_content():
+def _until(profile, as_of):
+    """as_of(YYYY-MM-DD) 이후 날짜의 참가·설문·후속 연락 기록을 뺀 프로필 사본."""
+    p = dict(profile)
+    p["events"] = [e for e in p.get("events", []) if (e.get("event_date") or "9999") <= as_of]
+    p["surveys"] = [s for s in p.get("surveys", []) if (s.get("response_date") or "9999") <= as_of]
+    p["interactions"] = [i for i in p.get("interactions", []) if (i.get("contact_date") or "9999") <= as_of]
+    return p
+
+
+def build_personal_content(as_of=None):
+    """as_of(YYYY-MM-DD, 선택): 그 날 이후의 글(contents.csv)·참가·설문·후속 연락·맞춤 메일 기록을 빼고 계산 (홈 /dashboard 용).
+    None 이면 전체 기록 (/personal-content 응답, 기존과 같음). 외부 글(content_notes.json)은 as_of 와 상관없이 붙인다."""
     notes = load_notes()
     contents = _csv("contents.csv")
+    if as_of:
+        contents = [a for a in contents if (a.get("published_date") or "9999") <= as_of]
     # 외부 글: content_notes.json 의 external 항목을 과제 글과 같은 모양으로 붙인다 (주제·대상 독자로 똑같이 추천)
     for n in notes.values():
         if n.get("external") and n.get("title") and n.get("topic"):
@@ -73,12 +86,16 @@ def build_personal_content():
     events = {e["event_id"]: e for e in _csv("events.csv")}
     rules = json.loads((ROOT / "backend" / "pre_question" / "question_map.json").read_text(encoding="utf-8"))["rules"]
     profiles = json.loads((PROCESSED / "profiles.json").read_text(encoding="utf-8"))
+    if as_of:
+        profiles = [_until(p, as_of) for p in profiles]
     sent = {}  # 맞춤 메일에서 이미 보낸 글: email → {content_id}
     sales = set()  # 맞춤 메일에서 영업으로 넘어간 사람 (B06)
     mails_path = ROOT / "out" / "custom_mails.csv"
     if mails_path.exists():
         with open(mails_path, encoding="utf-8-sig", newline="") as f:
             for m in csv.DictReader(f):
+                if as_of and (m.get("send_by") or "9999")[:10] > as_of:
+                    continue
                 if m.get("article"):
                     sent.setdefault(m["email"].strip().lower(), set()).add(m["article"].split(" ")[0])
                 if m.get("branch") == "SALES":

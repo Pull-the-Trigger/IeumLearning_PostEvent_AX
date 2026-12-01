@@ -1,0 +1,75 @@
+{
+  "_설명": "회사 조직 기준(부서 5개·직무 7개). 맞춤 메일·맞춤 콘텐츠·문의 처리가 같이 씀. 읽기: backend/config/org.py, 설명: docs/org-standard.md",
+  "departments": [
+    {
+      "name": "마케팅",
+      "handles": ["행사", "발행 콘텐츠", "자료 요청", "수신 동의"],
+      "merged_from": ["마케팅팀", "콘텐츠팀"]
+    },
+    {
+      "name": "영업",
+      "handles": ["도입", "견적", "미팅", "비용"],
+      "merged_from": ["영업팀"]
+    },
+    {
+      "name": "교육",
+      "handles": ["과정", "커리큘럼", "수강 일정", "실습 환경", "참석 확인서"],
+      "merged_from": ["교육기획팀", "교육운영팀"]
+    },
+    {
+      "name": "기술지원",
+      "handles": ["API", "시스템 연동", "이용 중 오류"],
+      "merged_from": ["기술개발팀", "고객지원팀", "개발팀"]
+    },
+    {
+      "name": "경영지원",
+      "handles": ["증빙", "세금계산서", "결제", "환불", "계약", "개인정보"],
+      "merged_from": ["경영지원팀", "재무·회계팀", "법무·보안팀"]
+    }
+  ],
+  "default_department": "마케팅",
+  "deadline": {
+    "_설명": "문의 처리 기한 규칙. 영업일 = 주말·holidays 제외. 프론트 frontend/lib/inquiry-data.ts 에 같은 값을 상수로 둠",
+    "inquiry_late_business_days": 3,
+    "inquiry_overdue_business_days": 7,
+    "department_reply": "요청할 때 직접 고름 (필수, 기본값 없음)",
+    "holidays": []
+  },
+  "roles": [
+    {
+      "name": "경영진",
+      "titles": ["대표", "대표이사", "부사장", "전무", "상무", "경영기획실장", "경영지원본부장"],
+      "important": true
+    },
+    {
+      "name": "HR",
+      "titles": ["인사팀장", "인사 담당 과장", "HR팀장", "조직문화팀장"],
+      "important": false
+    },
+    {
+      "name": "교육",
+      "titles": ["교육팀장", "교육 담당 과장", "HRD 파트장"],
+      "important": false
+    },
+    {
+      "name": "DX·AX",
+      "titles": ["DX추진팀장", "데이터 분석가", "데이터팀장"],
+      "important": false
+    },
+    {
+      "name": "IT",
+      "titles": ["IT팀장"],
+      "important": false
+    },
+    {
+      "name": "개발",
+      "titles": ["개발팀장", "개발자", "선임 개발자", "CTO"],
+      "important": false
+    },
+    {
+      "name": "현업",
+      "titles": ["프로덕트 매니저", "영업기획팀장", "생산기술팀 과장", "공장장", "기획팀 차장"],
+      "important": false
+    }
+  ]
+}

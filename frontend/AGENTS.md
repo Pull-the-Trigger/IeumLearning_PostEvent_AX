@@ -106,7 +106,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 | 헤더·사이드바·셸 | [app-shell.tsx](./components/app-shell.tsx), [header.tsx](./components/header.tsx), [sidebar.tsx](./components/sidebar.tsx) |
 | 메뉴 설정 | [navigation.ts](./lib/navigation.ts). 사이드바와 홈 업무 카드의 상위 메뉴 명칭·아이콘 기준으로 재사용한다. |
 | 섹션 헤더 | [section-header.tsx](./components/section-header.tsx). 대시보드 섹션의 제목·설명·전체 보기 링크에 사용한다. 메일 페이지의 번호형 헤더는 [thank-you-mail-page.tsx](./components/thank-you-mail-page.tsx)의 `CardTitle` 구조를 따른다. |
-| 업무 요약 카드 | [task-summary-card.tsx](./components/task-summary-card.tsx). [dashboard-home.tsx](./components/dashboard-home.tsx)의 `taskGroups`와 연결한다. |
+| 업무 요약 카드 | 홈 화면 전용 컴포넌트는 [dashboard-home.tsx](./components/dashboard-home.tsx) 안에 있다. |
 | 상태 표시 | [status-text.tsx](./components/status-text.tsx)의 `StatusText`와 `StatusTone`을 사용한다. |
 | 빈 상태 | [empty-state.tsx](./components/empty-state.tsx)의 `EmptyState`를 사용한다. |
 | 테이블·페이지네이션 | 현재 전용 테이블 클래스(`recipient-table`, `pagination`)가 [globals.css](./app/globals.css)에 정의되어 있다. 별도 공통 Table 컴포넌트로 추상화되어 있다고 가정하지 말고 기존 JSX 구조를 확인한다. |

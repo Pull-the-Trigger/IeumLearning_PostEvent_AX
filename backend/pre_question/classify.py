@@ -5,13 +5,20 @@
 3. 그 밖의 표현은 AI가 '뜻'으로 판단 — 19개 질문을 예시로 보여 주고, 기준은 '답의 재료가 어디 있나'
    AI 확신이 낮거나 키가 없으면 STAFF(담당자)
 같은 질문은 한 번만 AI에 묻는다 (캐시).
+OPENAI_API_KEY·OPENAI_MODEL: 환경 변수 → 루트 .env 순서 (backend/db/conn.py read_env, 빈 값은 없는 것으로 → 모델 기본값)
 """
 import json
-import os
 import re
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from backend.db.conn import read_env  # noqa: E402
+
+DEFAULT_MODEL = "gpt-5.4-mini"
 RULES = json.loads((HERE / "question_map.json").read_text(encoding="utf-8"))["rules"]
 BRANCHES = ["SALES", "ARTICLE", "STAFF", "FACT", "NONE"]
 MIN_CONF = 0.6
@@ -54,20 +61,20 @@ def classify(question: str, use_llm: bool = True) -> dict:
         # 사전 문장과 거의 같은 길이일 때만 바로 분류. 더 길면 다른 질문이 섞였을 수 있어 AI가 본다
         if r["match"] in q and len(q) <= len(r.get("example", r["match"])) + 8:
             return {"branch": r["branch"], "reason": r["why"], "source": "map"}
-    if not use_llm or not os.getenv("OPENAI_API_KEY"):
+    if not use_llm or not read_env("OPENAI_API_KEY"):
         return {"branch": "STAFF", "reason": "질문 사전에 없음 → 담당자 (AI 미사용)", "source": "default"}
     if q in _cache:
         return _cache[q]
     from openai import OpenAI, AuthenticationError
     try:
-        resp = OpenAI().chat.completions.create(
-            model=os.getenv("OPENAI_MODEL", "gpt-5.4-mini"),
+        resp = OpenAI(api_key=read_env("OPENAI_API_KEY")).chat.completions.create(
+            model=read_env("OPENAI_MODEL") or DEFAULT_MODEL,
             messages=[{"role": "system", "content": SYSTEM + "\n\n" + _examples()},
                       {"role": "user", "content": q}],
             response_format={"type": "json_schema",
                              "json_schema": {"name": "pre_question", "strict": True, "schema": SCHEMA}})
     except AuthenticationError:
-        k = os.getenv("OPENAI_API_KEY", "")
+        k = read_env("OPENAI_API_KEY") or ""
         raise SystemExit(f"\n[API 키 오류] OpenAI가 키를 거절했어요 (끝 4자리 …{k[-4:]}). "
                          ".env의 키를 다시 복사해 넣었는지, 키가 삭제·만료되지 않았는지 확인하세요.")
     out = json.loads(resp.choices[0].message.content)

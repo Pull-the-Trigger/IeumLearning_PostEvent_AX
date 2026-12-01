@@ -21,7 +21,6 @@
 import argparse
 import csv
 import json
-import os
 import sys
 from collections import Counter
 from datetime import date, timedelta
@@ -39,15 +38,6 @@ def read(name):
         return list(csv.DictReader(f))
 
 
-def load_env():
-    env = ROOT / ".env"
-    if env.exists():
-        for line in env.read_text(encoding="utf-8-sig").splitlines():
-            if "=" in line and not line.strip().startswith("#"):
-                k, v = line.split("=", 1)
-                os.environ[k.strip()] = v.strip().strip('"').strip("'")  # .env가 컴퓨터 환경변수보다 우선
-
-
 def add_business_days(d, n):
     while n:
         d += timedelta(days=1)
@@ -57,8 +47,7 @@ def add_business_days(d, n):
 
 
 def main(out_stem):
-    load_env()
-    from classify import classify  # .env를 읽은 뒤에 불러온다
+    from classify import classify  # OPENAI_* 는 classify 가 read_env 로 읽음 (환경 변수 → .env, 11/30)
     events = {e["event_id"]: e for e in read("events.csv")}
     parts = [p for p in read("participation.csv") if p["attended"] == "Y" and p.get("is_test") != "True"]
     surveys = read("surveys.csv")

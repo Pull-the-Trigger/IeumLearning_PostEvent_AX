@@ -15,14 +15,24 @@
 """
 import re
 import sqlite3
-from datetime import datetime
+from datetime import date, datetime
 
 from fastapi import HTTPException
 
 from backend.db import conn
 from backend.db.conn import connect
+from backend.inquiry.rules import add_business_days
 
 SCHEDULE_FORMAT = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
+PERSONAL_MAIL_BUSINESS_DAYS = 7   # 맞춤 메일 발송 기한 = 행사 다음 날부터 영업일 7일째 (REQ-A16, 팀 결정으로 3 → 7영업일로 변경)
+
+
+def personal_mail_deadline(event_date):
+    """맞춤 메일 발송 기한 날짜 (date). 영업일 = 주말·org.json deadline.holidays 제외 (문의 처리와 같은 backend/inquiry/rules.add_business_days).
+    예: 9/10(목) → 9/21(월). /personal-mail · /thanks · 홈(/dashboard) 공통. 그날 23:59 까지는 기한 안 (지남 = 다음 날부터)."""
+    if not event_date:
+        return None
+    return add_business_days(date.fromisoformat(event_date[:10]), PERSONAL_MAIL_BUSINESS_DAYS)
 
 
 def now_str():
@@ -60,7 +70,7 @@ def load_rows(con, mail_type, event_id=None):
     """초안 + 승인 기록. event_id 가 없으면 그 종류의 전체 초안."""
     sql = """
         SELECT d.*, a.status AS a_status, a.body_hash AS a_body_hash,
-               a.approved_at, a.scheduled_at, a.sent_at
+               a.approved_at, a.approved_by, a.scheduled_at, a.sent_at
         FROM mail_drafts d
         LEFT JOIN mail_approvals a ON a.draft_id = d.draft_id
         WHERE d.mail_type = ?
@@ -96,13 +106,22 @@ def event_state(rows, now):
     if sent:
         out["status"] = "sent"
         out["sentAt"] = min(r["sent_at"] or r["scheduled_at"] for r in sent)
+        _approved_by(out, rows)
         return out
     if any(s == "none" or invalid for s, invalid in states):
         out["status"] = "review"
         return out
     out["status"] = "scheduled"
     out["scheduledAt"] = min((r["scheduled_at"] for r in rows if r["scheduled_at"]), default=None)
+    _approved_by(out, rows)
     return out
+
+
+def _approved_by(out, rows):
+    """승인한 사람 (그 행사 승인 기록의 approved_by, 예전 기록이면 없음)."""
+    who = next((r.get("approved_by") for r in rows if r.get("approved_by")), None)
+    if who:
+        out["approvedBy"] = who
 
 
 def recipient(row, now):
@@ -112,8 +131,9 @@ def recipient(row, now):
             "approvalStatus": st, "approvalInvalid": invalid}
 
 
-def approve(con, mail_type, event_id, mode, scheduled_at=None, excluded_emails=(), now=None):
-    """행사 단위 승인. 그 행사의 기존 승인 기록은 새 승인으로 덮어씀. 돌려주는 값: warnings 목록."""
+def approve(con, mail_type, event_id, mode, scheduled_at=None, excluded_emails=(), now=None, approved_by=None):
+    """행사 단위 승인. 그 행사의 기존 승인 기록은 새 승인으로 덮어씀. 돌려주는 값: warnings 목록.
+    approved_by: 승인한 사람 이름 (backend/app/users.py current_user_name). 없으면 NULL."""
     now = now or now_str()
     if mode not in ("now", "scheduled"):
         raise HTTPException(400, "mode 는 'now' 또는 'scheduled' 입니다.")
@@ -157,9 +177,9 @@ def approve(con, mail_type, event_id, mode, scheduled_at=None, excluded_emails=(
             else:
                 values = ("scheduled", sched, None)
             con.execute(
-                "INSERT INTO mail_approvals (draft_id, status, body_hash, approved_at, scheduled_at, sent_at)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                [r["draft_id"], values[0], r["body_hash"], now, values[1], values[2]])
+                "INSERT INTO mail_approvals (draft_id, status, body_hash, approved_at, scheduled_at, sent_at, approved_by)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [r["draft_id"], values[0], r["body_hash"], now, values[1], values[2], approved_by])
         con.execute("COMMIT")
     except BaseException:
         con.execute("ROLLBACK")

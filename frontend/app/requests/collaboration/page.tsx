@@ -1,2 +1,4 @@
-import { CollaborationPage } from "@/components/collaboration-page";
-export default function Page() { return <CollaborationPage />; }
+import { Suspense } from "react";
+import { DepartmentInboxPage } from "@/components/department-inbox-page";
+
+export default function Page() { return <Suspense><DepartmentInboxPage /></Suspense>; }

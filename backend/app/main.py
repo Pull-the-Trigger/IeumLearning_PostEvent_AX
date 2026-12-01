@@ -15,24 +15,44 @@ from datetime import date
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
+from backend.app import mail_approvals
 from backend.app.audience import role_of, router as audience_router  # 직함 사전은 audience.py 한 곳에서
-from backend.app.personal_content import router as personal_content_router
-from backend.app.personal_mail import router as personal_mail_router
-from backend.app.thanks import router as thanks_router
-from backend.app.sales import router as sales_router
+from backend.app.dashboard import router as dashboard_router
+from backend.app.department_replies import router as department_replies_router
+from backend.app.department_requests import router as department_requests_router
+from backend.app.inquiries import router as inquiries_router
 from backend.app.newsletter_audience import router as newsletter_audience_router
-from backend.app.newsletter_keywords import router as newsletter_keywords_router
-from backend.app.newsletter_title import router as newsletter_title_router
 from backend.app.newsletter_content import router as newsletter_content_router
 from backend.app.newsletter_copy import router as newsletter_copy_router
-from backend.app import mail_approvals
+from backend.app.newsletter_keywords import router as newsletter_keywords_router
+from backend.app.newsletter_title import router as newsletter_title_router
+from backend.app.personal_content import router as personal_content_router
+from backend.app.personal_mail import _split_case_id, event_summaries, router as personal_mail_router, sync_personal_requests
+from backend.app.sales import router as sales_router
+from backend.app.thanks import router as thanks_router
+from backend.app.uploads import router as uploads_router
 from backend.db.conn import connect, demo_today, read_env, today
+from backend.inquiry import department_requests as dept_rules
+from backend.inquiry import rules as inquiry_rules
 
 DEFAULT_CORS_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 ADOPTION_LABEL = {"Y": "예", "REVIEW": "검토 중", "N": "아니오"}  # 설문 Q6 (화면 설문 선택지)
 YES_NO_LABEL = {"Y": "예", "N": "아니오"}                         # 설문 Q7
 
 today()  # DEMO_TODAY 형식이 틀리면 서버 시작 때 바로 오류
+
+
+def _ensure_schema():
+    """기존 DB 에 새 표·칸 추가 (backend/db/event_data.py ensure_schema). DB 가 아직 없으면 건너뜀."""
+    from backend.db.event_data import ensure_schema
+    con = connect()
+    try:
+        ensure_schema(con)
+    finally:
+        con.close()
+
+
+_ensure_schema()
 
 
 def cors_origins():
@@ -42,12 +62,17 @@ def cors_origins():
 
 
 app = FastAPI(title="이음러닝 데이터 관리 API", description="데이터 관리 화면용 API (조회 GET, 감사 메일 승인 POST · 인증 없음 · 로컬 개발·시연용)")
-app.add_middleware(CORSMiddleware, allow_origins=cors_origins(), allow_methods=["GET", "POST"], allow_headers=["*"], allow_private_network=True)
+app.add_middleware(CORSMiddleware, allow_origins=cors_origins(), allow_methods=["GET", "POST", "PUT"], allow_headers=["*"], allow_private_network=True)
 app.include_router(personal_mail_router)  # 개인 맞춤 메일 화면 (backend/app/personal_mail.py)
 app.include_router(personal_content_router)  # 개인 맞춤 콘텐츠 화면 (backend/app/personal_content.py)
 app.include_router(audience_router)  # 뉴스레터 수신 대상 + 직함 사전 (backend/app/audience.py)
 app.include_router(thanks_router)  # 감사 메일 승인 (backend/app/thanks.py)
+app.include_router(uploads_router)  # 참석 명단·설문 응답 업로드, 설문 응답 가져오기 (backend/app/uploads.py)
+app.include_router(dashboard_router)  # 홈 화면 집계 (backend/app/dashboard.py)
 app.include_router(sales_router)  # 영업 후보 조회 및 행사별 성과 집계 (backend/app/sales.py)
+app.include_router(inquiries_router)  # 문의 답변 화면 (backend/app/inquiries.py)
+app.include_router(department_requests_router)  # 부서별 요청함 (backend/app/department_requests.py)
+app.include_router(department_replies_router)  # 부서 회신 모아보기 (backend/app/department_replies.py)
 
 
 app.include_router(newsletter_audience_router)
@@ -334,7 +359,15 @@ def events():
 
 @app.get("/event-performance/{event_id}")
 def event_performance(event_id: str):
-    """행사성과 확인 화면의 01~03 영역에 필요한 DB 집계와 원자료를 반환합니다."""
+    """행사성과 확인 화면의 01~03 영역에 필요한 DB 집계와 원자료를 반환합니다.
+
+    후속 연락 숫자 (followup_numbers, 각 화면과 같은 규칙 함수):
+      salesInquiryCount  부서 요청 중 영업 문의로 집계(sales_lead = 1)한 문의·맞춤 메일 건 수 (여러 부서가 체크해도 1건)
+      followupStats.personalMail        {targetCount, sentCount, overdueCount} 또는 null(참석 명단 업로드 전·행사 전)
+      followupStats.inquiries           {totalCount(답변 불필요 제외), answeredCount, lateCount, overdueCount}
+      followupStats.departmentRequests  {totalCount(이관됨 제외), repliedCount, checkingCount, overdueCount}
+    표를 읽지 못하면 그 값만 null.
+    """
     event_rows = query("""
         SELECT event_id AS eventId, event_name AS eventName, event_date AS eventDate,
                event_type AS eventType, applied_count AS appliedCount,
@@ -459,7 +492,69 @@ def event_performance(event_id: str):
           AND p.attended = 'Y'
         ORDER BY p.source_row
     """, (event_id,))
+    event.update(followup_numbers(event_id))
     return event
+
+
+def _request_event(row, inquiry_event):
+    """부서 요청의 행사: 문의 건은 inquiries.event_id, 맞춤 메일 건은 case_id 'PM-<행사>-<이메일>'의 행사."""
+    if row["inquiry_id"]:
+        return inquiry_event.get(row["inquiry_id"])
+    split = _split_case_id(row["case_id"])
+    return split[0] if split else None
+
+
+def _personal_mail_numbers(con, event_id, t, now):
+    """맞춤 메일 (/personal-mail·홈과 같은 event_summaries). 작성 대기(명단 업로드 전·행사 전)면 None.
+    overdueCount = 발송 기한(mail_approvals.personal_mail_deadline)이 지났는데 아직 안 보낸 건 (늦게 보낸 건은 안 셈)."""
+    try:
+        s = next((x for x in event_summaries(con, t, now) if x["eventId"] == event_id), None)
+    except HTTPException:
+        return None
+    if not s or s["status"] == "draft":
+        return None
+    return {"targetCount": s["finalCount"], "sentCount": s["sentCount"],
+            "overdueCount": s["pendingCount"] if s["sendByPassed"] else 0}
+
+
+def followup_numbers(event_id):
+    """행사 성과 화면의 후속 연락 숫자 (후속 연락 완료 지표·05 표·영업 문의 집계)."""
+    t, now = today(), mail_approvals.now_str()
+    try:
+        con = mail_approvals.open_db()
+    except HTTPException:
+        return {"salesInquiryCount": None, "followupStats": {"personalMail": None, "inquiries": None, "departmentRequests": None}}
+    try:
+        sync_personal_requests(con)  # 예약 시각이 지난 맞춤 메일의 부서 요청 (/dashboard·요청함과 같은 숫자)
+        personal = _personal_mail_numbers(con, event_id, t, now)
+        try:
+            all_inquiries = con.execute("SELECT inquiry_id, event_id, received_at, status FROM inquiries").fetchall()
+            requests = con.execute("SELECT * FROM department_requests").fetchall()
+        except sqlite3.OperationalError:
+            return {"salesInquiryCount": None, "followupStats": {"personalMail": personal, "inquiries": None, "departmentRequests": None}}
+    finally:
+        con.close()
+
+    rules = inquiry_rules.deadline_rules()
+    mine = [r for r in all_inquiries if r["event_id"] == event_id]
+    deadlines = Counter(inquiry_rules.deadline_of(date.fromisoformat(r["received_at"][:10]), t, r["status"], rules) for r in mine)
+    inquiry_event = {r["inquiry_id"]: r["event_id"] for r in all_inquiries}
+    event_requests = [r for r in requests if _request_event(r, inquiry_event) == event_id]
+    live = dept_rules.active(event_requests)
+    sales_cases = {("inquiry", r["inquiry_id"]) if r["inquiry_id"] else ("case", r["case_id"]) for r in event_requests if r["sales_lead"]}
+    return {
+        "salesInquiryCount": len(sales_cases),
+        "followupStats": {
+            "personalMail": personal,
+            "inquiries": {"totalCount": sum(r["status"] != "no_reply" for r in mine),
+                          "answeredCount": sum(r["status"] == "answered" for r in mine),
+                          "lateCount": deadlines["late"], "overdueCount": deadlines["overdue"]},
+            "departmentRequests": {"totalCount": len(live),
+                                   "repliedCount": sum(r["status"] == "replied" for r in live),
+                                   "checkingCount": sum(r["status"] == "checking" for r in live),
+                                   "overdueCount": sum(dept_rules.overdue(r, t) for r in live)},
+        },
+    }
 
 
 @app.get("/customers")
