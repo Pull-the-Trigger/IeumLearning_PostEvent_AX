@@ -345,13 +345,15 @@ export function PersonalMailPage() {
       <aside className="mail-card personal-people" aria-label="받는 사람">
         <div className="personal-people-chips-row">
           <div className="thank-you-chips" role="group" aria-label="상태로 보기">{(["all", "important", "review", "sent"] as TypeFilter[]).map((type) => <button key={type} type="button" className={typeFilter === type ? "active" : ""} aria-pressed={typeFilter === type} onClick={() => setTypeFilter(type)}>{TYPE_LABEL[type]} <span>{typeCount(type)}</span></button>)}</div>
-          {filtered && <button className="icon-button personal-filter-reset" type="button" onClick={resetFilters} aria-label="필터 초기화" title="필터 초기화"><RotateCcw size={15} /></button>}
         </div>
         <div className="personal-people-filters">
           <select className="select-sm" value={branchFilter} onChange={(e) => setBranchFilter(e.target.value as BranchFilter)} aria-label="답변 방식"><option value="all">답변 방식 전체</option>{branchFilters.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
           <select className="select-sm" value={topicFilter} onChange={(e) => setTopicFilter(e.target.value)} aria-label="질문 유형"><option value="all">질문 유형 전체</option>{questionTypes.map(([id, label]) => <option key={id} value={id}>{id} {label}</option>)}<option value="none">질문 없음</option></select>
         </div>
-        <div className="search-input"><Search size={16} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="이름, 회사, 질문 검색" aria-label="받는 사람 검색" /></div>
+        <div className="personal-people-search-row">
+          <div className="search-input"><Search size={16} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="이름, 회사, 질문 검색" aria-label="받는 사람 검색" /></div>
+          <button className="icon-button personal-filter-reset" type="button" onClick={resetFilters} disabled={!filtered} aria-label="필터 초기화" title="필터 초기화"><RotateCcw size={15} /></button>
+        </div>
         {visible.length > 0 && <label className="personal-people-checkall"><input type="checkbox" checked={allChecked} ref={(el) => { if (el) el.indeterminate = someChecked && !allChecked; }} onChange={toggleAllChecked} disabled={busy || selectable.length === 0} /> 전체 선택</label>}
         {visible.length === 0 ? <div className="personal-people-empty"><EmptyState message="조건에 맞는 사람이 없습니다." /><button className="text-button" type="button" onClick={resetFilters}>초기화</button></div> : <ul className="personal-people-list">{visible.map((person) => {
           const st = personStatus(person);
@@ -409,7 +411,9 @@ export function PersonalMailPage() {
     </div>}
 
     <section className="thank-you-approval-bar personal-send-bar" aria-label="승인·발송">
-      {eventNotice?.area === "bar" && <NoticeBanner notice={eventNotice} />}
+      {event.status === "sent" ? eventNotice?.area === "bar" && <NoticeBanner notice={eventNotice} />
+        /* 안내 자리를 늘 비워 둬서 안내가 떠도 바 높이·버튼 위치가 그대로 (한 줄, 넘치면 말줄임 + 마우스를 올리면 전체) */
+        : <div className="personal-bar-notice" title={eventNotice?.area === "bar" ? eventNotice.lines.join(" ") : undefined}>{eventNotice?.area === "bar" && <NoticeBanner notice={eventNotice} />}</div>}
       {event.status === "sent" ? <div className="thank-you-bar-row">
         <dl className="thank-you-bar-facts"><div><dt>발송 일시</dt><dd>{event.sentSource === "record" ? `${md(event.sentAt)} · 기존 발송 기록` : mdTime(event.sentAt)}</dd></div><div><dt>받는 사람</dt><dd>{event.sentCount}명</dd></div></dl>
         <div className="thank-you-bar-actions"><button className="secondary-button" type="button" disabled><Send size={15} /> 지금 발송</button><button className="primary-button" type="button" disabled><CalendarCheck size={15} /> 예약 발송</button></div>
@@ -425,9 +429,8 @@ export function PersonalMailPage() {
             {overdue && <span className="thank-you-danger-text personal-bar-alert"><AlertCircle size={14} aria-hidden="true" /> 발송 기한({sendByDate})이 지났어요</span>}
           </div>
           <div className="personal-bar-approve-actions">
-            {event.approvedCount > 0 && <button className="secondary-button" type="button" onClick={() => run("bar", () => unapprovePersonalMailAll(event.eventId), (d) => [`${d.result?.unapproved ?? 0}건 승인을 취소했어요.`])} disabled={busy}><RotateCcw size={15} /> 승인 취소 {event.approvedCount}건</button>}
+            <button className="secondary-button" type="button" onClick={() => run("bar", () => unapprovePersonalMailAll(event.eventId), (d) => [`${d.result?.unapproved ?? 0}건 승인을 취소했어요.`])} disabled={busy || event.approvedCount === 0}><RotateCcw size={15} /> 승인 취소 {event.approvedCount}건</button>
             <button className="secondary-button" type="button" onClick={approveSelected} disabled={busy || checkedApprovable.length === 0}><Check size={15} /> 선택 승인 {checkedApprovable.length}건</button>
-            {checkedApprovable.length === 0 && leftCount > 0 && <small className="personal-bar-hint">목록에서 승인할 메일을 골라 주세요</small>}
           </div>
         </div>
         <div className="personal-bar-zone personal-bar-send" role="group" aria-label="발송">
