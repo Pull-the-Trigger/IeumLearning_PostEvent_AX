@@ -1319,3 +1319,11 @@ section { margin-bottom: 34px; }
   .newsletter-step::after { left: calc(50% + 14px); width: calc(100% - 28px); }
   .newsletter-recommendation-grid { grid-template-columns: 1fr; }
 }
+/* 개인 맞춤 콘텐츠: 메일 문장 출처·검수 표시 (personal-content-page StoryNotice) */
+.personal-content-story-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
+.personal-content-story-notice .story-chip { padding: 3px 8px; color: var(--muted); font-size: 11px; background: rgba(155,169,189,.08); border: 1px solid var(--border); border-radius: 999px; }
+.personal-content-story-notice .story-external { color: var(--accent); border-color: rgba(145,181,255,.4); }
+.personal-content-story-notice .story-warn { color: var(--warning); border-color: rgba(251,191,119,.4); }
+.personal-content-story-notice .story-ok { color: var(--complete); border-color: rgba(110,231,183,.4); }
+.personal-content-story-notice details { width: 100%; color: var(--muted); font-size: 11px; }
+.personal-content-story-notice details p { margin: 4px 0 0; line-height: 1.5; }
