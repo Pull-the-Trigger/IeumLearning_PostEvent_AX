@@ -233,8 +233,15 @@ export function ThankYouMailPage() {
   const templateNotice = notice?.eventId === event.eventId && notice.area === "template" ? notice : null;
   const settingsNotice = notice?.eventId === event.eventId && notice.area === "settings" ? notice : null;
   const summaryNotice = notice?.eventId === event.eventId && (notice.area === "upload" || notice.area === "sync") ? notice : null;
-  const canApprove = !!detail && event.status === "review" && !busy && finalCount > 0;
+  // 저장된 링크가 비어 있으면 승인·발송을 막음 (서버도 409)
+  const linkMissing = !savedSettings ? null : !savedSettings.surveyUrl.trim() ? "설문 링크를 넣어 주세요" : savedSettings.slidesShared && !savedSettings.slidesUrl.trim() ? "발표 자료 링크를 넣어 주세요" : null;
+  const canApprove = !!detail && event.status === "review" && !busy && finalCount > 0 && !linkMissing;
   const stageBadges = <><StatusText tone={STAGE_TONE[stage]}>{STAGE_LABEL[stage]}</StatusText>{overdue && <StatusText tone="danger">기한 지남</StatusText>}</>;
+
+  function openLinkSettings() {
+    setMailTab("links");
+    document.getElementById("thank-you-mail-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
   function selectEvent(id: string) {
     setNotice(null);
@@ -479,7 +486,7 @@ export function ThankYouMailPage() {
         </div>
       </div>
 
-      <section className="mail-card thank-you-mail-card">
+      <section className="mail-card thank-you-mail-card" id="thank-you-mail-card">
         {templateNotice && <NoticeBanner notice={templateNotice} />}
         {settingsNotice && <NoticeBanner notice={settingsNotice} />}
         <div className="card-heading"><div className="thank-you-card-title"><h2>메일 내용</h2>{textDirty && <StatusText tone="warning">저장 안 됨</StatusText>}</div><StatusText tone="muted">{template?.customized ? `이 행사용 문안${template.updatedAt ? ` · ${shortTime(template.updatedAt)} 저장` : ""}` : "기본 문안"}</StatusText></div>
@@ -495,6 +502,7 @@ export function ThankYouMailPage() {
 
       <section className="thank-you-approval-bar" aria-label="발송 승인">
         {approvalNotice && <NoticeBanner notice={approvalNotice} />}
+        {linkMissing && event.status === "review" && <div className="info-banner thank-you-link-missing"><AlertTriangle size={16} /><span>{linkMissing}</span><button className="text-button" type="button" onClick={openLinkSettings}>자료·설문 링크 ›</button></div>}
         {event.status === "review" ? <>
           <div className="thank-you-bar-row">
             <div className="thank-you-bar-count"><strong>최종 발송 {finalCount}명</strong>{overdue && <span className="thank-you-danger-text thank-you-bar-alert"><span className="history-icon thank-you-alert-icon" aria-hidden="true"><AlertCircle size={16} /></span><span>발송 기한({md(event.sendBy)})이 지났어요<br />확인 후 바로 보내 주세요</span></span>}</div>

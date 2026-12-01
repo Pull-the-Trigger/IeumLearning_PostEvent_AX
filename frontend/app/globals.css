@@ -2033,3 +2033,7 @@ button:disabled .ai-mark { color: var(--icon-muted); }
 .survey-analysis-action.has-result .text-button { min-height: 0; padding: 0; color: var(--accent); font-size: 13px; }
 .survey-analysis-action.has-result .text-button:disabled { color: var(--icon-muted); }
 .event-performance-analysis-backdrop ~ .confirmation-backdrop { z-index: 1500; }
+
+/* 감사 메일: 링크가 비어 승인할 수 없을 때의 안내 */
+.thank-you-page .thank-you-approval-bar > .info-banner.thank-you-link-missing { margin: 0 0 16px; font-size: 13px; }
+.thank-you-link-missing .text-button { min-height: 0; margin-left: auto; padding: 0; color: var(--accent); font-size: 13px; }
