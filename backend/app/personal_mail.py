@@ -34,20 +34,19 @@ from pydantic import BaseModel
 from backend.app import mail_approvals as ma
 from backend.app.thanks import load_uploads
 from backend.app.users import current_user_name
+from backend.config import org
 from backend.db.conn import ROOT, body_hash, read_env, today
+from backend.inquiry import rules as inquiry_rules
 from backend.pre_question.plan_followups import EXEC_TITLES
 
 router = APIRouter()
 
 INDIVIDUAL = "한 통씩 승인"   # CSV approval 값 (화면 표시는 '중요')
-BRANCH_LABEL = {   # 화면 이름. SALES·STAFF 는 같은 '담당자 연결' (부서 기본값으로 구분: SALES 영업팀, STAFF 콘텐츠팀)
+BRANCH_LABEL = {   # 화면 이름. SALES·STAFF 는 같은 '담당자 연결' (부서 기본값으로 구분: _request_default)
     "SALES": "담당자 연결", "ARTICLE": "글 안내", "STAFF": "담당자 연결",
     "CUSTOM_TOPIC": "관심 글 추천", "THANKS_ONLY": "감사 메일만",
 }
 CONFIG_PATH = Path(__file__).resolve().parent / "personal_mail_config.json"
-DEPARTMENTS = ["마케팅팀", "영업팀", "콘텐츠팀", "개발팀"]   # frontend/DESIGN_RULES.md 2-2
-REQUEST_DEFAULT = {"SALES": ("영업팀", True), "STAFF": ("콘텐츠팀", True),   # 답변 방식 → (부서, 요청함에 보낼지)
-                   "ARTICLE": ("콘텐츠팀", False), "CUSTOM_TOPIC": ("콘텐츠팀", False)}
 ADOPTION_LABEL = {"Y": "예", "REVIEW": "검토 중", "N": "아니오"}
 YES_NO_LABEL = {"Y": "예", "N": "아니오"}
 VALID_EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
@@ -63,6 +62,26 @@ QUESTION_TOPIC = {
     "전담 조직": "Q06", "인사 평가와 연결": "Q06",
     "경력직 평가 문항": "Q07", "전 직원 대상으로 진단": "Q07",
 }
+
+
+def _request_default(branch, question):
+    """담당자 연결 기본값 (부서, 요청함에 보낼지). 부서는 backend/config/org.json 5개.
+    SALES → 영업 / STAFF → 질문을 문의 처리 추천 부서 규칙(org.json handles)으로 맞춤, 못 찾으면 기본 부서 /
+    그 밖 갈래 → 기본 부서, 요청함에 안 보냄."""
+    if branch == "SALES":
+        return "영업", True
+    if branch == "STAFF":
+        return inquiry_rules.recommend_department("담당자 확인", question or ""), True
+    return org.default_department(), False
+
+
+def _request(st, branch, question):
+    """저장된 요청함 값 + 기본값 → {send, dept, due}. 예전 부서 이름(마케팅팀 등)은 새 이름으로 바꿔 보여 줌 (DB 는 그대로)."""
+    dept_default, send_default = _request_default(branch, question)
+    st = st or {}
+    return {"send": bool(st["request_send"]) if st.get("request_send") is not None else send_default,
+            "dept": org.current_department(st.get("request_dept")) or dept_default,
+            "due": st.get("request_due") or None}
 
 
 def question_topic(question):
@@ -329,7 +348,6 @@ def _recipient(con, ev, email, m, p, st, now, t, cache):
     reason = None if article else (m.get("article_reason") or (m.get("note") if "담당자로 전환" in (m.get("note") or "") else None))
     # 담당자 이름·기한·연락 방식은 화면에 보이지 않음 (CSV·영업 전달 패키지 내부용). 기한은 request.due → DB request_due 에만
     staff = branch in ("SALES", "STAFF")
-    dept_default, send_default = REQUEST_DEFAULT.get(branch, ("콘텐츠팀", False))
     st = st or {}
     evidence = _clean({
         "question": question,
@@ -354,9 +372,7 @@ def _recipient(con, ev, email, m, p, st, now, t, cache):
         "subject": s["subject"], "body": s["body"],
         "sentenceSource": "ai" if (m.get("sentence_source") or "template") != "template" else "template",
         "evidence": evidence, "warnings": _warnings(m),
-        "request": {"send": bool(st["request_send"]) if st.get("request_send") is not None else send_default,
-                    "dept": st.get("request_dept") or dept_default,
-                    "due": st.get("request_due") or m.get("promise_due") or (_send_by(ev) or "")[:10] or None},
+        "request": _request(st, branch, question),
         "validEmail": bool(VALID_EMAIL.match(email)),
     }
 
@@ -405,7 +421,7 @@ def _detail(con, event_id):
                   for email, m, p in pairs] if ready else []
     out["recipients"] = recipients
     out["history"] = _history(pairs, states, event_id, now, _record_day(ev, t)) if ready else []
-    out["departments"] = DEPARTMENTS
+    out["departments"] = org.department_names()
     return out
 
 
@@ -651,8 +667,9 @@ def personal_mail_request(event_id: str, email: str, body: RequestBody):
     """요청함 연결 값 저장 (부서 요청함 화면은 아직 없음, DB 저장만)."""
     def fn(con, ev, mails, states, now):
         e, _ = _person(mails, email)
-        if body.dept not in DEPARTMENTS:
-            raise HTTPException(400, f"부서는 {', '.join(DEPARTMENTS)} 중 하나예요.")
+        names = org.department_names()
+        if body.dept not in names:
+            raise HTTPException(400, f"부서는 {', '.join(names)} 중 하나예요.")
         if body.due and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", body.due):
             raise HTTPException(400, "기한은 'YYYY-MM-DD' 형식으로 보내 주세요.")
         _upsert(con, event_id, e, now, request_send=int(body.send), request_dept=body.dept, request_due=body.due or None)

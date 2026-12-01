@@ -30,6 +30,16 @@ def default_department() -> str:
     return load()["default_department"]
 
 
+def current_department(name: str | None) -> str | None:
+    """부서 이름 → 지금 부서 이름. 지금 이름이면 그대로, 예전 이름(merged_from)이면 새 이름, 모르면 None."""
+    if not name:
+        return None
+    for d in departments():
+        if name == d["name"] or name in d.get("merged_from", []):
+            return d["name"]
+    return None
+
+
 def roles() -> list[dict]:
     """직무 목록(순서 유지): name, titles, important."""
     return load()["roles"]
