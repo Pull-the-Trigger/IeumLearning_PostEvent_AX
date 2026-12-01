@@ -66,6 +66,8 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 | `/events` | 행사 |
 | `POST /events` | 행사 한 건 등록·갱신 (`backend/app/event_registry.py`). 본문 `{eventId?, eventName, eventDate, eventType?, appliedCount?, attendedCount?, thanksMailDate?, surveyCount?, note?}`. `eventId`를 비우면 다음 번호(테스트 행사 번호 E07은 건너뜀). 같은 ID면 보낸 칸만 갱신. 응답 `{eventId, created, warnings}` |
 | `POST /events/upload/preview` · `POST /events/upload` | 00 행사목록 파일 미리보기 → 저장(같은 파일 다시 보냄). 같은 ID는 파일에 있는 열을 갱신. 응답 `rowCount`, `newEvents`, `updatedEvents`, `unchangedEvents`, `columns`, `missingColumns`, `rows`, `errors`, `warnings`, `canSave`. 오류가 한 행이라도 있으면 저장 안 함. 감사 메일 발송일은 `events.thanks_mail_date`·`thanks_mail_sent`에 저장. 저장하면 명단이 있는 행사는 신청·참석 인원을 명단 기준으로, `event_mail_settings` 기본값(`config.json` `links`에 있는 행사만), 후속 연락 기록 연결, 감사 메일 초안까지 맞춤 |
+| `POST /contents/upload/preview` · `POST /contents/upload` | 03 발행글목록 업로드 (`backend/app/data_uploads.py`). 같은 번호(`content_id`)는 갱신, 없으면 추가. 응답 `rowCount`, `newRows`, `updatedRows`, `unchangedRows`, `columns`, `missingColumns`, `errors`, `warnings`, `canSave`. 오류가 한 행이라도 있으면 저장 안 함. 맞춤 콘텐츠·맞춤 메일은 아직 CSV를 읽어 반영되지 않음 |
+| `POST /interactions/upload/preview` · `POST /interactions/upload` | 04 후속연락기록 업로드. 파일에 ID가 없어 (행사 ID, 이름, 회사, 연락일, 방법)이 같으면 메모·결과 갱신, 없으면 다음 번호로 추가. 응답에 `linkedRows`·`unlinkedRows`(참석 명단에서 한 사람으로 찾은/못 찾은 건수) 추가. 등록 전 행사의 기록도 저장하고 나중에 연결 |
 | `/customers` | 고객 (산업군, 신청·참석 횟수, 설문 응답 여부 포함) |
 | `/participation` | 행사별 신청 (행사명, 설문 답, 후속연락 메모 포함) |
 | `/surveys` | 설문 응답 (행사명, 고객 연결 상태 포함) |

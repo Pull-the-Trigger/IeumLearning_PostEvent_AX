@@ -12,3 +12,12 @@ const fileForm = (file: File) => { const form = new FormData(); form.append("fil
 export function createEvent(body: EventInput) { return apiPost<EventCreateResult>("/events", body); }
 export function previewEventsFile(file: File) { return apiPostForm<EventsFilePreview>("/events/upload/preview", fileForm(file)); }
 export function saveEventsFile(file: File) { return apiPostForm<EventsFilePreview>("/events/upload", fileForm(file)); }
+
+/** 03 발행 글 · 04 후속 연락 기록 (같은 기록은 갱신, 없으면 추가) */
+export type RecordsFilePreview = FilePreviewBase & { newRows: number; updatedRows: number; unchangedRows: number };
+export type InteractionsFilePreview = RecordsFilePreview & { linkedRows: number; unlinkedRows: number };
+
+export function previewContentsFile(file: File) { return apiPostForm<RecordsFilePreview>("/contents/upload/preview", fileForm(file)); }
+export function saveContentsFile(file: File) { return apiPostForm<RecordsFilePreview>("/contents/upload", fileForm(file)); }
+export function previewInteractionsFile(file: File) { return apiPostForm<InteractionsFilePreview>("/interactions/upload/preview", fileForm(file)); }
+export function saveInteractionsFile(file: File) { return apiPostForm<InteractionsFilePreview>("/interactions/upload", fileForm(file)); }

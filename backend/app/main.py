@@ -18,6 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.app import mail_approvals
 from backend.app.audience import role_of, router as audience_router  # 직함 사전은 audience.py 한 곳에서
 from backend.app.dashboard import router as dashboard_router
+from backend.app.data_uploads import router as data_uploads_router
 from backend.app.department_replies import router as department_replies_router
 from backend.app.department_requests import router as department_requests_router
 from backend.app.event_registry import router as event_registry_router
@@ -73,6 +74,7 @@ app.include_router(audience_router)  # 뉴스레터 수신 대상 + 직함 사�
 app.include_router(thanks_router)  # 감사 메일 승인 (backend/app/thanks.py)
 app.include_router(uploads_router)  # 참석 명단·설문 응답 업로드, 설문 응답 가져오기 (backend/app/uploads.py)
 app.include_router(event_registry_router)  # 행사 등록·00 행사목록 업로드 (backend/app/event_registry.py)
+app.include_router(data_uploads_router)  # 03 발행 글·04 후속 연락 기록 업로드 (backend/app/data_uploads.py)
 app.include_router(dashboard_router)  # 홈 화면 집계 (backend/app/dashboard.py)
 app.include_router(sales_router)  # 영업 후보 조회 및 행사별 성과 집계 (backend/app/sales.py)
 app.include_router(inquiries_router)  # 문의 답변 화면 (backend/app/inquiries.py)

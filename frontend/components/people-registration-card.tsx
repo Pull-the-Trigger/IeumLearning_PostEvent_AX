@@ -60,7 +60,7 @@ function RegistrationUploadZone({
         multiple
         accept=".xlsx,.xls,.csv"
         aria-label={`${card.title} 파일 선택`}
-        onChange={(event) => onFiles(card.key, [...(event.target.files ?? [])])}
+        onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ""; onFiles(card.key, files); }}
       />
     </div>
   );
@@ -136,7 +136,7 @@ export function PeopleRegistrationCard({
         ))}
       </div>
       <p className="form-help registration-common-note">
-        파일의 컬럼 구조를 검증한 후 등록합니다. 실제 통합 저장 기능은 아직 연동되지 않았습니다.
+        파일의 컬럼 구조를 검증한 후, 미리보기에서 저장합니다.
       </p>
     </section>
   );
