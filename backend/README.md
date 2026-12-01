@@ -140,14 +140,14 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 - 다른 코드에서 기준일·현재 시각 쓰기: `from backend.db.conn import today, now`
 
 ### 시연 초기화
-시연(명단 업로드·승인·가져오기)을 여러 번 반복할 때, DB를 6-2 완료 상태(승인·화면 업로드·설문 시트 연결 없음, E06 참석 명단 없음, 설문 응답 41건)로 되돌립니다.
+시연(명단 업로드·승인·가져오기)을 여러 번 반복할 때, DB를 기준일 9/24 상태(승인·화면 업로드·설문 시트 연결 없음, E06 행사·명단·설문 없음, 설문 응답 41건)로 되돌립니다. E01~E05 와 화면에서 만든 작업 상태(문의 처리, 맞춤 메일 초안, 뉴스레터, 맞춤 콘텐츠 초안)는 그대로 돌아옵니다.
 기준본은 `data/processed/ieum_demo_base.db`입니다(`data/processed/`는 git에 올라가지 않음).
 ```bash
 # 1. API 서버 끄기 (Ctrl+C)
-python backend/db/reset_demo.py          # 2. 기준본 → ieum.db 복사 + .env DEMO_TODAY=2026-09-17 (직전 DB 는 ieum_before_reset.db 로 남김)
+python backend/db/reset_demo.py          # 2. 기준본 → ieum.db 복사 + .env DEMO_TODAY=2026-09-24 (직전 DB 는 ieum_before_reset.db 로 남김)
 source .venv/bin/activate && uvicorn backend.app.main:app --reload   # 3. 서버 다시 켜기
 ```
-- 스크립트 없이 하려면: 서버 끄기 → `data/processed/ieum_demo_base.db`를 `data/processed/ieum.db`로 복사 → `.env`의 `DEMO_TODAY=2026-09-17` → 서버 켜기
+- 스크립트 없이 하려면: 서버 끄기 → `data/processed/ieum_demo_base.db`를 `data/processed/ieum.db`로 복사 → `.env`의 `DEMO_TODAY=2026-09-24` → 서버 켜기
 - `newsletters` 표가 없는 기준본으로 되돌려도 서버를 켜면 표와 지난 호(5·6월호)가 생깁니다. 초기화하면 작성한 뉴스레터는 지워집니다.
 - 기준본을 바꿀 때만: 깨끗한 DB에서 `python backend/db/reset_demo.py --save`
 
@@ -162,7 +162,7 @@ python backend/db/load.py                    # 감사 메일 초안을 DB 기준
 | 표 | load.py 동작 |
 |---|---|
 | `events`, `companies`, `customers`, `participation`, `interactions`, `contents` | CSV로 비우고 다시 넣음. 단 **화면에서 참석 명단을 업로드한 행사**(`event_uploads` attendance source `upload`)는 DB에 있던 명단을 그대로 다시 넣고, 그 사람들의 `customers`·`companies`와 그 행사 신청·참석 인원을 명단 기준으로 다시 계산 |
-| `surveys` | **비우지 않음.** 처음 한 번(`event_uploads`에 survey `initial_load` 기록이 없을 때)만 CSV 중 응답일 ≤ `config.json` `initial_uploads.survey_until`(2026-09-17)인 응답을 넣고 행사별 survey `initial_load` 기록. 그 뒤로는 화면의 가져오기·파일 업로드로만 늘어남 |
+| `surveys` | **비우지 않음.** 처음 한 번(`event_uploads`에 survey `initial_load` 기록이 없을 때)만 CSV 중 응답일 ≤ `config.json` `initial_uploads.survey_until`(2026-09-17, 초기 적재 때만 쓰는 값)인 응답을 넣고 행사별 survey `initial_load` 기록. 그 뒤로는 화면의 가져오기·파일 업로드로만 늘어남 |
 | `mail_drafts` (thanks) | CSV를 읽지 않고 행사마다 DB 기준으로 맞춤(`event_data.sync_thanks_drafts`). 바뀐 사람만 승인 무효, 발송 완료 행사는 그대로, 명단 기록 없는 행사는 초안 없음. custom·content 초안은 건드리지 않음 |
 | `mail_approvals`, `thanks_exclusions`, `thanks_settings`, `event_mail_settings`, `event_uploads`, `survey_connections`, `newsletters`, `content_mail_drafts` | 비우지 않음 |
 - 처음 한 번만 넣는 값: `event_uploads`에 `config.json` `initial_uploads.attendance` 행사(E01~E05)의 참석 명단 기록(`source='initial_load'`), `event_mail_settings`에 행이 없는 행사의 `config.json` `links`(자료 공유 `Y`, `links`에 없으면 빈 링크). 맞춤 메일 기존 발송 간주(`personal_mail_record_sent`)는 처음 넣을 때만 `backend/app/personal_mail_config.json` 값, 새 행사는 `N`.

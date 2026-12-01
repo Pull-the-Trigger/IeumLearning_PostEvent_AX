@@ -1,9 +1,10 @@
-"""시연 초기화: 시연 기준 DB(data/processed/ieum_demo_base.db)를 ieum.db 로 되돌리고 기준일을 9/17로 맞춥니다.
+"""시연 초기화: 시연 기준 DB(data/processed/ieum_demo_base.db)를 ieum.db 로 되돌리고 기준일을 9/24로 맞춥니다.
 
-    python backend/db/reset_demo.py          # 기준본 → ieum.db, .env DEMO_TODAY=2026-09-17
+    python backend/db/reset_demo.py          # 기준본 → ieum.db, .env DEMO_TODAY=2026-09-24
     python backend/db/reset_demo.py --save   # 지금 ieum.db 를 새 기준본으로 저장 (기준본을 바꿀 때만)
 
-기준본 = 6-2 완료 상태 (승인·업로드·설문 시트 연결 없음, E06 참석 명단 없음, 설문 응답 41건).
+기준본 = 기준일 9/24 상태 (E01~E05 + 화면에서 만든 작업 상태, 승인·업로드·설문 시트 연결 없음).
+E06 은 비어 있습니다 (시연 때 화면에서 행사 등록 → 명단·설문 업로드). 기준일 뒤 날짜 기록(E06 후속 연락, 9/26·9/28 발행 글)도 없습니다.
 API 서버를 끈 뒤 실행하고, 끝나면 다시 켜 주세요 (.env 는 서버가 요청마다 읽지만, 깔끔하게 다시 시작하는 것을 권장).
 .env 는 DEMO_TODAY 줄만 바꾸고 다른 줄은 그대로 둡니다.
 """
@@ -16,7 +17,7 @@ import sys
 from conn import ENV_PATH, ROOT, db_path
 
 BASE = ROOT / "data" / "processed" / "ieum_demo_base.db"
-DEMO_DAY = "2026-09-17"
+DEMO_DAY = "2026-09-24"
 
 
 def copy_db(src, dst):
