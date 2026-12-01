@@ -26,7 +26,9 @@ from backend.app.newsletter_content import router as newsletter_content_router
 from backend.app.newsletter_copy import router as newsletter_copy_router
 from backend.app.newsletter_keywords import router as newsletter_keywords_router
 from backend.app.newsletter_title import router as newsletter_title_router
+from backend.app.newsletters import router as newsletters_router
 from backend.app.personal_content import router as personal_content_router
+from backend.app.personal_content_drafts import router as personal_content_drafts_router
 from backend.app.personal_mail import _split_case_id, event_summaries, router as personal_mail_router, sync_personal_requests
 from backend.app.sales import router as sales_router
 from backend.app.thanks import router as thanks_router
@@ -62,9 +64,10 @@ def cors_origins():
 
 
 app = FastAPI(title="이음러닝 데이터 관리 API", description="데이터 관리 화면용 API (조회 GET, 감사 메일 승인 POST · 인증 없음 · 로컬 개발·시연용)")
-app.add_middleware(CORSMiddleware, allow_origins=cors_origins(), allow_methods=["GET", "POST", "PUT"], allow_headers=["*"], allow_private_network=True)
+app.add_middleware(CORSMiddleware, allow_origins=cors_origins(), allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["*"], allow_private_network=True)
 app.include_router(personal_mail_router)  # 개인 맞춤 메일 화면 (backend/app/personal_mail.py)
 app.include_router(personal_content_router)  # 개인 맞춤 콘텐츠 화면 (backend/app/personal_content.py)
+app.include_router(personal_content_drafts_router)  # 맞춤 콘텐츠 메일 초안 저장 (backend/app/personal_content_drafts.py)
 app.include_router(audience_router)  # 뉴스레터 수신 대상 + 직함 사전 (backend/app/audience.py)
 app.include_router(thanks_router)  # 감사 메일 승인 (backend/app/thanks.py)
 app.include_router(uploads_router)  # 참석 명단·설문 응답 업로드, 설문 응답 가져오기 (backend/app/uploads.py)
@@ -80,6 +83,7 @@ app.include_router(newsletter_keywords_router)
 app.include_router(newsletter_title_router)
 app.include_router(newsletter_content_router)
 app.include_router(newsletter_copy_router)
+app.include_router(newsletters_router)  # 뉴스레터 저장 (backend/app/newsletters.py)
 
 
 def query(sql, params=()):

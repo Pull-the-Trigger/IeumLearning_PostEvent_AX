@@ -5,7 +5,7 @@
 - refresh_survey_matched       surveys.matched (이메일이 참가자 명단에 있는지) 다시 계산
 - insert_new_surveys           아직 없는 설문 응답만 추가 (중복 판정 = survey_key)
 - sync_thanks_drafts           그 행사 감사 메일 초안을 DB 기준으로 다시 맞춤 (바뀐 사람만 승인 무효)
-- ensure_schema                기존 DB 에 새 표·칸 추가 (서버 시작·load.py 때, 분석·영업 표 포함)
+- ensure_schema                기존 DB 에 새 표·칸 추가 (서버 시작·load.py 때, 분석·영업·뉴스레터 표 + 지난 호 포함)
 
 정제·정규화는 backend/data/build_profile.py 함수를 그대로 씁니다. 트랜잭션은 부르는 쪽이 관리합니다.
 """
@@ -252,11 +252,13 @@ def ensure_schema(con):
     department_requests.closure_kind 에 'confirmed' 가 없으면 표를 한 번 다시 만듦 (_widen_closure_kind, 행은 그대로).
     thanks_exclusions 를 이번에 처음 만들면 기존 승인 기록의 excluded 로 채움.
     분석·영업 표(survey_analysis_*, question_analysis_*, sales_*)와 맞춤 메일 상태 표(personal_mail_drafts)는
-    빈 표로 만듦 (행사 표가 있는 DB 만)."""
+    빈 표로 만듦 (행사 표가 있는 DB 만). 뉴스레터 표(newsletters)도 만들고 지난 호가 없으면 넣음."""
     tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     if "events" in tables:
         for statement in analysis_schema_statements():
             con.execute(statement)
+        from backend.app.newsletters import seed_history
+        seed_history(con)
     if "mail_approvals" in tables:
         cols = {r[1] for r in con.execute("PRAGMA table_info(mail_approvals)")}
         if "approved_by" not in cols:

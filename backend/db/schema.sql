@@ -544,8 +544,8 @@ CREATE TABLE IF NOT EXISTS inquiries (
     draft_attachments      TEXT NOT NULL DEFAULT '[]',                      -- JSON [{id, name, size}] (파일 이름·크기만, 실제 업로드 없음)
     status                 TEXT NOT NULL DEFAULT 'answer_pending'
                            CHECK (status IN ('answer_pending', 'review', 'department', 'answered', 'no_reply')),
-                           -- 답변 대기 / 검토 대기 / 부서 확인중 / 답변 완료 / 답변 불필요
-    revision_note          TEXT,                                            -- 수정 요청 메모 (검토 요청하면 지움)
+                           -- 미확인 / 검토 대기 / 부서 확인중 / 답변 완료 / 답변 불필요
+    revision_note          TEXT,                                            -- 안 씀 (revision_at 도). 예전 DB 와 맞추려고 남김
     revision_at            TEXT,
     interim_sent_at        TEXT,                                            -- 중간 답변 보낸 시각 (한 번만)
     answered_at            TEXT,                                            -- 승인 후 발송 시각 (발송 시뮬레이션)
@@ -605,3 +605,35 @@ CREATE TABLE IF NOT EXISTS department_requests (
     CHECK (inquiry_id IS NOT NULL OR case_id IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS idx_department_requests_inquiry ON department_requests (inquiry_id);
+
+-- 뉴스레터 (backend/app/newsletters.py). record_json = 화면의 NewsletterRecord 통째, 나머지 칸은 목록용.
+-- load.py 는 이 표를 비우지 않습니다. 지난 호는 서버 시작 때 넣고(INSERT OR IGNORE) 날짜·인원이 NULL 입니다.
+CREATE TABLE IF NOT EXISTS newsletters (
+    id              TEXT PRIMARY KEY,
+    title           TEXT NOT NULL DEFAULT '',
+    issue           TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL CHECK (status IN ('draft', 'review', 'scheduled', 'sent')),
+    historical      INTEGER NOT NULL DEFAULT 0 CHECK (historical IN (0, 1)),
+    recipient_count INTEGER,          -- 저장할 때 audience 로 계산
+    scheduled_at    TEXT,             -- 'YYYY-MM-DD HH:MM'
+    sent_at         TEXT,
+    created_at      TEXT,             -- 기준일 today()
+    updated_at      TEXT,
+    record_json     TEXT NOT NULL
+);
+
+-- 맞춤 콘텐츠 메일 초안 (backend/app/personal_content_drafts.py). draft_json = 화면의 ContentMailDraft 통째, 나머지 칸은 조회·집계용.
+-- recommendation_id = "글 ID:받는 사람 이메일" 이라 데이터를 다시 불러와도 같음. load.py 는 이 표를 비우지 않습니다.
+CREATE TABLE IF NOT EXISTS content_mail_drafts (
+    recommendation_id TEXT PRIMARY KEY,
+    publication_id    TEXT NOT NULL,
+    customer_email    TEXT NOT NULL,
+    status            TEXT NOT NULL CHECK (status IN ('draft', 'review', 'scheduled', 'sent')),
+    reviewed          INTEGER NOT NULL DEFAULT 0 CHECK (reviewed IN (0, 1)),
+    excluded          INTEGER NOT NULL DEFAULT 0 CHECK (excluded IN (0, 1)),
+    scheduled_at      TEXT,             -- 'YYYY-MM-DD HH:MM'
+    sent_at           TEXT,             -- 서버가 정함 (기준일 + 실제 시각)
+    updated_at        TEXT NOT NULL,
+    draft_json        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_content_mail_drafts_email ON content_mail_drafts (customer_email);

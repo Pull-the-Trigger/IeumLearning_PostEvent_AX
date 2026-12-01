@@ -21,7 +21,7 @@ export async function apiGet<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-async function postRequest<T>(path: string, init: RequestInit, method: "POST" | "PUT" = "POST"): Promise<T> {
+async function postRequest<T>(path: string, init: RequestInit, method: "POST" | "PUT" | "DELETE" = "POST"): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, { ...init, method });
@@ -44,6 +44,11 @@ export function apiPost<T>(path: string, body?: unknown, init?: RequestInit): Pr
 /** PUT 요청(JSON 본문, 통째로 바꾸기). 오류 처리는 apiPost 와 같음. */
 export function apiPut<T>(path: string, body: unknown, init?: RequestInit): Promise<T> {
   return postRequest<T>(path, { ...init, headers: { Accept: "application/json", "Content-Type": "application/json", ...init?.headers }, body: JSON.stringify(body) }, "PUT");
+}
+
+/** DELETE 요청. 오류 처리는 apiPost 와 같음. */
+export function apiDelete<T>(path: string, init?: RequestInit): Promise<T> {
+  return postRequest<T>(path, { ...init, headers: { Accept: "application/json", ...init?.headers } }, "DELETE");
 }
 
 /** 파일 업로드 POST (multipart/form-data). Content-Type 은 브라우저가 경계값과 함께 붙임. 오류 처리는 apiPost 와 같음. */

@@ -1,30 +1,30 @@
 "use client";
 
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { CalendarCheck, ChevronLeft, ChevronRight, ExternalLink, Eye, FileText, GripVertical, Plus, RotateCcw, Search, Send, Trash2, Users, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CalendarCheck, ChevronLeft, ChevronRight, GripVertical, Plus, RotateCcw, Search, Send, Trash2, X } from "lucide-react";
+import { Toast } from "@/components/toast";
 import { EmptyState } from "@/components/empty-state";
 import { StatusText } from "@/components/status-text";
+import { CountBoxes } from "@/components/inquiry-common";
+import { getHealth } from "@/lib/thanks-api";
 import { PageHeader } from "@/components/page-header";
 import { isValidUrl } from "@/lib/thank-you-mail-data";
-import { getNewsletterProfiles, initialNewsletters, newsletterCompanySizes, newsletterIndustries, newsletterInterests, newsletterRoles, newsletterStorageKey, publicationCatalog, type NewsletterAudience, type NewsletterContentCandidateState, type NewsletterRecord, type NewsletterStatus, type Publication } from "@/lib/newsletter-data";
-import { NewsletterWizard } from "@/components/newsletter-wizard";
+import { isEmptyDraft, newsletterShortDate, newsletterStatusLabels, newsletterStatusTones, normalizeNewsletterRecord, type NewsletterContentCandidateState, type NewsletterRecord, type NewsletterStatus } from "@/lib/newsletter-data";
+import { MailPreviewModal, NewsletterWizard, resolveContents } from "@/components/newsletter-wizard";
 import { useModalClose } from "@/lib/use-modal-close";
-const labels: Record<NewsletterStatus, string> = { draft: "작성 대기", review: "검토 대기", scheduled: "발송 예정", sent: "발송 완료" };
-const tones: Record<NewsletterStatus, "warning" | "pending" | "complete"> = { draft: "warning", review: "pending", scheduled: "pending", sent: "complete" };
-const emptyAudience = (): NewsletterAudience => ({ mode: "all-consent", roles: [], industries: [], companySizes: [], interests: [] });
-
-function recipientCount(audience: NewsletterAudience) {
-  const profiles = getNewsletterProfiles();
-  if (audience.industries.length || audience.companySizes.length) return null;
-  if (audience.mode === "all-consent" || (!audience.roles.length && !audience.interests.length)) return profiles.length;
-  return profiles.filter((person) => !audience.roles.length || audience.roles.some((role) => role === "경영진" ? /대표|임원|경영/.test(person.title) : role === "HR" ? /HR|인사/.test(person.title) : role === "교육" ? /교육|인재개발/.test(person.title) : role === "DX·AX" ? /DX|AX/.test(person.title) : role === "IT" ? /IT/.test(person.title) : role === "개발" ? /개발/.test(person.title) : role === "영업" ? /영업|생산|재무/.test(person.title) : !person.title)).length;
-}
-
+import { LoadError } from "@/components/mail-common";
+import { createNewsletter, deleteNewsletter, getNewsletter, listNewsletters, type NewsletterSummary } from "@/lib/newsletter-api";
+import { createNewsletterSaver, migrateLegacyDrafts, type NewsletterSaver } from "@/lib/newsletter-storage";
+const labels = newsletterStatusLabels;
+const tones = newsletterStatusTones;
+const statusKeys = Object.keys(newsletterStatusLabels) as NewsletterStatus[];
+const SAVE_FAILED = "저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.";
 export function NewsletterPage() {
-  const [records, setRecords] = useState<NewsletterRecord[]>(initialNewsletters);
-  const [hydrated, setHydrated] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [records, setRecords] = useState<NewsletterSummary[]>([]);
+  const [listState, setListState] = useState<"loading" | "error" | "ready">("loading");
+  const [selected, setSelected] = useState<NewsletterRecord | null>(null);  // 작성 창에 연 것
+  const [preview, setPreview] = useState<NewsletterRecord | null>(null);  // 발송 완료 미리보기
   const [filter, setFilter] = useState<NewsletterStatus | "all">("all");
   const [query, setQuery] = useState("");
   const [from, setFrom] = useState("");
@@ -32,90 +32,196 @@ export function NewsletterPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [notice, setNotice] = useState("");
-  const [deleteTarget, setDeleteTarget] = useState<NewsletterRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<NewsletterSummary | null>(null);
+  // 수정일 필터 달력이 기준일의 달에서 열리게. 못 받으면 브라우저 달
+  const [today, setToday] = useState<string>();
+  useEffect(() => { getHealth().then((health) => setToday(health.today)).catch(() => {}); }, []);
+  const savers = useRef(new Map<string, NewsletterSaver>());
+  const listRequest = useRef(0);
+  const busy = useRef(false);  // 열기·새로 만들기 중복 클릭 막기
+
+  const refresh = useCallback(async () => {
+    const request = ++listRequest.current;
+    const { items } = await listNewsletters();
+    // 빈 초안은 숨기기만 함 (삭제는 그 창을 닫을 때, 하루 지난 것은 서버가)
+    if (request === listRequest.current) setRecords(items.filter((item) => !item.empty));
+  }, []);
+
+  const startSaver = (record: NewsletterRecord) => {
+    savers.current.set(record.id, createNewsletterSaver(record, {
+      onSaved: (saved) => {
+        setSelected((current) => (current?.id === saved.id ? { ...current, updatedAt: saved.updatedAt, sentAt: saved.sentAt, reviewRequestedAt: saved.reviewRequestedAt } : current));
+        void refresh().catch(() => {});
+      },
+      onError: () => setNotice(SAVE_FAILED),
+    }));
+  };
+
+  const load = useCallback(async () => {
+    setListState("loading");
+    let migrated = true;
+    try { await migrateLegacyDrafts(); } catch { migrated = false; }
+    try {
+      await refresh();
+      setListState("ready");
+      if (!migrated) setNotice(SAVE_FAILED);
+    } catch {
+      setListState("error");
+    }
+  }, [refresh]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        const saved = window.localStorage.getItem(newsletterStorageKey);
-        if (saved) setRecords((JSON.parse(saved) as NewsletterRecord[]).map((item) => {
-          const keywords = item.keywords ?? [];
-          const legacyConfirmedKeywords = item.confirmedKeywords ?? (item.keywordsConfirmed === undefined && keywords.length ? [...keywords] : undefined);
-          return {
-            ...item,
-            customLinks: item.customLinks ?? [],
-            ...(legacyConfirmedKeywords ? { confirmedKeywords: legacyConfirmedKeywords, keywordsConfirmed: true } : {}),
-            ...(item.titleConfirmed && item.confirmedTitle === undefined ? { confirmedTitle: item.title } : {}),
-          };
-        }));
-      } catch { /* keep seed data */ }
-      setHydrated(true);
-    }, 0);
+    const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
+  }, [load]);
+
+  // 새로고침·탭 닫기·다른 화면 이동 때 아직 못 보낸 입력 저장
+  useEffect(() => {
+    const map = savers.current;
+    const leave = () => map.forEach((saver) => saver.leave());
+    window.addEventListener("pagehide", leave);
+    return () => { window.removeEventListener("pagehide", leave); map.forEach((saver) => void saver.flush()); };
   }, []);
 
   useEffect(() => {
-    if (hydrated) window.localStorage.setItem(newsletterStorageKey, JSON.stringify(records));
-  }, [hydrated, records]);
-
-  useEffect(() => {
-    if (!selectedId) return;
+    if (!selected && !preview) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";  // Esc 닫기는 NewsletterWizardModal 의 useModalClose (DESIGN_RULES 6-5)
     return () => { document.body.style.overflow = previousOverflow; };
-  }, [selectedId]);
+  }, [selected, preview]);
 
   const filtered = useMemo(() => records.filter((item) => {
     return (!query || item.title.toLowerCase().includes(query.toLowerCase()))
       && (filter === "all" || item.status === filter)
-      && (!from || item.updatedAt === "미확인" || item.updatedAt >= from)
-      && (!to || item.updatedAt === "미확인" || item.updatedAt <= to);
+      && (!from || !item.updatedAt || item.updatedAt >= from)
+      && (!to || !item.updatedAt || item.updatedAt <= to);
   }), [filter, from, query, records, to]);
   const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
-  const selected = records.find((item) => item.id === selectedId) ?? null;
-  const counts = useMemo(() => ({
-    draft: records.filter((item) => item.status === "draft").length,
-    review: records.filter((item) => item.status === "review").length,
-    scheduled: records.filter((item) => item.status === "scheduled").length,
-    sent: records.filter((item) => item.status === "sent").length,
-  }), [records]);
+  const counts = useMemo(() => Object.fromEntries(statusKeys.map((status) => [status, records.filter((item) => item.status === status).length])) as Record<NewsletterStatus, number>, [records]);
 
-  const update = (patch: Partial<NewsletterRecord>) => {
+  // 연 시점의 상태로 정함: 발송 완료는 미리보기, 나머지는 작성 창 (작성 창에서 방금 발송해도 창은 그대로)
+  const show = (record: NewsletterRecord) => (record.status === "sent" ? setPreview(record) : setSelected(record));
+  const open = async (id: string) => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      const saver = savers.current.get(id);
+      await saver?.flush();
+      if (saver?.unsaved()) { show(saver.record()); return; }  // 저장에 실패한 입력은 그대로 다시 보여 줌
+      const record = normalizeNewsletterRecord(await getNewsletter(id));
+      startSaver(record);
+      show(record);
+    } catch {
+      setNotice("데이터를 불러오지 못했습니다. 다시 시도해 주세요.");
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const removeDraft = async (id: string) => {
+    const saver = savers.current.get(id);
+    await (saver ? saver.remove() : deleteNewsletter(id));
+    savers.current.delete(id);
+    setRecords((items) => items.filter((item) => item.id !== id));
+  };
+
+  const closeWizard = () => {
     if (!selected) return;
-    setRecords((items) => items.map((item) => item.id === selected.id ? {
-      ...item,
-      ...patch,
-      updatedAt: item.historical ? item.updatedAt : "2026-11-26",
-      status: patch.status ?? (item.status === "scheduled" && !item.historical ? "review" : item.status),
-    } : item));
+    const id = selected.id;
+    const saver = savers.current.get(id);
+    setSelected(null);
+    if (!saver) return;
+    if (isEmptyDraft(saver.record())) void removeDraft(id).then(refresh).catch(() => setNotice(SAVE_FAILED));
+    else void saver.flush();
   };
 
-  const addNew = () => {
-    const id = `newsletter-${Date.now()}`;
-    setRecords((items) => [{ id, title: "", purpose: "", issue: "", createdAt: "2026-11-26", updatedAt: "2026-11-26", status: "draft", audience: emptyAudience(), publicationIds: [], customLinks: [], intro: "", sender: "이음러닝 마케팅본부장 한서윤", subject: "", body: "", attachments: [], history: [] }, ...items]);
-    setSelectedId(id);
+  // 늦게 끝난 AI 생성 결과도 그 뉴스레터에 반영되도록 id 로 받음
+  const update = (id: string, patch: Partial<NewsletterRecord>) => {
+    const saver = savers.current.get(id);
+    if (!saver) return;
+    const item = saver.record();
+    const next: NewsletterRecord = { ...item, ...patch, status: patch.status ?? (item.status === "scheduled" && !item.historical ? "review" : item.status) };
+    saver.change(next, patch.wizardStep !== undefined || next.status !== item.status);  // 단계 이동·상태 변경은 바로 저장
+    setSelected((current) => (current?.id === id ? next : current));
   };
 
-  const deleteDraft = () => {
+  const addNew = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      const record = await createNewsletter();
+      startSaver(record);
+      setSelected(record);
+      void refresh().catch(() => {});
+    } catch {
+      setNotice(SAVE_FAILED);
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const deleteDraft = async () => {
     if (!deleteTarget || deleteTarget.status !== "draft" || deleteTarget.historical) return;
-    setRecords((items) => items.filter((item) => item.id !== deleteTarget.id));
+    const { id } = deleteTarget;
     setDeleteTarget(null);
-    setNotice("작성 중인 뉴스레터 초안을 삭제했습니다.");
+    try {
+      await removeDraft(id);
+      setNotice("작성 중인 뉴스레터 초안을 삭제했습니다.");
+    } catch {
+      setNotice("삭제하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+    }
   };
 
   return <div className="mail-page newsletter-page">
-    <PageHeader href="/broadcast/newsletter" description="참가자에게 발송할 뉴스레터를 작성하고 예약 및 발송 상태를 관리합니다." badge="예시 데이터" trail={selected ? [{ label: selected.title || "새 뉴스레터" }] : undefined} onMenuClick={() => setSelectedId(null)} />
-    <section className="mail-section"><div className="mail-section-heading"><div><h2>업무 현황 요약</h2><p>뉴스레터 발행 기록의 상태를 기준으로 집계합니다.</p></div></div><div className="status-summary-grid newsletter-summary-grid">{(Object.keys(labels) as NewsletterStatus[]).map((status) => <button key={status} type="button" className={`summary-card newsletter-summary summary-${tones[status]} ${filter === status ? "is-active" : ""}`} onClick={() => { setFilter(filter === status ? "all" : status); setPage(1); }}><span>{labels[status]}</span><strong>{counts[status]}<small>건</small></strong><small>목록 보기</small></button>)}</div></section>
-    <NewsletterList records={records} visible={visible} filtered={filtered} query={query} filter={filter} from={from} to={to} page={page} pageSize={pageSize} setQuery={(value) => { setQuery(value); setPage(1); }} setFilter={(value) => { setFilter(value); setPage(1); }} setFrom={(value) => { setFrom(value); setPage(1); }} setTo={(value) => { setTo(value); setPage(1); }} setPage={setPage} setPageSize={(value) => { setPageSize(value); setPage(1); }} onOpen={setSelectedId} onNew={addNew} onDelete={setDeleteTarget} />
-    {selected && <NewsletterWizardModal record={selected} onChange={update} onClose={() => setSelectedId(null)} />}
-    {notice && <div className="newsletter-toast" role="status">{notice}<button type="button" onClick={() => setNotice("")}><X size={14} /></button></div>}
+    <PageHeader href="/broadcast/newsletter" badge="발송 시뮬레이션" description="수신 동의 참가자에게 보내는 정기 뉴스레터를 만들고 발송 상태를 관리해요." actions={<button type="button" className="primary-button" onClick={addNew} disabled={listState !== "ready"}><Plus size={15} /> 새 뉴스레터</button>} trail={selected ? [{ label: selected.title || "새 뉴스레터" }] : undefined} onMenuClick={closeWizard} />
+    {listState === "ready" ? <NewsletterList today={today} records={records} counts={counts} visible={visible} filtered={filtered} query={query} filter={filter} from={from} to={to} page={page} pageSize={pageSize} setQuery={(value) => { setQuery(value); setPage(1); }} setFilter={(value) => { setFilter(value); setPage(1); }} setFrom={(value) => { setFrom(value); setPage(1); }} setTo={(value) => { setTo(value); setPage(1); }} setPage={setPage} setPageSize={(value) => { setPageSize(value); setPage(1); }} onReset={() => { setQuery(""); setFilter("all"); setFrom(""); setTo(""); setPage(1); }} onOpen={(id) => void open(id)} onDelete={setDeleteTarget} /> : <section className="mail-section"><div className="mail-card newsletter-list-card">{listState === "error" ? <LoadError onRetry={() => void load()} /> : <div className="newsletter-list-skeleton" aria-label="불러오는 중…">{[0, 1, 2].map((n) => <span key={n} className="skeleton skeleton-line" />)}</div>}</div></section>}
+    {selected && <NewsletterWizardModal key={selected.id} record={selected} onChange={(patch) => update(selected.id, patch)} onClose={closeWizard} />}
+    {preview && createPortal(<MailPreviewModal record={preview} selectedContents={resolveContents(preview)} header={<SentPreviewHeader record={preview} />} emptyMessage={preview.historical && !preview.copyBlocks?.length ? "지난 발송 문안이라 콘텐츠별 소개글이 없어요." : undefined} onClose={() => setPreview(null)} />, document.body)}
+    {notice && createPortal(<Toast message={notice} onClose={() => setNotice("")} />, document.body)}  {/* 작성 창 위에 보이게 */}
     {deleteTarget && <DeleteDraftConfirm record={deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={deleteDraft} />}
   </div>;
 }
 
-type NewsletterListProps = { records: NewsletterRecord[]; visible: NewsletterRecord[]; filtered: NewsletterRecord[]; query: string; filter: NewsletterStatus | "all"; from: string; to: string; page: number; pageSize: number; setQuery: (value: string) => void; setFilter: (value: NewsletterStatus | "all") => void; setFrom: (value: string) => void; setTo: (value: string) => void; setPage: (value: number) => void; setPageSize: (value: number) => void; onOpen: (id: string) => void; onNew: () => void; onDelete: (record: NewsletterRecord) => void };
-function NewsletterList({ records, visible, filtered, query, filter, from, to, page, pageSize, setQuery, setFilter, setFrom, setTo, setPage, setPageSize, onOpen, onNew, onDelete }: NewsletterListProps) {
-  return <section className="mail-section"><div className="mail-section-heading"><div><h2>뉴스레터 발행 목록</h2><p>과거 발송 이력과 새 뉴스레터 초안을 함께 관리합니다.</p></div><button type="button" className="primary-button" onClick={onNew}><Plus size={15} /> 새 뉴스레터</button></div><div className="mail-card newsletter-list-card"><div className="newsletter-filters"><label className="search-input newsletter-search"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="뉴스레터 제목 검색" /></label><select value={filter} onChange={(event) => setFilter(event.target.value as NewsletterStatus | "all")}><option value="all">전체 상태</option>{Object.entries(labels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select><div className="newsletter-date-filter"><span>수정일</span><DateField value={from} onChange={setFrom} /><span>~</span><DateField value={to} onChange={setTo} /><button className="text-button" type="button" onClick={() => { setFrom(""); setTo(""); }}>초기화</button></div></div><div className="newsletter-table-wrap"><table className="recipient-table newsletter-table"><thead><tr><th>제목</th><th>대상</th><th>콘텐츠</th><th>수정일</th><th>예약/발송일</th><th>상태</th><th>관리</th></tr></thead><tbody>{visible.map((item) => <tr key={item.id} tabIndex={0} className="newsletter-clickable-row" onClick={() => onOpen(item.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(item.id); } }}><td><strong>{item.title || "제목 미작성"}</strong>{item.historical && <small>과거 발송 문안 · 상세 정보 미확인</small>}</td><td>{item.historical ? "발송 조건 미확인" : item.audience.roles.length || item.audience.interests.length ? "조건 선택" : "전체 수신 동의 고객"}<small>{item.historical ? "미확인" : recipientCount(item.audience) === null ? "추정 불가" : `${recipientCount(item.audience)}명`}</small></td><td>{item.historical ? "미연동" : `${item.publicationIds.length + item.customLinks.length}건`}</td><td>{item.updatedAt}</td><td>{item.historical ? item.issue || "발행 일월 미확인" : item.sentAt ?? (item.scheduledDate ? `${item.scheduledDate} ${item.scheduledTime ?? ""}` : "미설정")}</td><td><StatusText tone={tones[item.status]}>{labels[item.status]}</StatusText></td><td><button className="icon-button newsletter-row-delete" type="button" disabled={item.status !== "draft" || item.historical} onClick={(event) => { event.stopPropagation(); if (item.status === "draft" && !item.historical) onDelete(item); }} aria-label={`${item.title || "제목 미작성"} 초안 삭제`} title={item.status === "draft" && !item.historical ? "초안 삭제" : "삭제 불가"}>{item.status === "draft" && !item.historical ? <Trash2 size={14} /> : null}</button></td></tr>)}</tbody></table>{!visible.length && <EmptyState message="조건에 맞는 뉴스레터가 없습니다." />}</div><div className="pagination"><span>전체 {filtered.length}건 · 데이터 {records.length}건</span><div><select value={pageSize} onChange={(event) => setPageSize(Number(event.target.value))}><option value="10">10건</option><option value="20">20건</option><option value="50">50건</option></select><button className="page-button" disabled={page <= 1} onClick={() => setPage(page - 1)} type="button"><ChevronLeft size={15} /></button><span>{page} / {Math.max(1, Math.ceil(filtered.length / pageSize))}</span><button className="page-button" disabled={page >= Math.ceil(filtered.length / pageSize)} onClick={() => setPage(page + 1)} type="button"><ChevronRight size={15} /></button></div></div></div></section>;
+type NewsletterListProps = { today?: string; records: NewsletterSummary[]; counts: Record<NewsletterStatus, number>; visible: NewsletterSummary[]; filtered: NewsletterSummary[]; query: string; filter: NewsletterStatus | "all"; from: string; to: string; page: number; pageSize: number; setQuery: (value: string) => void; setFilter: (value: NewsletterStatus | "all") => void; setFrom: (value: string) => void; setTo: (value: string) => void; setPage: (value: number) => void; setPageSize: (value: number) => void; onReset: () => void; onOpen: (id: string) => void; onDelete: (record: NewsletterSummary) => void };
+function NewsletterList({ today, records, counts, visible, filtered, query, filter, from, to, page, pageSize, setQuery, setFilter, setFrom, setTo, setPage, setPageSize, onReset, onOpen, onDelete }: NewsletterListProps) {
+  const chips = ["all", ...statusKeys] as const;
+  return <section className="mail-section">
+    <CountBoxes items={statusKeys.map((status) => ({ label: labels[status], count: counts[status], tone: tones[status], active: filter === status, onClick: () => setFilter(filter === status ? "all" : status) }))} />
+    <div className="mail-card newsletter-list-card">
+      <div className="newsletter-chip-row"><div className="thank-you-chips" role="group" aria-label="상태로 보기">{chips.map((status) => { const count = status === "all" ? records.length : counts[status]; return <button key={status} type="button" className={`${filter === status ? "active" : ""} ${count ? "" : "is-empty"}`} aria-pressed={filter === status} onClick={() => setFilter(status)}>{status === "all" ? "전체" : labels[status]} <span>{count}</span></button>; })}</div><button type="button" className="inquiry-reset" onClick={onReset} disabled={!query && filter === "all" && !from && !to} aria-label="필터 초기화" title="필터 초기화"><RotateCcw size={15} /></button></div>
+      <div className="newsletter-filters"><label className="search-input newsletter-search"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="뉴스레터 제목 검색" /></label><div className="newsletter-date-filter"><span>수정일</span><DateField value={from} base={today} onChange={setFrom} /><span>~</span><DateField value={to} base={today} onChange={setTo} /></div></div>
+      <div className="newsletter-table-wrap">
+        <table className="recipient-table newsletter-table">
+          <thead><tr><th>제목</th><th>수신 대상</th><th>콘텐츠</th><th>수정일</th><th>발송일</th><th>상태</th><th aria-label="삭제" /><th aria-hidden="true" /></tr></thead>
+          <tbody>{visible.map((item) => <NewsletterRow key={item.id} item={item} onOpen={onOpen} onDelete={onDelete} />)}</tbody>
+        </table>
+        {!visible.length && <EmptyState message="조건에 맞는 뉴스레터가 없습니다." />}
+      </div>
+      <div className="pagination"><span>전체 {filtered.length}건 · 데이터 {records.length}건</span><div><select value={pageSize} onChange={(event) => setPageSize(Number(event.target.value))}><option value="10">10건</option><option value="20">20건</option><option value="50">50건</option></select><button className="page-button" disabled={page <= 1} onClick={() => setPage(page - 1)} type="button"><ChevronLeft size={15} /></button><span>{page} / {Math.max(1, Math.ceil(filtered.length / pageSize))}</span><button className="page-button" disabled={page >= Math.ceil(filtered.length / pageSize)} onClick={() => setPage(page + 1)} type="button"><ChevronRight size={15} /></button></div></div>
+    </div>
+  </section>;
+}
+
+function NewsletterRow({ item, onOpen, onDelete }: { item: NewsletterSummary; onOpen: (id: string) => void; onDelete: (record: NewsletterSummary) => void }) {
+  const title = item.title || "제목 없는 초안";
+  const [scheduledDay, scheduledTime] = (item.scheduledAt ?? "").split(" ");
+  const scheduled = newsletterShortDate(scheduledDay);
+  const sentDate = item.historical ? item.issue : newsletterShortDate(item.sentAt ?? undefined) ?? (scheduled ? `${scheduled} ${scheduledTime ?? ""}` : "");
+  return <tr tabIndex={0} className="newsletter-clickable-row" onClick={() => onOpen(item.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(item.id); } }}>
+    <td><strong className={item.title ? "" : "is-untitled"}>{title}</strong>{item.historical && <small>지난 발송 문안 · 원본 자료</small>}</td>
+    <td>{item.historical ? "—" : <>{item.audienceConditional ? "조건 선택" : "수신 동의 참가자 전체"}<small>{item.recipientCount === null ? "—" : `${item.recipientCount}명`}</small></>}</td>
+    <td>{item.historical ? "—" : `${item.contentCount}건`}</td>
+    <td>{newsletterShortDate(item.updatedAt ?? undefined) ?? "—"}</td>
+    <td>{sentDate || "—"}</td>
+    <td><StatusText tone={tones[item.status]}>{labels[item.status]}</StatusText></td>
+    <td onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>{item.status === "draft" && !item.historical && <button type="button" className="icon-button newsletter-row-delete" aria-label={`${title} 초안 삭제`} title="초안 삭제" onClick={() => onDelete(item)}><Trash2 size={14} /></button>}</td>
+    <td className="newsletter-row-chevron" aria-hidden="true">›</td>
+  </tr>;
+}
+
+function SentPreviewHeader({ record }: { record: NewsletterRecord }) {
+  const sent = newsletterShortDate(record.sentAt);
+  return <div><div className="newsletter-wizard-title-row"><h2>{record.title || "제목 없는 뉴스레터"}</h2><StatusText tone={tones[record.status]}>{labels[record.status]}</StatusText>{record.historical && <StatusText tone="muted">지난 발송 문안</StatusText>}</div><p className="newsletter-preview-subtitle">{[record.issue || "호수 미설정", sent && `발송 ${sent}`].filter(Boolean).join(" · ")}</p></div>;
 }
 
 function NewsletterWizardModal({ record, onChange, onClose }: { record: NewsletterRecord; onChange: (patch: Partial<NewsletterRecord>) => void; onClose: () => void }) {
@@ -123,31 +229,39 @@ function NewsletterWizardModal({ record, onChange, onClose }: { record: Newslett
   return createPortal(<div className="newsletter-wizard-overlay" role="presentation"><div className="newsletter-wizard-modal" role="dialog" aria-modal="true" aria-labelledby="newsletter-wizard-title"><NewsletterWizard record={record} onChange={onChange} onBack={onClose} /></div></div>, document.body);
 }
 
-function DeleteDraftConfirm({ record, onClose, onConfirm }: { record: NewsletterRecord; onClose: () => void; onConfirm: () => void }) {
+function DeleteDraftConfirm({ record, onClose, onConfirm }: { record: NewsletterSummary; onClose: () => void; onConfirm: () => void }) {
   useModalClose({ onClose });
-  return createPortal(<div className="modal-backdrop" role="presentation"><div className="send-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="delete-newsletter-title"><h2 id="delete-newsletter-title">뉴스레터 초안 삭제</h2><p>{record.title || "제목 미작성"} 초안을 삭제하시겠습니까?</p><p className="newsletter-warning">작성 중인 내용과 임시 저장 데이터가 목록에서 제거됩니다. 발송 완료 이력은 삭제할 수 없습니다.</p><div className="send-confirm-actions"><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" onClick={onConfirm}><Trash2 size={14} /> 삭제</button></div></div></div>, document.body);
+  return createPortal(<div className="modal-backdrop" role="presentation"><div className="send-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="delete-newsletter-title"><h2 id="delete-newsletter-title">뉴스레터 초안 삭제</h2><p>{record.title || "제목 없는 초안"} 초안을 삭제하시겠습니까?</p><p className="newsletter-warning">작성 중인 내용과 임시 저장 데이터가 목록에서 제거됩니다. 발송 완료 이력은 삭제할 수 없습니다.</p><div className="send-confirm-actions"><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" onClick={onConfirm}><Trash2 size={14} /> 삭제</button></div></div></div>, document.body);
 }
 
-type EditorProps = { record: NewsletterRecord; onChange: (patch: Partial<NewsletterRecord>) => void; onBack: () => void; onAudience: () => void; onContent: () => void; onLink: () => void; onPreview: () => void; onAction: (kind: "send" | "schedule") => void };
-function Editor({ record, onChange, onBack, onAudience, onContent, onLink, onPreview, onAction }: EditorProps) {
-  const contents = record.publicationIds.map((id) => publicationCatalog.find((item) => item.id === id)).filter(Boolean) as Publication[];
-  const registerMaterials = () => { const registered = contents.filter((item) => !record.attachments.some((file) => file.name === item.title)).map((item) => ({ id: `publication-file-${item.id}`, name: item.title, source: "등록 자료" as const })); onChange({ attachments: [...record.attachments, ...registered] }); };
-  return <section className="mail-section newsletter-editor"><div className="mail-section-heading"><div><button className="text-button" type="button" onClick={onBack}>← 목록으로</button><h2>{record.title || "새 뉴스레터"}</h2><p>상태: {labels[record.status]} · 변경 시 재검토가 필요합니다.</p></div><StatusText tone={tones[record.status]}>{labels[record.status]}</StatusText></div><div className="mail-card newsletter-editor-card">
-    <section className="newsletter-editor-section"><Section index="01" title="뉴스레터 기본 정보" /><div className="newsletter-form-grid"><label>제목<input disabled={record.historical} value={record.title} onChange={(event) => onChange({ title: event.target.value })} /></label><label>발행 목적<input disabled={record.historical} value={record.purpose} onChange={(event) => onChange({ purpose: event.target.value })} /></label><label>호수(선택)<input disabled={record.historical} value={record.issue} onChange={(event) => onChange({ issue: event.target.value })} /></label><div className="newsletter-meta-fields"><span>작성일 · {record.createdAt}</span><span>수정일 · {record.updatedAt}</span></div></div></section>
-    <section className="newsletter-editor-section"><Section index="02" title="수신 대상 설정" action={<button className="secondary-button" onClick={onAudience} type="button"><Users size={15} /> 대상 설정</button>} /><p className="newsletter-audience-summary">{record.historical ? "발송 조건 미확인" : record.audience.roles.length || record.audience.industries.length || record.audience.companySizes.length || record.audience.interests.length ? "조건 선택" : "전체 수신 동의 고객"} · {record.historical ? "미확인" : recipientCount(record.audience) === null ? "추정 불가" : `${recipientCount(record.audience)}명`}</p></section>
-    <section className="newsletter-editor-section"><Section index="03" title="콘텐츠 구성" action={<div className="newsletter-inline-actions"><button className="secondary-button" onClick={onContent} type="button"><FileText size={15} /> 발행 콘텐츠 선택</button><button className="secondary-button" onClick={onLink} type="button"><Plus size={15} /> 추가 링크 등록</button><button className="secondary-button" onClick={registerMaterials} type="button"><FileText size={15} /> 추가 파일 첨부</button></div>} /><p className="newsletter-selected-content">선택된 콘텐츠 {contents.length + record.customLinks.length}건 · 첨부파일 {record.attachments.length}개</p><div className="newsletter-selected-list">{contents.map((item) => <div key={item.id}><span><strong>{item.title}</strong><small>{item.audience} · {item.channel} · {item.publishedAt} · 등록 콘텐츠</small></span><button className="icon-button" type="button" onClick={() => onChange({ publicationIds: record.publicationIds.filter((id) => id !== item.id) })} aria-label="제거"><Trash2 size={14} /></button></div>)}{record.customLinks.map((item) => <div key={item.id}><span><strong>{item.title}</strong><small>{item.kind} · 직접 등록 링크 · {item.url}</small></span><button className="icon-button" type="button" onClick={() => onChange({ customLinks: record.customLinks.filter((link) => link.id !== item.id) })} aria-label="링크 제거"><Trash2 size={14} /></button></div>)}{!contents.length && !record.customLinks.length && <p className="newsletter-empty-inline">선택된 콘텐츠가 없습니다.</p>}</div><AttachmentBox record={record} onChange={onChange} onRegister={registerMaterials} /><label className="newsletter-wide-field">뉴스레터 소개 문구<textarea value={record.intro} onChange={(event) => onChange({ intro: event.target.value })} /></label></section>
-    <section className="newsletter-editor-section"><Section index="04" title="메일 작성 및 검토" action={<div className="newsletter-inline-actions"><button className="secondary-button" type="button" onClick={() => onChange({ body: `안녕하세요.\n\n${record.intro || "이번 뉴스레터의 주요 콘텐츠를 안내드립니다."}` })}>초안 생성</button><button className="secondary-button" type="button" onClick={onPreview}><Eye size={15} /> 최종 메일 미리보기</button></div>} /><div className="newsletter-form-grid"><label>발신자<input disabled={record.historical} value={record.sender} onChange={(event) => onChange({ sender: event.target.value })} /></label><label>메일 제목<input disabled={record.historical} value={record.subject} onChange={(event) => onChange({ subject: event.target.value })} /></label></div><label className="newsletter-wide-field">메일 본문<textarea disabled={record.historical} value={record.body} onChange={(event) => onChange({ body: event.target.value })} /></label></section>
-    <section className="newsletter-editor-section"><Section index="05" title="발송 일정 및 승인" /><div className="newsletter-schedule-grid"><label>발송 예정일<DateField value={record.scheduledDate ?? ""} min="2026-11-27" onChange={(value) => onChange({ scheduledDate: value, status: "review" })} /></label><label>발송 예정 시간<TimeFields value={record.scheduledTime ?? "09:00"} onChange={(scheduledTime) => onChange({ scheduledTime, status: "review" })} /></label></div><div className="newsletter-action-row"><button className="primary-button" type="button" disabled={record.historical} onClick={() => onAction("send")}><Send size={15} /> 지금 발송</button><button className="primary-button" type="button" disabled={record.historical} onClick={() => onAction("schedule")}><CalendarCheck size={15} /> 예약 발송 승인</button></div></section>
-  </div></section>;
-}
-
-function Section({ index, title, action }: { index: string; title: string; action?: ReactNode }) { return <div className="mail-section-heading newsletter-subheading"><div><span className="card-kicker">{index}</span><h3>{title}</h3></div>{action}</div>; }
 function TimeFields({ value, onChange }: { value: string; onChange: (value: string) => void }) { const [rawHour, minute] = value.split(":").map(Number); const am = rawHour < 12; const hour = rawHour % 12 || 12; const set = (nextAm: boolean, nextHour: number, nextMinute: number) => onChange(`${String(nextAm ? nextHour % 12 : nextHour % 12 + 12).padStart(2, "0")}:${String(nextMinute).padStart(2, "0")}`); return <div className="newsletter-time-fields"><select value={am ? "AM" : "PM"} onChange={(event) => set(event.target.value === "AM", hour, minute)}><option value="AM">오전</option><option value="PM">오후</option></select><select value={hour} onChange={(event) => set(am, Number(event.target.value), minute)}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}시</option>)}</select><select value={minute} onChange={(event) => set(am, hour, Number(event.target.value))}>{Array.from({ length: 12 }, (_, index) => <option key={index * 5} value={index * 5}>{String(index * 5).padStart(2, "0")}분</option>)}</select></div>; }
-function AttachmentBox({ record, onChange, onRegister }: { record: NewsletterRecord; onChange: (patch: Partial<NewsletterRecord>) => void; onRegister: () => void }) { const addFiles = (event: ChangeEvent<HTMLInputElement>) => { const files = [...(event.target.files ?? [])].filter((file) => !record.attachments.some((item) => item.name === file.name && item.size === file.size)).map((file) => ({ id: `file-${Date.now()}-${file.name}`, name: file.name, size: file.size, source: "직접 첨부" as const })); onChange({ attachments: [...record.attachments, ...files] }); event.currentTarget.value = ""; }; return <div className="newsletter-attachments"><div className="newsletter-attachment-heading"><strong><FileText size={15} /> 첨부파일 ({record.attachments.length})</strong><div className="newsletter-inline-actions"><button type="button" className="secondary-button" onClick={onRegister}>등록 자료 선택</button><label className="secondary-button">직접 파일 첨부<input hidden type="file" multiple onChange={addFiles} /></label></div></div><p className="newsletter-attachment-help">선택한 발행 콘텐츠를 등록 자료로 첨부하거나 PC에서 파일을 직접 첨부합니다.</p>{record.attachments.length ? <div className="newsletter-attachment-list">{record.attachments.map((file) => <div key={file.id}><FileText size={15} /><span title={file.name}><strong>{file.name}</strong><small>{file.size ? `${(file.size / 1024 / 1024).toFixed(2)} MB` : "용량 미확인"} · {file.source}</small></span><button className="icon-button" onClick={() => onChange({ attachments: record.attachments.filter((item) => item.id !== file.id) })} type="button" aria-label="첨부 해제"><Trash2 size={14} /></button></div>)}</div> : <p>첨부된 파일이 없습니다.</p>}</div>; }
 
-function DateField({ value, onChange, min }: { value: string; onChange: (value: string) => void; min?: string }) { const initial = value ? new Date(`${value}T00:00:00`) : new Date(); const [open, setOpen] = useState(false); const [month, setMonth] = useState(new Date(initial.getFullYear(), initial.getMonth(), 1)); const ref = useRef<HTMLDivElement>(null); useEffect(() => { if (!open) return; const close = (event: MouseEvent) => { if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false); }; const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); setOpen(false); } }; document.addEventListener("mousedown", close); document.addEventListener("keydown", escape); return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", escape); }; }, [open]); const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(); const offset = new Date(month.getFullYear(), month.getMonth(), 1).getDay(); const choose = (day: number) => { const next = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`; if (!min || next >= min) { onChange(next); setOpen(false); } }; return <div className="newsletter-date-field" ref={ref}><button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setMonth(value ? new Date(`${value}T00:00:00`) : month); setOpen((current) => !current); }}>{value || "날짜 선택"}</button>{open && <div className="newsletter-calendar" role="dialog" aria-label="날짜 선택"><div className="newsletter-calendar-head"><strong>{new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long" }).format(month)}</strong><div className="newsletter-calendar-nav"><button type="button" aria-label="이전 달" onClick={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() - 1, 1))}><ChevronLeft size={14} /></button><button type="button" aria-label="다음 달" onClick={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() + 1, 1))}><ChevronRight size={14} /></button></div></div><div className="newsletter-calendar-grid"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>{Array.from({ length: offset }, (_, index) => <span key={`blank-${index}`} />)}{Array.from({ length: days }, (_, index) => { const day = index + 1; const date = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`; return <button key={date} type="button" disabled={!!min && date < min} className={date === value ? "selected" : ""} onClick={() => choose(day)}>{day}</button>; })}</div></div>}</div>; }
+/** 달력이 보이는 영역(본문 스크롤 영역·작성 창 본문과 창이 겹치는 곳)을 벗어나면 오른쪽 맞춤·위로 펼침. 문의 화면 기간 팝오버와 같은 규칙 */
+function useCalendarFit(open: boolean, month: Date, popoverRef: React.RefObject<HTMLDivElement | null>) {
+  useLayoutEffect(() => {
+    const pop = popoverRef.current;
+    if (!open || !pop) return;
+    const fit = () => {
+      Object.assign(pop.style, { left: "", right: "", top: "", bottom: "" });
+      const area = pop.closest(".newsletter-wizard-card, .main-content")?.getBoundingClientRect();
+      const right = Math.min(area?.right ?? window.innerWidth, window.innerWidth);
+      const top = Math.max(area?.top ?? 0, 0);
+      const bottom = Math.min(area?.bottom ?? window.innerHeight, window.innerHeight);
+      const rect = pop.getBoundingClientRect();
+      const trigger = pop.parentElement!.getBoundingClientRect();
+      if (rect.right > right - 8) { pop.style.left = "auto"; pop.style.right = "0"; }
+      if (rect.bottom <= bottom - 8) return;
+      if (trigger.top - rect.height - 8 >= top) { pop.style.top = "auto"; pop.style.bottom = "calc(100% + 6px)"; }
+      else pop.style.top = `${Math.max(top + 8, bottom - 8 - rect.height) - trigger.top}px`;  // 위·아래 다 모자라면 버튼에 겹쳐 화면 안으로
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [open, month, popoverRef]);
+}
 
-function AudienceModal({ audience, onChange, onClose }: { audience: NewsletterAudience; onChange: (audience: NewsletterAudience) => void; onClose: () => void }) { useModalClose({ onClose }); const [draft, setDraft] = useState(audience); const group = (label: string, values: string[], key: keyof NewsletterAudience) => { const selected = draft[key] as string[]; return <div className="newsletter-choice-group"><div className="newsletter-choice-title"><strong>{label} <small>{selected.length}개 선택</small></strong><div><button type="button" className="text-button" onClick={() => setDraft({ ...draft, mode: "conditions", [key]: selected.length === values.length ? [] : values })}>전체 선택</button><button type="button" className="text-button" onClick={() => setDraft({ ...draft, [key]: [] })}>초기화</button></div></div><div className="newsletter-chips">{values.map((value) => <button type="button" key={value} className={selected.includes(value) ? "active" : ""} onClick={() => setDraft({ ...draft, mode: "conditions", [key]: selected.includes(value) ? selected.filter((item) => item !== value) : [...selected, value] })}>{value}</button>)}</div></div>; }; return createPortal(<div className="modal-backdrop" role="presentation"><div className="recipient-modal newsletter-audience-modal" role="dialog" aria-modal="true"><div className="modal-header"><div><p className="eyebrow">NEWSLETTER AUDIENCE</p><h2>수신 대상 설정</h2></div><button className="icon-button" type="button" onClick={onClose} aria-label="닫기"><X size={20} /></button></div><div className="newsletter-audience-body">{group("직무 및 직책", newsletterRoles, "roles")}{group("산업군", newsletterIndustries, "industries")}{group("회사 규모", newsletterCompanySizes, "companySizes")}{group("고객 관심 주제", newsletterInterests, "interests")}</div><div className="modal-footer"><button className="text-button" type="button" onClick={() => setDraft(emptyAudience())}><RotateCcw size={14} /> 전체 초기화</button><div><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" onClick={() => { onChange(draft); onClose(); }}>적용</button></div></div></div></div>, document.body); }
+function DateField({ value, onChange, min, base }: { value: string; onChange: (value: string) => void; min?: string; base?: string }) { const initial = value ? new Date(`${value}T00:00:00`) : new Date(); const [open, setOpen] = useState(false); const [month, setMonth] = useState(new Date(initial.getFullYear(), initial.getMonth(), 1)); const ref = useRef<HTMLDivElement>(null); const popoverRef = useRef<HTMLDivElement>(null); useCalendarFit(open, month, popoverRef); useEffect(() => { if (!open) return; const close = (event: MouseEvent) => { if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false); }; const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); setOpen(false); } }; document.addEventListener("mousedown", close); document.addEventListener("keydown", escape); return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", escape); }; }, [open]); const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(); const offset = new Date(month.getFullYear(), month.getMonth(), 1).getDay(); const choose = (day: number) => { const next = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`; if (!min || next >= min) { onChange(next); setOpen(false); } }; return <div className="newsletter-date-field" ref={ref}><button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => { const shown = value || min || base;  /* 고른 날, 없으면 최소 날짜·기준일의 달에서 열기 */ setMonth(shown ? new Date(`${shown}T00:00:00`) : month); setOpen((current) => !current); }}>{value || "날짜 선택"}</button>{open && <div ref={popoverRef} className="newsletter-calendar" role="dialog" aria-label="날짜 선택"><div className="newsletter-calendar-head"><strong>{new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long" }).format(month)}</strong><div className="newsletter-calendar-nav"><button type="button" aria-label="이전 달" onClick={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() - 1, 1))}><ChevronLeft size={14} /></button><button type="button" aria-label="다음 달" onClick={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() + 1, 1))}><ChevronRight size={14} /></button></div></div><div className="newsletter-calendar-grid"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>{Array.from({ length: offset }, (_, index) => <span key={`blank-${index}`} />)}{Array.from({ length: days }, (_, index) => { const day = index + 1; const date = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`; return <button key={date} type="button" disabled={!!min && date < min} className={date === value ? "selected" : ""} onClick={() => choose(day)}>{day}</button>; })}</div></div>}</div>; }
+
 function ContentModal({ title, keywords, candidates, selectedIds, onClose, onApply }: { title: string; keywords: string[]; candidates: NewsletterContentCandidateState[]; selectedIds: string[]; onClose: () => void; onApply: (ids: string[]) => void }) {
   useModalClose({ onClose });
   const [selected, setSelected] = useState(selectedIds);
@@ -205,12 +319,10 @@ function ContentModal({ title, keywords, candidates, selectedIds, onClose, onApp
   }, []);
   const moveDrag = () => undefined;
   const endDrag = () => undefined;
-  return createPortal(<div className="modal-backdrop" role="presentation"><div className="recipient-modal newsletter-content-modal" role="dialog" aria-modal="true"><div className="modal-header"><div><p className="eyebrow">CONTENT PICKER</p><h2>콘텐츠 직접 선택 및 편집</h2><strong className="newsletter-modal-context-title">{title || "제목 미확정"}</strong><span className="newsletter-modal-keywords">{keywords.length ? keywords.join(" · ") : "핵심 키워드 미확정"}</span></div><button className="icon-button" type="button" onClick={onClose} aria-label="닫기"><X size={20} /></button></div><div className="modal-toolbar newsletter-content-toolbar"><span className="newsletter-muted">제목과 키워드에 관련된 콘텐츠만 표시합니다.</span><select value={type} onChange={(event) => setType(event.target.value)} aria-label="콘텐츠 유형"><option value="all">전체 유형</option><option value="blog">블로그</option><option value="linkedin">링크드인</option><option value="event" disabled={!eventCount}>예정 행사 ({eventCount})</option></select></div><div className="newsletter-content-picker"><div className="newsletter-content-picker-list"><div className="newsletter-picker-heading"><strong>관련 콘텐츠 후보</strong><span>{visible.length}개</span></div>{visible.map((item) => <label className={`newsletter-picker-item ${selected.includes(item.id) ? "selected" : ""}`} key={item.id}><input type="checkbox" checked={selected.includes(item.id)} onChange={() => toggle(item.id)} /><span><strong>{item.title}</strong><small>{item.channel || (item.type === "event" ? "예정 행사" : "발행 콘텐츠")} · {item.topic} · {item.date}</small><small className="newsletter-content-description">콘텐츠 본문을 확인할 수 없습니다.</small>{item.url && <a href={item.url} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>원본 링크 확인</a>}</span></label>)}{!visible.length && <p className="newsletter-empty-inline">관련 콘텐츠가 없습니다.</p>}</div><aside className="newsletter-content-picker-selected"><div className="newsletter-picker-heading"><strong>최종 선택 콘텐츠</strong><span>{selected.length} / 3개</span></div>{selected.map((id, index) => { const item = candidateById.get(id); return item ? <div className={`newsletter-picker-selected-item ${dragOverId === id ? "is-drag-over" : ""}`} key={id} data-modal-sortable-id={id} data-drag-exclude={item.type === "event" ? "true" : undefined}><button className="newsletter-drag-handle" type="button" disabled={item.type === "event"} onPointerDown={(event) => item.type !== "event" && startDrag(id, event)} onPointerMove={moveDrag} onPointerUp={endDrag} aria-label={`${item.title} 순서 변경`}><GripVertical size={16} /></button><span><b>{index + 1}</b><strong>{item.title}</strong><small>{item.channel || (item.type === "event" ? "예정 행사" : "발행 콘텐츠")}{item.url && <> · <a href={item.url} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>원본 링크</a></>}</small></span><button className="icon-button" type="button" onClick={() => toggle(id)} aria-label="선택 해제"><Trash2 size={13} /></button></div> : null; })}{!selected.length && <p className="newsletter-empty-inline">선택한 콘텐츠가 없습니다.</p>}</aside></div><div className="modal-footer"><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" disabled={selected.length < 2 || selected.length > 3 || !selected.some((id) => candidateById.get(id)?.type === "publication")} onClick={() => onApply(selected)}>선택 완료</button></div></div></div>, document.body);
+  return createPortal(<div className="modal-backdrop" role="presentation"><div className="recipient-modal newsletter-content-modal" role="dialog" aria-modal="true"><div className="modal-header"><div><h2>콘텐츠 직접 선택 및 편집</h2><strong className="newsletter-modal-context-title">{title || "제목 미확정"}</strong><span className="newsletter-modal-keywords">{keywords.length ? keywords.join(" · ") : "핵심 키워드 미확정"}</span></div><button className="icon-button" type="button" onClick={onClose} aria-label="닫기"><X size={20} /></button></div><div className="modal-toolbar newsletter-content-toolbar"><span className="newsletter-muted">제목과 키워드에 관련된 콘텐츠만 표시합니다.</span><select value={type} onChange={(event) => setType(event.target.value)} aria-label="콘텐츠 유형"><option value="all">전체 유형</option><option value="blog">블로그</option><option value="linkedin">링크드인</option><option value="event" disabled={!eventCount}>예정 행사 ({eventCount})</option></select></div><div className="newsletter-content-picker"><div className="newsletter-content-picker-list"><div className="newsletter-picker-heading"><strong>관련 콘텐츠 후보</strong><span>{visible.length}개</span></div>{visible.map((item) => <label className={`newsletter-picker-item ${selected.includes(item.id) ? "selected" : ""}`} key={item.id}><input type="checkbox" checked={selected.includes(item.id)} onChange={() => toggle(item.id)} /><span><strong>{item.title}</strong><small>{item.channel || (item.type === "event" ? "예정 행사" : "발행 콘텐츠")} · {item.topic} · {item.date}</small><small className="newsletter-content-description">콘텐츠 본문을 확인할 수 없습니다.</small>{item.url && <a href={item.url} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>원본 링크 확인</a>}</span></label>)}{!visible.length && <p className="newsletter-empty-inline">관련 콘텐츠가 없습니다.</p>}</div><aside className="newsletter-content-picker-selected"><div className="newsletter-picker-heading"><strong>최종 선택 콘텐츠</strong><span>{selected.length} / 3개</span></div>{selected.map((id, index) => { const item = candidateById.get(id); return item ? <div className={`newsletter-picker-selected-item ${dragOverId === id ? "is-drag-over" : ""}`} key={id} data-modal-sortable-id={id} data-drag-exclude={item.type === "event" ? "true" : undefined}><button className="newsletter-drag-handle" type="button" disabled={item.type === "event"} onPointerDown={(event) => item.type !== "event" && startDrag(id, event)} onPointerMove={moveDrag} onPointerUp={endDrag} aria-label={`${item.title} 순서 변경`}><GripVertical size={16} /></button><span><b>{index + 1}</b><strong>{item.title}</strong><small>{item.channel || (item.type === "event" ? "예정 행사" : "발행 콘텐츠")}{item.url && <> · <a href={item.url} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>원본 링크</a></>}</small></span><button className="icon-button" type="button" onClick={() => toggle(id)} aria-label="선택 해제"><Trash2 size={13} /></button></div> : null; })}{!selected.length && <p className="newsletter-empty-inline">선택한 콘텐츠가 없습니다.</p>}</aside></div><div className="modal-footer"><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" disabled={selected.length < 2 || selected.length > 3 || !selected.some((id) => candidateById.get(id)?.type === "publication")} onClick={() => onApply(selected)}>선택 완료</button></div></div></div>, document.body);
 }
-function LinkModal({ record, onChange, onClose }: { record: NewsletterRecord; onChange: (patch: Partial<NewsletterRecord>) => void; onClose: () => void }) { useModalClose({ onClose }); const [title, setTitle] = useState(""); const [url, setUrl] = useState(""); const [kind, setKind] = useState("기타"); const [intro, setIntro] = useState(""); const submit = () => { if (!title.trim() || !isValidUrl(url)) return; onChange({ customLinks: [...record.customLinks, { id: `link-${Date.now()}`, title: title.trim(), url, kind, intro }] }); onClose(); }; return createPortal(<div className="modal-backdrop" role="presentation"><div className="send-confirm-modal newsletter-link-modal" role="dialog" aria-modal="true"><div className="modal-header"><div><p className="eyebrow">CUSTOM LINK</p><h2>추가 링크 등록</h2></div><button className="icon-button" type="button" onClick={onClose} aria-label="닫기"><X size={20} /></button></div><label>콘텐츠 제목<input value={title} onChange={(event) => setTitle(event.target.value)} /></label><label>URL<input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://" /></label><label>콘텐츠 종류<select value={kind} onChange={(event) => setKind(event.target.value)}>{["블로그", "LinkedIn", "YouTube", "랜딩페이지", "행사 안내", "기타"].map((item) => <option key={item}>{item}</option>)}</select></label><label>소개 문구<textarea value={intro} onChange={(event) => setIntro(event.target.value)} /></label><div className="send-confirm-actions"><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" disabled={!title.trim() || !isValidUrl(url)} onClick={submit}><Plus size={15} /> 링크 추가</button></div></div></div>, document.body); }
+function LinkModal({ record, onChange, onClose }: { record: NewsletterRecord; onChange: (patch: Partial<NewsletterRecord>) => void; onClose: () => void }) { useModalClose({ onClose }); const [title, setTitle] = useState(""); const [url, setUrl] = useState(""); const [kind, setKind] = useState("기타"); const [intro, setIntro] = useState(""); const submit = () => { if (!title.trim() || !isValidUrl(url)) return; onChange({ customLinks: [...record.customLinks, { id: `link-${Date.now()}`, title: title.trim(), url, kind, intro }] }); onClose(); }; return createPortal(<div className="modal-backdrop" role="presentation"><div className="send-confirm-modal newsletter-link-modal" role="dialog" aria-modal="true"><div className="modal-header"><div><h2>추가 링크 등록</h2></div><button className="icon-button" type="button" onClick={onClose} aria-label="닫기"><X size={20} /></button></div><label>콘텐츠 제목<input value={title} onChange={(event) => setTitle(event.target.value)} /></label><label>URL<input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://" /></label><label>콘텐츠 종류<select value={kind} onChange={(event) => setKind(event.target.value)}>{["블로그", "LinkedIn", "YouTube", "랜딩페이지", "행사 안내", "기타"].map((item) => <option key={item}>{item}</option>)}</select></label><label>소개 문구<textarea value={intro} onChange={(event) => setIntro(event.target.value)} /></label><div className="send-confirm-actions"><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" disabled={!title.trim() || !isValidUrl(url)} onClick={submit}><Plus size={15} /> 링크 추가</button></div></div></div>, document.body); }
 
-function Preview({ record, onClose }: { record: NewsletterRecord; onClose: () => void }) { useModalClose({ onClose }); const contents = record.publicationIds.map((id) => publicationCatalog.find((item) => item.id === id)).filter(Boolean) as Publication[]; return createPortal(<div className="modal-backdrop" role="presentation"><div className="newsletter-preview-modal" role="dialog" aria-modal="true"><div className="modal-header"><div><p className="eyebrow">FINAL MAIL PREVIEW</p><h2>최종 메일 미리보기</h2></div><button className="icon-button" type="button" onClick={onClose} aria-label="닫기"><X size={20} /></button></div><article className="newsletter-preview-paper"><div className="newsletter-preview-meta"><p><b>발신자</b> {record.sender || "미입력"}</p><p><b>발송 대상</b> {recipientCount(record.audience) ?? "추정 불가"}명</p><p><b>메일 제목</b> {record.subject || "미작성"}</p></div><p className="newsletter-preview-label">이음러닝 뉴스레터</p><h1>{record.title || "뉴스레터 제목 미작성"}</h1><p>{record.intro || "소개 문구가 없습니다."}</p><div className="newsletter-preview-body">{record.body || "메일 본문이 없습니다."}</div>{contents.map((item) => <div className="newsletter-preview-item" key={item.id}><span>{item.topic}</span><h3>{item.title}</h3><a href={item.link} target="_blank" rel="noreferrer">콘텐츠 원문 보기 <ExternalLink size={13} /></a></div>)}{record.customLinks.map((item) => <div className="newsletter-preview-item" key={item.id}><span>{item.kind}</span><h3>{item.title}</h3><p>{item.intro}</p><a href={item.url} target="_blank" rel="noreferrer">링크 열기 <ExternalLink size={13} /></a></div>)}{record.attachments.length > 0 && <div className="newsletter-preview-attachments"><b>추가 첨부파일</b>{record.attachments.map((file) => <span key={file.id}>{file.name} · {file.source}</span>)}</div>}<footer>{record.sender || "이음러닝 마케팅본부장 한서윤"} 드림</footer></article><div className="modal-footer"><button className="secondary-button" onClick={onClose} type="button">닫기</button></div></div></div>, document.body); }
+function Confirm({ kind, count, onClose, onConfirm }: { kind: "send" | "schedule"; count: number; onClose: () => void; onConfirm: () => void }) { useModalClose({ onClose }); return createPortal(<div className="modal-backdrop" role="presentation"><div className="send-confirm-modal" role="dialog" aria-modal="true"><h2>{kind === "send" ? "뉴스레터 지금 발송" : "뉴스레터 예약 발송"}</h2><p>{count}명에게 {kind === "send" ? "뉴스레터를 지금 모의 발송" : "뉴스레터를 예약 발송"}하시겠습니까?</p><p className="newsletter-warning">실제 외부 이메일은 발송되지 않습니다.</p><div className="send-confirm-actions"><button className="secondary-button" onClick={onClose} type="button">취소</button><button className="primary-button" onClick={onConfirm} type="button">{kind === "send" ? <><Send size={15} /> 지금 발송</> : <><CalendarCheck size={15} /> 예약 발송</>}</button></div></div></div>, document.body); }
 
-function Confirm({ kind, count, onClose, onConfirm }: { kind: "send" | "schedule"; count: number; onClose: () => void; onConfirm: () => void }) { useModalClose({ onClose }); return createPortal(<div className="modal-backdrop" role="presentation"><div className="send-confirm-modal" role="dialog" aria-modal="true"><h2>{kind === "send" ? "뉴스레터 즉시 발송" : "뉴스레터 예약 발송 승인"}</h2><p>{count}명에게 {kind === "send" ? "뉴스레터를 지금 모의 발송" : "예약 발송 승인"}하시겠습니까?</p><p className="newsletter-warning">실제 외부 이메일은 발송되지 않습니다.</p><div className="send-confirm-actions"><button className="secondary-button" onClick={onClose} type="button">취소</button><button className="primary-button" onClick={onConfirm} type="button">{kind === "send" ? <><Send size={15} /> 지금 발송</> : <><CalendarCheck size={15} /> 예약 발송 승인</>}</button></div></div></div>, document.body); }
-
-export { AudienceModal, Confirm, ContentModal, DateField, Editor, LinkModal, Preview, TimeFields };
+export { Confirm, ContentModal, DateField, LinkModal, TimeFields };

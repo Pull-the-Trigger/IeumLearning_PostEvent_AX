@@ -1,7 +1,9 @@
 "use client";
 
 import React from "react";
-import { FileText, Paperclip, RefreshCw, Trash2, Upload } from "lucide-react";
+import { FileText, Paperclip, Pencil, RefreshCw, Trash2, Upload } from "lucide-react";
+import { AiMark } from "@/components/ai-mark";
+import { EmptyState } from "@/components/empty-state";
 import type { NewsletterCopyBlock, NewsletterRecord, Publication } from "@/lib/newsletter-data";
 
 type CopyEditorProps = {
@@ -12,12 +14,13 @@ type CopyEditorProps = {
   onUpdateBlock: (publicationId: string, next: Partial<NewsletterCopyBlock>) => void;
   onUpdateClosing: (closing: string) => void;
   onAttach: (event: React.ChangeEvent<HTMLInputElement>) => void;
-  onOpenMaterials: () => void;
   onRemoveAttachment: (id: string) => void;
   readOnly?: boolean;
   showToolbar?: boolean;
   showAttachments?: boolean;
   generating?: boolean;
+  /** 원고 카드 위에 보여 줄 한 줄 (생성 실패·지난 발송 문안) */
+  emptyMessage?: string;
 };
 
 function InlineEditable({ value, className, label, multiline = false, placeholder, onChange }: {
@@ -54,7 +57,10 @@ function InlineEditable({ value, className, label, multiline = false, placeholde
     onPaste: handlePaste,
   };
 
-  return multiline ? <div {...props} /> : <span {...props} />;
+  return <div className="newsletter-editable">
+    {multiline ? <div {...props} /> : <span {...props} />}
+    <span className="newsletter-editable-hint" aria-hidden="true"><Pencil size={14} /></span>
+  </div>;
 }
 
 function formatBytes(size?: number) {
@@ -64,7 +70,7 @@ function formatBytes(size?: number) {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function NewsletterCopyEditor({ record, selectedContents, onGenerate, onChange, onUpdateBlock, onUpdateClosing, onAttach, onOpenMaterials, onRemoveAttachment, readOnly = false, showToolbar = true, showAttachments = true, generating = false }: CopyEditorProps) {
+export function NewsletterCopyEditor({ record, selectedContents, onGenerate, onChange, onUpdateBlock, onUpdateClosing, onAttach, onRemoveAttachment, readOnly = false, showToolbar = true, showAttachments = true, generating = false, emptyMessage }: CopyEditorProps) {
   const [zoom, setZoom] = React.useState<number | "fit">(0.75);
   const [fitZoom, setFitZoom] = React.useState(0.75);
   const [fitHeight, setFitHeight] = React.useState<number | undefined>(undefined);
@@ -136,13 +142,14 @@ export function NewsletterCopyEditor({ record, selectedContents, onGenerate, onC
             <option value="1.25">125%</option>
           </select>
         </label>
-        <button className="secondary-button" type="button" disabled={generating} onClick={regenerate}><RefreshCw size={14} /> {generating ? "원고 생성 중" : "원고 다시 생성"}</button>
+        <button className="secondary-button" type="button" disabled={generating} onClick={regenerate}><RefreshCw size={14} /> {generating ? "원고 생성 중" : "원고 다시 생성"} <AiMark /></button>
       </div>
     </div>}
+    {emptyMessage && !generating && <EmptyState message={emptyMessage} />}
     <div ref={viewportRef} className="newsletter-document-viewport" style={{ height: zoom === "fit" ? fitHeight : undefined }}>
     <article ref={documentRef} className="newsletter-document" style={{ zoom: effectiveZoom }} aria-label="뉴스레터 원고 편집기">
       <header className="newsletter-document-header">
-        <strong>이음러닝 NEWSLETTER</strong>
+        <strong>이음러닝 뉴스레터</strong>
         <span>{record.issue || "호수 미설정"}</span>
         <h1>{record.title || "뉴스레터 제목 미작성"}</h1>
       </header>
@@ -165,7 +172,7 @@ export function NewsletterCopyEditor({ record, selectedContents, onGenerate, onC
       <div className="newsletter-copy-attachments-heading">
         <strong><Paperclip size={16} /> 관련 파일 첨부 ({record.attachments.length})</strong>
         <div className="newsletter-copy-attachment-actions">
-          <button className="secondary-button" type="button" onClick={onOpenMaterials}><FileText size={14} /> 등록 자료 선택</button>
+          {/* [등록 자료 선택]은 미구현이라 숨김 (등록 자료 목록 API 가 생기면 추가) */}
           <label className="secondary-button newsletter-file-input-label"><Upload size={14} /> PC에서 첨부<input hidden type="file" multiple onChange={onAttach} /></label>
         </div>
       </div>

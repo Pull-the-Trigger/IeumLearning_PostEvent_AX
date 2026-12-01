@@ -36,7 +36,7 @@ SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
 # schema.sql 주석의 넣는 순서 (외래 키 때문에 참조되는 표가 먼저). surveys 는 비우지 않으므로 따로 처리
 TABLES = ["events", "companies", "customers", "participation", "interactions", "contents"]
 SURVEY_FILE = "02_만족도설문_문항과응답.xlsx"   # 초기 적재 기록에 남길 원본 파일 이름
-# mail_approvals, thanks_exclusions, thanks_settings, event_uploads, event_mail_settings, survey_connections, surveys 는
+# mail_approvals, thanks_exclusions, thanks_settings, event_uploads, event_mail_settings, survey_connections, surveys, newsletters, content_mail_drafts 는
 # 이 파일 어디에서도 통째로 비우거나 DROP 하지 않음 (surveys 는 처음 한 번만 비우고 초기 적재).
 
 

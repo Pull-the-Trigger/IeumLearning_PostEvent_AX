@@ -8,12 +8,11 @@
 들여오기: python -m backend.inquiry.import_replies (docs/reply-classifier.md)
 
 상태 흐름 (DESIGN_RULES.md 용어표)
-  answer_pending 답변 대기 --[검토 요청]--> review 검토 대기 --[승인 후 발송]--> answered 답변 완료
-  review --[수정 요청]--> answer_pending (+ 메모)
+  answer_pending 미확인 --[검토 요청]--> review 검토 대기 --[승인 후 발송]--> answered 답변 완료
   answer_pending·review --[부서 확인 요청]--> department 부서 확인중 (--[중간 답변 보내기] 한 번만)
   answer_pending·review --[답변 불필요]--> no_reply
   department --(모든 부서 회신 + 메일 답변 필요, 요청함 회신 때 자동)--> review (초안 그대로)
-      answer_pending·review --[답변에 반영]--> 상태 그대로, 정식 답변 초안으로 채움 (답변 대기면 다시 검토 요청)
+      answer_pending·review --[답변에 반영]--> 상태 그대로, 정식 답변 초안으로 채움 (미확인이면 다시 검토 요청)
   department --(모든 부서가 직접 연락: 안내 완료·추가 진행 예정)--> [답변 완료] answered (메일 안 보냄)
 """
 import json
@@ -52,10 +51,6 @@ class AttachmentIn(BaseModel):
 class DraftBody(BaseModel):
     draft: str = Field(max_length=20000)
     attachments: list[AttachmentIn] = Field(default_factory=list, max_length=20)
-
-
-class RevisionBody(DraftBody):
-    note: str = Field(min_length=1, max_length=500)
 
 
 class InterimBody(BaseModel):
@@ -240,7 +235,6 @@ def _inquiry_out(row, messages, requests, ctx, t, dl):
         "classifiedBy": row["classified_by"], "confidence": row["confidence"],
         "recommendedDepartment": row["recommended_department"] or org.default_department(),
         "draft": row["draft_body"] or "", "draftAttachments": _loads(row["draft_attachments"]),
-        "revisionNote": {"note": row["revision_note"], "at": (row["revision_at"] or "")[:10]} if row["revision_note"] else None,
         "interimSentAt": row["interim_sent_at"][:10] if row["interim_sent_at"] else None,
         "answeredAt": row["answered_at"], "answeredBy": row["answered_by"],
         "deadline": rules.deadline_of(date.fromisoformat(received[:10]), t, row["status"], dl),
@@ -327,7 +321,7 @@ def get_inquiry(inquiry_id: str):
 def save_draft(inquiry_id: str, body: DraftBody):
     """[임시 저장] 초안·첨부만 저장 (상태 그대로)."""
     def fn(con, row):
-        _guard(row, EDITABLE, "답변 대기·검토 대기 문의만 초안을 저장할 수 있어요.")
+        _guard(row, EDITABLE, "미확인·검토 대기 문의만 초안을 저장할 수 있어요.")
         con.execute("UPDATE inquiries SET draft_body = ?, draft_attachments = ?, updated_at = ? WHERE inquiry_id = ?",
                     [body.draft, _attachments(body.attachments), _now(), inquiry_id])
     return _write(inquiry_id, fn)
@@ -335,26 +329,14 @@ def save_draft(inquiry_id: str, body: DraftBody):
 
 @router.post("/inquiries/{inquiry_id}/review")
 def request_review(inquiry_id: str, body: DraftBody):
-    """[검토 요청] 답변 대기 → 검토 대기. 수정 요청 메모는 지움."""
+    """[검토 요청] 미확인 → 검토 대기."""
     def fn(con, row):
-        _guard(row, ("answer_pending",), "답변 대기 문의만 검토 요청할 수 있어요.")
+        _guard(row, ("answer_pending",), "미확인 문의만 검토 요청할 수 있어요.")
         if not body.draft.strip():
             raise HTTPException(400, "답변 초안을 적어 주세요.")
-        con.execute("UPDATE inquiries SET status = 'review', draft_body = ?, draft_attachments = ?, revision_note = NULL,"
-                    " revision_at = NULL, updated_at = ? WHERE inquiry_id = ?",
+        con.execute("UPDATE inquiries SET status = 'review', draft_body = ?, draft_attachments = ?,"
+                    " updated_at = ? WHERE inquiry_id = ?",
                     [body.draft, _attachments(body.attachments), _now(), inquiry_id])
-    return _write(inquiry_id, fn)
-
-
-@router.post("/inquiries/{inquiry_id}/revision")
-def request_revision(inquiry_id: str, body: RevisionBody):
-    """[수정 요청] 검토 대기 → 답변 대기 + 메모 한 줄. 그때 보던 초안도 저장."""
-    def fn(con, row):
-        _guard(row, ("review",), "검토 대기 문의만 수정 요청할 수 있어요.")
-        at = _now()
-        con.execute("UPDATE inquiries SET status = 'answer_pending', draft_body = ?, draft_attachments = ?, revision_note = ?,"
-                    " revision_at = ?, updated_at = ? WHERE inquiry_id = ?",
-                    [body.draft, _attachments(body.attachments), body.note.strip(), at, at, inquiry_id])
     return _write(inquiry_id, fn)
 
 
@@ -370,8 +352,8 @@ def send_answer(inquiry_id: str, body: DraftBody):
         subject = subject if subject.upper().startswith("RE:") else f"RE: {subject}".strip()
         attachments = _attachments(body.attachments)
         at = _add_message(con, inquiry_id, "out", "answer", subject, text, attachments)
-        con.execute("UPDATE inquiries SET status = 'answered', draft_body = ?, draft_attachments = ?, revision_note = NULL,"
-                    " revision_at = NULL, answered_at = ?, answered_by = ?, updated_at = ? WHERE inquiry_id = ?",
+        con.execute("UPDATE inquiries SET status = 'answered', draft_body = ?, draft_attachments = ?,"
+                    " answered_at = ?, answered_by = ?, updated_at = ? WHERE inquiry_id = ?",
                     [text, attachments, at, current_user_name() or None, at, inquiry_id])
     return _write(inquiry_id, fn)
 
@@ -380,7 +362,7 @@ def send_answer(inquiry_id: str, body: DraftBody):
 def mark_no_reply(inquiry_id: str):
     """[답변 불필요]"""
     def fn(con, row):
-        _guard(row, EDITABLE, "답변 대기·검토 대기 문의만 답변 불필요로 바꿀 수 있어요.")
+        _guard(row, EDITABLE, "미확인·검토 대기 문의만 답변 불필요로 바꿀 수 있어요.")
         con.execute("UPDATE inquiries SET status = 'no_reply', updated_at = ? WHERE inquiry_id = ?", [_now(), inquiry_id])
     return _write(inquiry_id, fn)
 
@@ -417,9 +399,9 @@ def _close_requests(con, rows, kind, at):
 @router.post("/inquiries/{inquiry_id}/reflect")
 def reflect_replies(inquiry_id: str):
     """[답변에 반영] 부서 회신(마케팅 팀에 회신·연락 안 닿음)으로 정식 답변 초안을 채움. 상태는 그대로
-    (모든 부서 회신 때 이미 검토 대기로 바뀜, 반영 전에 수정 요청했으면 답변 대기 그대로 → 다시 검토 요청)."""
+    (모든 부서 회신 때 이미 검토 대기로 바뀜)."""
     def fn(con, row):
-        _guard(row, EDITABLE, "답변 대기·검토 대기 문의만 답변에 반영할 수 있어요.")
+        _guard(row, EDITABLE, "미확인·검토 대기 문의만 답변에 반영할 수 있어요.")
         rows = _case_requests(con, inquiry_id)
         if not dept_rules.needs_mail_answer(rows):
             raise HTTPException(409, "모든 부서가 고객에게 직접 연락했어요. [답변 완료]로 처리해 주세요.")
@@ -466,7 +448,7 @@ def send_department_request(inquiry_id: str, body: DepartmentRequestBody):
         raise HTTPException(400, " / ".join(errors))
 
     def fn(con, row):
-        _guard(row, EDITABLE, "답변 대기·검토 대기 문의만 부서 확인 요청을 보낼 수 있어요.")
+        _guard(row, EDITABLE, "미확인·검토 대기 문의만 부서 확인 요청을 보낼 수 있어요.")
         at, requester = _now(), _meta()["requester"]
         for item in body.items:
             rid = _next_id(con, "department_requests", "request_id", "Q")
@@ -483,7 +465,7 @@ def send_department_request(inquiry_id: str, body: DepartmentRequestBody):
 
 @router.post("/inquiries")
 def register_inquiry(body: RegisterBody):
-    """[문의 등록] 메일 밖이나 직접 받은 문의. 답변 대기로 추가. 기존 참석자면 email·eventId 로 연결."""
+    """[문의 등록] 메일 밖이나 직접 받은 문의. 미확인으로 추가. 기존 참석자면 email·eventId 로 연결."""
     errors = []
     if body.channel not in rules.CHANNELS:
         errors.append(f"접수 경로는 {', '.join(rules.CHANNELS)} 중 하나예요.")

@@ -40,8 +40,6 @@ type ReplyFlow = {
   markNoReply: (inquiryId: string) => Promise<boolean>;
   saveDraft: (inquiryId: string, text: string, attachments: Attachment[]) => Promise<boolean>;
   requestReview: (inquiryId: string, text: string, attachments: Attachment[]) => Promise<boolean>;
-  /** [수정 요청]: 그때 보던 초안도 같이 저장 */
-  requestRevision: (inquiryId: string, note: string, text: string, attachments: Attachment[]) => Promise<boolean>;
   sendAnswer: (inquiryId: string, text: string, attachments: Attachment[]) => Promise<boolean>;
   /** 부서 회신 뒤 동작: [답변에 반영] / [답변 완료](모두 고객에게 직접 연락) */
   reflectCase: (caseId: string) => Promise<boolean>;
@@ -113,7 +111,6 @@ export function ReplyFlowProvider({ children }: { children: React.ReactNode }) {
         markNoReply: async (id) => Boolean(await run(() => api.markInquiryNoReply(id))),
         saveDraft: async (id, text, attachments) => Boolean(await run(() => api.saveInquiryDraft(id, text, attachments))),
         requestReview: async (id, text, attachments) => Boolean(await run(() => api.requestInquiryReview(id, text, attachments))),
-        requestRevision: async (id, note, text, attachments) => Boolean(await run(() => api.requestInquiryRevision(id, note, text, attachments))),
         sendAnswer: async (id, text, attachments) => Boolean(await run(() => api.sendInquiryAnswer(id, text, attachments))),
         reflectCase: async (id) => Boolean(await run(() => api.reflectInquiry(id))),
         closeCase: async (id) => Boolean(await run(() => api.closeInquiryDirect(id))),
@@ -131,7 +128,6 @@ export function ReplyFlowProvider({ children }: { children: React.ReactNode }) {
       markNoReply: async (id) => { sample.markNoReply(id); return true; },
       saveDraft: async (id, text, attachments) => { sample.saveDraft(id, text, attachments); return true; },
       requestReview: async (id, text, attachments) => { sample.requestReview(id, text, attachments); return true; },
-      requestRevision: async (id, note, text, attachments) => { sample.saveDraft(id, text, attachments); sample.requestRevision(id, note); return true; },
       sendAnswer: async (id, text, attachments) => { sample.sendAnswer(id, text, attachments); return true; },
       reflectCase: async (id) => { sample.reflectCase(id); return true; },
       closeCase: async (id) => { sample.closeCase(id); return true; },

@@ -13,7 +13,7 @@ export function NewsletterAudienceStep({ record, result, options, onChange, onRe
   const groups: Group[] = [
     { key: "roles", label: "직무 및 직책", options: options?.roles ?? [] },
     { key: "industries", label: "산업군", options: options?.industries ?? [] },
-    { key: "interests", label: "고객 관심 주제", options: options?.interests ?? [] },
+    { key: "interests", label: "관심 주제", options: options?.interests ?? [] },
   ];
   const audience = record.audience;
   const allValues = (group: Group) => group.options.map((option) => option.value);
@@ -34,22 +34,22 @@ export function NewsletterAudienceStep({ record, result, options, onChange, onRe
     const noCustomers = group.options.filter((option) => audience[group.key].includes(option.value) && option.totalCustomerCount === 0).map((option) => option.label);
     const noEligible = group.options.filter((option) => audience[group.key].includes(option.value) && option.totalCustomerCount > 0 && option.eligibleCustomerCount === 0).map((option) => option.label);
     if (!noCustomers.length && !noEligible.length) return null;
-    return <div className="newsletter-audience-warning"><AlertCircle size={14} />{noCustomers.length > 0 && <span>현재 등록된 고객이 없는 항목: {noCustomers.join(", ")}</span>}{noEligible.length > 0 && <span>현재 발송 가능한 고객이 없는 항목: {noEligible.join(", ")}</span>}</div>;
+    return <div className="newsletter-audience-warning"><AlertCircle size={14} />{noCustomers.length > 0 && <span>현재 등록된 참가자가 없는 항목: {noCustomers.join(", ")}</span>}{noEligible.length > 0 && <span>현재 발송 가능한 참가자가 없는 항목: {noEligible.join(", ")}</span>}</div>;
   };
-  const message = result.status === "loading" ? "고객 데이터를 조회하고 있습니다." : result.status === "error" ? "고객 데이터 조회에 실패했습니다." : result.status === "unavailable" ? "고객 분류 정보가 현재 데이터에 연결되어 있지 않습니다." : result.status === "no_match" ? "선택한 조건을 모두 충족하는 고객이 없습니다." : query && !visibleProfiles.length ? "검색 결과가 없습니다." : "";
+  const message = result.status === "loading" ? "참가자 데이터를 조회하고 있습니다." : result.status === "error" ? "참가자 데이터 조회에 실패했습니다." : result.status === "unavailable" ? "참가자 분류 정보가 현재 데이터에 연결되어 있지 않습니다." : result.status === "no_match" ? "선택한 조건을 모두 충족하는 참가자가 없습니다." : query && !visibleProfiles.length ? "검색 결과가 없습니다." : "";
   const countLabel = result.status === "loading" ? "조회 중" : result.status === "error" ? "조회 실패" : `${result.count ?? 0}명`;
   const noTarget = result.status === "ready" && result.count === 0;
   return <section className="newsletter-audience-step"><div className="newsletter-audience-layout">
     <section className="newsletter-audience-panel newsletter-audience-conditions">
       <div className="newsletter-audience-panel-heading"><div><strong>수신 조건 설정</strong></div><div className="newsletter-audience-bulk-actions"><button className="text-button" type="button" onClick={selectEverything}>전체 선택</button><button className="text-button" type="button" onClick={clearEverything}>전체 초기화</button></div></div>
-      <p className="newsletter-audience-guide">각 항목의 인원은 전체 마케팅 수신 동의 및 유효 이메일 고객을 기준으로 표시됩니다.</p>
+      <p className="newsletter-audience-guide">각 항목의 인원은 수신 동의 참가자(유효 이메일) 전체를 기준으로 표시됩니다.</p>
       {groups.map((group) => <div className="newsletter-audience-condition-card" key={group.key}><div className="newsletter-audience-condition-heading"><strong>{group.label}</strong><span>{audience[group.key].length} / {group.options.length}</span><button className="text-button" type="button" onClick={() => selectAll(group)}>전체 선택</button><button className="text-button" type="button" onClick={() => clearGroup(group)}>초기화</button></div><div className="newsletter-audience-chips">{group.options.map((option) => <button key={option.value} type="button" className={`${audience[group.key].includes(option.value) ? "active" : ""} ${option.eligibleCustomerCount === 0 ? "is-empty" : ""}`} onClick={() => toggle(group, option.value)}><span>{option.label}</span><small>{option.eligibleCustomerCount}명</small></button>)}</div>{warning(group)}</div>)}
     </section>
     <section className="newsletter-audience-panel newsletter-audience-preview">
-      <div className="newsletter-audience-panel-heading"><div><strong>발송 대상 확인</strong><small>마케팅 수신 동의 고객만 표시합니다.</small></div><div className={`newsletter-audience-count ${result.status === "error" || noTarget ? "is-unavailable" : ""}`}><b>{countLabel}</b><span>{result.status === "error" ? "실제 대상 수를 확인할 수 없음" : "예상 발송 대상"}</span></div></div>
+      <div className="newsletter-audience-panel-heading"><div><strong>발송 대상 확인</strong><small>수신 동의 참가자만 표시합니다.</small></div><div className={`newsletter-audience-count ${result.status === "error" || noTarget ? "is-unavailable" : ""}`}><b>{countLabel}</b><span>{result.status === "error" ? "실제 대상 수를 확인할 수 없음" : "예상 발송 대상"}</span></div></div>
       <div className="newsletter-audience-summary-grid">{groups.map((group) => <div key={group.key}><span>{group.label}</span><strong>{summary(group)}</strong></div>)}</div>
-      {noTarget && <div className="newsletter-audience-warning newsletter-audience-warning-global"><AlertCircle size={14} /><span>선택한 조건을 모두 충족하는 고객이 없습니다. 조건의 선택 범위를 조정해 주세요.</span></div>}
-      <div className="newsletter-audience-list-heading"><strong>수신 대상 고객 목록</strong><span>{countLabel}</span><input aria-label="고객 검색" value={search} placeholder="이름·회사명·이메일 검색" onChange={(event) => setSearch(event.target.value)} /></div>
+      {noTarget && <div className="newsletter-audience-warning newsletter-audience-warning-global"><AlertCircle size={14} /><span>선택한 조건을 모두 충족하는 참가자가 없습니다. 조건의 선택 범위를 조정해 주세요.</span></div>}
+      <div className="newsletter-audience-list-heading"><strong>수신 대상 참가자 목록</strong><span>{countLabel}</span><input aria-label="참가자 검색" value={search} placeholder="이름·회사명·이메일 검색" onChange={(event) => setSearch(event.target.value)} /></div>
       {message ? <p className="newsletter-audience-state">{message}{result.status === "error" && onRetry && <button className="text-button" type="button" onClick={onRetry}>다시 조회</button>}</p> : <div className="newsletter-audience-table-wrap"><table className="newsletter-audience-table"><thead><tr><th>이름</th><th>소속</th><th>직무</th><th>수신 동의</th></tr></thead><tbody>{visibleProfiles.map((person) => <tr key={person.id}><td>{person.name}</td><td>{person.company}</td><td>{person.title || "미확인"}</td><td>동의</td></tr>)}</tbody></table></div>}
     </section>
   </div></section>;

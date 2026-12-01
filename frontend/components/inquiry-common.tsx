@@ -169,12 +169,16 @@ export function CheckDropdown<T extends string>({ label, options, selected, onCh
 
 // ---- 숫자 박스: 흰 박스 4개 ----
 
-export type CountBoxItem = { label: string; count: number; tone?: "default" | "pending" | "complete" | "danger"; newDot?: boolean };
+export type CountBoxItem = { label: string; count: number; unit?: string; tone?: "default" | "warning" | "pending" | "complete" | "danger" | "muted"; newDot?: boolean; active?: boolean; onClick?: () => void };
+/** onClick 이 있는 칸은 버튼(필터), active 는 선택 표시 */
 export function CountBoxes({ items }: { items: CountBoxItem[] }) {
-  return <div className="inquiry-count-boxes">{items.map((item) => <div key={item.label} className={`inquiry-count-box tone-${item.tone ?? "default"} ${item.count === 0 ? "is-zero" : ""}`}>
-    <span>{item.newDot && <NewDot />}{item.label}</span>
-    <strong>{item.count}<small>건</small></strong>
-  </div>)}</div>;
+  return <div className="inquiry-count-boxes">{items.map((item) => {
+    const className = `inquiry-count-box tone-${item.tone ?? "default"} ${item.count === 0 ? "is-zero" : ""} ${item.active ? "active" : ""}`;
+    const content = <><span>{item.newDot && <NewDot />}{item.label}</span><strong>{item.count}<small>{item.unit ?? "건"}</small></strong></>;
+    return item.onClick
+      ? <button key={item.label} type="button" className={className} aria-pressed={item.active} onClick={item.onClick}>{content}</button>
+      : <div key={item.label} className={className}>{content}</div>;
+  })}</div>;
 }
 
 // ---- 작은 표시 ----
@@ -199,7 +203,7 @@ export function CustomerEvidence({ subject, compact }: { subject: CaseSubject; c
 }
 
 // ---- 첨부파일 (예시 단계: 실제 업로드 없이 고른 파일의 이름·크기만 상태에 둠) ----
-// 파일 고르기 방식은 뉴스레터 첨부(components/newsletter-page.tsx AttachmentBox)와 같음: 숨긴 file input + 같은 이름·크기 중복 제외
+// 파일 고르기 방식: 숨긴 file input + 같은 이름·크기 중복 제외
 
 function fileSize(size?: number) {
   if (!size) return "";

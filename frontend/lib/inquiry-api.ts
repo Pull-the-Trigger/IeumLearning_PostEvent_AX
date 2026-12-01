@@ -21,7 +21,6 @@ export const getInquiries = () => apiGet<InquiryListResponse>("/inquiries");
 export const getAttendees = () => apiGet<{ attendees: Attendance[] }>("/inquiries/attendees").then((data) => data.attendees);
 export const saveInquiryDraft = (id: string, draft: string, attachments: Attachment[]) => apiPut<Inquiry>(path(id, "/draft"), { draft, attachments });
 export const requestInquiryReview = (id: string, draft: string, attachments: Attachment[]) => apiPost<Inquiry>(path(id, "/review"), { draft, attachments });
-export const requestInquiryRevision = (id: string, note: string, draft: string, attachments: Attachment[]) => apiPost<Inquiry>(path(id, "/revision"), { note, draft, attachments });
 export const sendInquiryAnswer = (id: string, draft: string, attachments: Attachment[]) => apiPost<Inquiry>(path(id, "/send"), { draft, attachments });
 export const markInquiryNoReply = (id: string) => apiPost<Inquiry>(path(id, "/no-reply"));
 export const sendInquiryInterim = (id: string, text: string, attachments: Attachment[]) => apiPost<Inquiry>(path(id, "/interim"), { text, attachments });
