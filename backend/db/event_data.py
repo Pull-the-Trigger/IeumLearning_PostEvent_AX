@@ -430,10 +430,14 @@ def _widen_closure_kind(con):
         raise
 
 
+ANALYSIS_JOB_KINDS = ("keywords", "survey_ai", "custom_mails", "sales_ai")   # 키워드 후보 / 설문 AI 분석 / 맞춤 메일 초안 / 영업 수요 분석
+
+
 def _widen_analysis_jobs(con):
-    """analysis_jobs.kind CHECK 에 'custom_mails'(맞춤 메일 초안 만들기)가 없으면 표를 한 번 다시 만듦 (행은 그대로)."""
+    """analysis_jobs.kind CHECK 에 지금 쓰는 종류(ANALYSIS_JOB_KINDS)가 하나라도 없으면 표를 한 번 다시 만듦 (행은 그대로).
+    종류를 더할 때는 schema.sql 의 CHECK 와 아래 목록만 고치면 됨."""
     sql = con.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'analysis_jobs'").fetchone()
-    if sql is None or "'custom_mails'" in sql[0]:
+    if sql is None or all(f"'{kind}'" in sql[0] for kind in ANALYSIS_JOB_KINDS):
         return
     create = next(s for s in analysis_schema_statements() if "CREATE TABLE IF NOT EXISTS analysis_jobs (" in s)
     cols = ", ".join(r[1] for r in con.execute("PRAGMA table_info(analysis_jobs)"))

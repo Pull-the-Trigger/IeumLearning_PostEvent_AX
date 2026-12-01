@@ -77,6 +77,17 @@ def _open_db():
     return con
 
 
+def visible_candidate_ids(event_id):
+    """그 행사에서 지금 영업 목록에 보이는 후보 ID (영업 수요 분석 대상)."""
+    con = _open_db()
+    try:
+        return [r[0] for r in con.execute(
+            "SELECT sc.candidate_id FROM sales_candidates sc JOIN sales_visible v ON v.candidate_id = sc.candidate_id"
+            " WHERE sc.event_id = ? ORDER BY sc.candidate_id", [event_id])]
+    finally:
+        con.close()
+
+
 def _candidate_base_sql(where: str = "") -> str:
     return f"""
         SELECT sc.candidate_id, sc.event_id, e.event_name, e.event_date,

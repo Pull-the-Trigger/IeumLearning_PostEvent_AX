@@ -15,7 +15,7 @@ import sqlite3
 import uuid
 from collections import Counter
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from openai import OpenAI
 
@@ -204,15 +204,28 @@ def link_source_records(con: sqlite3.Connection) -> dict[str, int]:
     return dict(counts)
 
 
-def _evidence(con: sqlite3.Connection) -> list[sqlite3.Row]:
+def _evidence(con: sqlite3.Connection, event_id: str | None = None, candidate_ids: Iterable[str] | None = None) -> list[sqlite3.Row]:
+    """분석 대상 근거. event_id·candidate_ids 를 주면 그 행사·그 후보의 근거만 (둘 다 없으면 전체)."""
     columns = {row[1] for row in con.execute("PRAGMA table_info(sales_candidate_evidence)")}
-    source_hash = "COALESCE(source_response_hash, response_hash)" if "source_response_hash" in columns else "response_hash"
-    payload = "source_payload_json" if "source_payload_json" in columns else "NULL"
+    source_hash = "COALESCE(ev.source_response_hash, ev.response_hash)" if "source_response_hash" in columns else "ev.response_hash"
+    payload = "ev.source_payload_json" if "source_payload_json" in columns else "NULL"
+    where, params = [], []
+    if event_id is not None:
+        where.append("sc.event_id = ?")
+        params.append(event_id)
+    if candidate_ids is not None:
+        ids = list(candidate_ids)
+        if not ids:
+            return []
+        where.append(f"sc.candidate_id IN ({','.join('?' for _ in ids)})")
+        params.extend(ids)
     return list(con.execute(
-        f"""SELECT evidence_id, source_type, reason_text,
+        f"""SELECT ev.evidence_id, ev.source_type, ev.reason_text,
                   {source_hash} AS response_hash,
-                  {payload} AS source_payload_json, source_record_key
-           FROM sales_candidate_evidence ORDER BY evidence_id"""
+                  {payload} AS source_payload_json, ev.source_record_key
+           FROM sales_candidate_evidence ev JOIN sales_candidates sc ON sc.candidate_id = ev.candidate_id
+           {"WHERE " + " AND ".join(where) if where else ""} ORDER BY ev.evidence_id""",
+        params,
     ))
 
 
@@ -374,7 +387,15 @@ def _save_result(con, row, result: dict[str, Any], run_id: str, method: str, ana
             )
 
 
-def analyze(db_path: str | Path | None = None, dry_run: bool = False, retry_failed: bool = False, allow_production: bool = False, client_factory: Callable[[], tuple[OpenAI, str]] | None = None, prefer_project_env: bool = False, analysis_version: str = ANALYSIS_VERSION, source_types: set[str] | None = None) -> dict[str, Any]:
+def pending_counts(con: sqlite3.Connection, event_id: str | None = None, candidate_ids: Iterable[str] | None = None,
+                   analysis_version: str = ANALYSIS_VERSION) -> dict[str, int]:
+    """아직 분석 안 된 근거 수 (읽기만 함). pending = 전체, ai = AI 호출이 필요한 근거 수 (규칙·원문 없음은 AI 없이 처리)."""
+    pending = [row for row in _evidence(con, event_id, candidate_ids) if _needs_analysis(con, row, False, analysis_version)]
+    ai = [row for row in pending if row["source_type"] in UNSTRUCTURED_SOURCES and not _rule(row) and row["source_payload_json"]]
+    return {"pending": len(pending), "ai": len(ai)}
+
+
+def analyze(db_path: str | Path | None = None, dry_run: bool = False, retry_failed: bool = False, allow_production: bool = False, client_factory: Callable[[], tuple[OpenAI, str]] | None = None, prefer_project_env: bool = False, analysis_version: str = ANALYSIS_VERSION, source_types: set[str] | None = None, event_id: str | None = None, candidate_ids: Iterable[str] | None = None) -> dict[str, Any]:
     target = Path(db_path) if db_path else DEFAULT_DB_PATH
     if target.resolve() == DEFAULT_DB_PATH.resolve() and not dry_run and not allow_production:
         raise RuntimeError("Production DB requires --allow-production")
@@ -383,7 +404,7 @@ def analyze(db_path: str | Path | None = None, dry_run: bool = False, retry_fail
         ensure_schema(con)
         link_source_records(con)
         con.commit()
-    rows = _evidence(con)
+    rows = _evidence(con, event_id, candidate_ids)
     scoped_rows = [row for row in rows if source_types is None or row["source_type"] in source_types]
     pending = [row for row in scoped_rows if _needs_analysis(con, row, retry_failed, analysis_version)]
     rules = [row for row in pending if _rule(row)]
