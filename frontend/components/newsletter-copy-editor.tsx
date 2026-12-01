@@ -2,6 +2,7 @@
 
 import React from "react";
 import { FileText, Paperclip, RefreshCw, Trash2, Upload } from "lucide-react";
+import { AiMark } from "@/components/ai-mark";
 import type { NewsletterCopyBlock, NewsletterRecord, Publication } from "@/lib/newsletter-data";
 
 type CopyEditorProps = {
@@ -136,13 +137,13 @@ export function NewsletterCopyEditor({ record, selectedContents, onGenerate, onC
             <option value="1.25">125%</option>
           </select>
         </label>
-        <button className="secondary-button" type="button" disabled={generating} onClick={regenerate}><RefreshCw size={14} /> {generating ? "원고 생성 중" : "원고 다시 생성"}</button>
+        <button className="secondary-button" type="button" disabled={generating} onClick={regenerate}><RefreshCw size={14} /> {generating ? "원고 생성 중" : "원고 다시 생성"} <AiMark /></button>
       </div>
     </div>}
     <div ref={viewportRef} className="newsletter-document-viewport" style={{ height: zoom === "fit" ? fitHeight : undefined }}>
     <article ref={documentRef} className="newsletter-document" style={{ zoom: effectiveZoom }} aria-label="뉴스레터 원고 편집기">
       <header className="newsletter-document-header">
-        <strong>이음러닝 NEWSLETTER</strong>
+        <strong>이음러닝 뉴스레터</strong>
         <span>{record.issue || "호수 미설정"}</span>
         <h1>{record.title || "뉴스레터 제목 미작성"}</h1>
       </header>
