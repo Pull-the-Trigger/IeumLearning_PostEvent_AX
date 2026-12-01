@@ -2,16 +2,17 @@
 
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { CalendarCheck, ChevronLeft, ChevronRight, ExternalLink, Eye, FileText, GripVertical, Plus, RotateCcw, Search, Send, Trash2, Users, X } from "lucide-react";
+import { CalendarCheck, ChevronLeft, ChevronRight, ExternalLink, Eye, FileText, GripVertical, MoreHorizontal, Plus, RotateCcw, Search, Send, Trash2, Users, X } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { StatusText } from "@/components/status-text";
 import { PageHeader } from "@/components/page-header";
 import { isValidUrl } from "@/lib/thank-you-mail-data";
-import { getNewsletterProfiles, initialNewsletters, newsletterCompanySizes, newsletterIndustries, newsletterInterests, newsletterRoles, newsletterStorageKey, publicationCatalog, type NewsletterAudience, type NewsletterContentCandidateState, type NewsletterRecord, type NewsletterStatus, type Publication } from "@/lib/newsletter-data";
+import { getNewsletterProfiles, initialNewsletters, newsletterShortDate, newsletterStatusLabels, newsletterStatusTones, newsletterCompanySizes, newsletterIndustries, newsletterInterests, newsletterRoles, newsletterStorageKey, publicationCatalog, type NewsletterAudience, type NewsletterContentCandidateState, type NewsletterRecord, type NewsletterStatus, type Publication } from "@/lib/newsletter-data";
 import { NewsletterWizard } from "@/components/newsletter-wizard";
 import { useModalClose } from "@/lib/use-modal-close";
-const labels: Record<NewsletterStatus, string> = { draft: "작성 대기", review: "검토 대기", scheduled: "발송 예정", sent: "발송 완료" };
-const tones: Record<NewsletterStatus, "warning" | "pending" | "complete"> = { draft: "warning", review: "pending", scheduled: "pending", sent: "complete" };
+const labels = newsletterStatusLabels;
+const tones = newsletterStatusTones;
+const statusKeys = Object.keys(newsletterStatusLabels) as NewsletterStatus[];
 const emptyAudience = (): NewsletterAudience => ({ mode: "all-consent", roles: [], industries: [], companySizes: [], interests: [] });
 
 function recipientCount(audience: NewsletterAudience) {
@@ -73,12 +74,7 @@ export function NewsletterPage() {
   }), [filter, from, query, records, to]);
   const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
   const selected = records.find((item) => item.id === selectedId) ?? null;
-  const counts = useMemo(() => ({
-    draft: records.filter((item) => item.status === "draft").length,
-    review: records.filter((item) => item.status === "review").length,
-    scheduled: records.filter((item) => item.status === "scheduled").length,
-    sent: records.filter((item) => item.status === "sent").length,
-  }), [records]);
+  const counts = useMemo(() => Object.fromEntries(statusKeys.map((status) => [status, records.filter((item) => item.status === status).length])) as Record<NewsletterStatus, number>, [records]);
 
   const update = (patch: Partial<NewsletterRecord>) => {
     if (!selected) return;
@@ -104,18 +100,66 @@ export function NewsletterPage() {
   };
 
   return <div className="mail-page newsletter-page">
-    <PageHeader href="/broadcast/newsletter" description="참가자에게 발송할 뉴스레터를 작성하고 예약 및 발송 상태를 관리합니다." badge="예시 데이터" trail={selected ? [{ label: selected.title || "새 뉴스레터" }] : undefined} onMenuClick={() => setSelectedId(null)} />
-    <section className="mail-section"><div className="mail-section-heading"><div><h2>업무 현황 요약</h2><p>뉴스레터 발행 기록의 상태를 기준으로 집계합니다.</p></div></div><div className="status-summary-grid newsletter-summary-grid">{(Object.keys(labels) as NewsletterStatus[]).map((status) => <button key={status} type="button" className={`summary-card newsletter-summary summary-${tones[status]} ${filter === status ? "is-active" : ""}`} onClick={() => { setFilter(filter === status ? "all" : status); setPage(1); }}><span>{labels[status]}</span><strong>{counts[status]}<small>건</small></strong><small>목록 보기</small></button>)}</div></section>
-    <NewsletterList records={records} visible={visible} filtered={filtered} query={query} filter={filter} from={from} to={to} page={page} pageSize={pageSize} setQuery={(value) => { setQuery(value); setPage(1); }} setFilter={(value) => { setFilter(value); setPage(1); }} setFrom={(value) => { setFrom(value); setPage(1); }} setTo={(value) => { setTo(value); setPage(1); }} setPage={setPage} setPageSize={(value) => { setPageSize(value); setPage(1); }} onOpen={setSelectedId} onNew={addNew} onDelete={setDeleteTarget} />
+    <PageHeader href="/broadcast/newsletter" description="수신 동의 참가자에게 보내는 정기 뉴스레터를 만들고 발송 상태를 관리해요." badge="예시 데이터" actions={<button type="button" className="primary-button" onClick={addNew}><Plus size={15} /> 새 뉴스레터</button>} trail={selected ? [{ label: selected.title || "새 뉴스레터" }] : undefined} onMenuClick={() => setSelectedId(null)} />
+    <NewsletterList records={records} counts={counts} visible={visible} filtered={filtered} query={query} filter={filter} from={from} to={to} page={page} pageSize={pageSize} setQuery={(value) => { setQuery(value); setPage(1); }} setFilter={(value) => { setFilter(value); setPage(1); }} setFrom={(value) => { setFrom(value); setPage(1); }} setTo={(value) => { setTo(value); setPage(1); }} setPage={setPage} setPageSize={(value) => { setPageSize(value); setPage(1); }} onOpen={setSelectedId} onDelete={setDeleteTarget} />
     {selected && <NewsletterWizardModal record={selected} onChange={update} onClose={() => setSelectedId(null)} />}
     {notice && <div className="newsletter-toast" role="status">{notice}<button type="button" onClick={() => setNotice("")}><X size={14} /></button></div>}
     {deleteTarget && <DeleteDraftConfirm record={deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={deleteDraft} />}
   </div>;
 }
 
-type NewsletterListProps = { records: NewsletterRecord[]; visible: NewsletterRecord[]; filtered: NewsletterRecord[]; query: string; filter: NewsletterStatus | "all"; from: string; to: string; page: number; pageSize: number; setQuery: (value: string) => void; setFilter: (value: NewsletterStatus | "all") => void; setFrom: (value: string) => void; setTo: (value: string) => void; setPage: (value: number) => void; setPageSize: (value: number) => void; onOpen: (id: string) => void; onNew: () => void; onDelete: (record: NewsletterRecord) => void };
-function NewsletterList({ records, visible, filtered, query, filter, from, to, page, pageSize, setQuery, setFilter, setFrom, setTo, setPage, setPageSize, onOpen, onNew, onDelete }: NewsletterListProps) {
-  return <section className="mail-section"><div className="mail-section-heading"><div><h2>뉴스레터 발행 목록</h2><p>과거 발송 이력과 새 뉴스레터 초안을 함께 관리합니다.</p></div><button type="button" className="primary-button" onClick={onNew}><Plus size={15} /> 새 뉴스레터</button></div><div className="mail-card newsletter-list-card"><div className="newsletter-filters"><label className="search-input newsletter-search"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="뉴스레터 제목 검색" /></label><select value={filter} onChange={(event) => setFilter(event.target.value as NewsletterStatus | "all")}><option value="all">전체 상태</option>{Object.entries(labels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select><div className="newsletter-date-filter"><span>수정일</span><DateField value={from} onChange={setFrom} /><span>~</span><DateField value={to} onChange={setTo} /><button className="text-button" type="button" onClick={() => { setFrom(""); setTo(""); }}>초기화</button></div></div><div className="newsletter-table-wrap"><table className="recipient-table newsletter-table"><thead><tr><th>제목</th><th>대상</th><th>콘텐츠</th><th>수정일</th><th>예약/발송일</th><th>상태</th><th>관리</th></tr></thead><tbody>{visible.map((item) => <tr key={item.id} tabIndex={0} className="newsletter-clickable-row" onClick={() => onOpen(item.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(item.id); } }}><td><strong>{item.title || "제목 미작성"}</strong>{item.historical && <small>과거 발송 문안 · 상세 정보 미확인</small>}</td><td>{item.historical ? "발송 조건 미확인" : item.audience.roles.length || item.audience.interests.length ? "조건 선택" : "전체 수신 동의 고객"}<small>{item.historical ? "미확인" : recipientCount(item.audience) === null ? "추정 불가" : `${recipientCount(item.audience)}명`}</small></td><td>{item.historical ? "미연동" : `${item.publicationIds.length + item.customLinks.length}건`}</td><td>{item.updatedAt}</td><td>{item.historical ? item.issue || "발행 일월 미확인" : item.sentAt ?? (item.scheduledDate ? `${item.scheduledDate} ${item.scheduledTime ?? ""}` : "미설정")}</td><td><StatusText tone={tones[item.status]}>{labels[item.status]}</StatusText></td><td><button className="icon-button newsletter-row-delete" type="button" disabled={item.status !== "draft" || item.historical} onClick={(event) => { event.stopPropagation(); if (item.status === "draft" && !item.historical) onDelete(item); }} aria-label={`${item.title || "제목 미작성"} 초안 삭제`} title={item.status === "draft" && !item.historical ? "초안 삭제" : "삭제 불가"}>{item.status === "draft" && !item.historical ? <Trash2 size={14} /> : null}</button></td></tr>)}</tbody></table>{!visible.length && <EmptyState message="조건에 맞는 뉴스레터가 없습니다." />}</div><div className="pagination"><span>전체 {filtered.length}건 · 데이터 {records.length}건</span><div><select value={pageSize} onChange={(event) => setPageSize(Number(event.target.value))}><option value="10">10건</option><option value="20">20건</option><option value="50">50건</option></select><button className="page-button" disabled={page <= 1} onClick={() => setPage(page - 1)} type="button"><ChevronLeft size={15} /></button><span>{page} / {Math.max(1, Math.ceil(filtered.length / pageSize))}</span><button className="page-button" disabled={page >= Math.ceil(filtered.length / pageSize)} onClick={() => setPage(page + 1)} type="button"><ChevronRight size={15} /></button></div></div></div></section>;
+type NewsletterListProps = { records: NewsletterRecord[]; counts: Record<NewsletterStatus, number>; visible: NewsletterRecord[]; filtered: NewsletterRecord[]; query: string; filter: NewsletterStatus | "all"; from: string; to: string; page: number; pageSize: number; setQuery: (value: string) => void; setFilter: (value: NewsletterStatus | "all") => void; setFrom: (value: string) => void; setTo: (value: string) => void; setPage: (value: number) => void; setPageSize: (value: number) => void; onOpen: (id: string) => void; onDelete: (record: NewsletterRecord) => void };
+function NewsletterList({ records, counts, visible, filtered, query, filter, from, to, page, pageSize, setQuery, setFilter, setFrom, setTo, setPage, setPageSize, onOpen, onDelete }: NewsletterListProps) {
+  const chips = ["all", ...statusKeys] as const;
+  return <section className="mail-section">
+    <div className="mail-card newsletter-list-card">
+      <div className="thank-you-chips" role="group" aria-label="상태로 보기">{chips.map((status) => { const count = status === "all" ? records.length : counts[status]; return <button key={status} type="button" className={`${filter === status ? "active" : ""} ${count ? "" : "is-empty"}`} aria-pressed={filter === status} onClick={() => setFilter(status)}>{status === "all" ? "전체" : labels[status]} <span>{count}</span></button>; })}</div>
+      <div className="newsletter-filters"><label className="search-input newsletter-search"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="뉴스레터 제목 검색" /></label><div className="newsletter-date-filter"><span>수정일</span><DateField value={from} onChange={setFrom} /><span>~</span><DateField value={to} onChange={setTo} /><button className="text-button" type="button" onClick={() => { setFrom(""); setTo(""); }}>초기화</button></div></div>
+      <div className="newsletter-table-wrap">
+        <table className="recipient-table newsletter-table">
+          <thead><tr><th>제목</th><th>수신 대상</th><th>콘텐츠</th><th>수정일</th><th>발송일</th><th>상태</th><th aria-label="더보기" /><th aria-hidden="true" /></tr></thead>
+          <tbody>{visible.map((item) => <NewsletterRow key={item.id} item={item} onOpen={onOpen} onDelete={onDelete} />)}</tbody>
+        </table>
+        {!visible.length && <EmptyState message="조건에 맞는 뉴스레터가 없습니다." />}
+      </div>
+      <div className="pagination"><span>전체 {filtered.length}건 · 데이터 {records.length}건</span><div><select value={pageSize} onChange={(event) => setPageSize(Number(event.target.value))}><option value="10">10건</option><option value="20">20건</option><option value="50">50건</option></select><button className="page-button" disabled={page <= 1} onClick={() => setPage(page - 1)} type="button"><ChevronLeft size={15} /></button><span>{page} / {Math.max(1, Math.ceil(filtered.length / pageSize))}</span><button className="page-button" disabled={page >= Math.ceil(filtered.length / pageSize)} onClick={() => setPage(page + 1)} type="button"><ChevronRight size={15} /></button></div></div>
+    </div>
+  </section>;
+}
+
+function NewsletterRow({ item, onOpen, onDelete }: { item: NewsletterRecord; onOpen: (id: string) => void; onDelete: (record: NewsletterRecord) => void }) {
+  const title = item.title || "제목 없는 초안";
+  const conditional = item.audience.roles.length || item.audience.interests.length;
+  const count = item.historical ? null : recipientCount(item.audience);
+  const scheduled = newsletterShortDate(item.scheduledDate);
+  const sentDate = item.historical ? item.issue : newsletterShortDate(item.sentAt) ?? (scheduled ? `${scheduled} ${item.scheduledTime ?? ""}` : "");
+  return <tr tabIndex={0} className="newsletter-clickable-row" onClick={() => onOpen(item.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(item.id); } }}>
+    <td><strong className={item.title ? "" : "is-untitled"}>{title}</strong>{item.historical && <small>지난 발송 문안 · 원본 자료</small>}</td>
+    <td>{item.historical ? "—" : <>{conditional ? "조건 선택" : "수신 동의 참가자 전체"}<small>{count === null ? "—" : `${count}명`}</small></>}</td>
+    <td>{item.historical ? "—" : `${item.publicationIds.length + item.customLinks.length}건`}</td>
+    <td>{newsletterShortDate(item.updatedAt) ?? "—"}</td>
+    <td>{sentDate || "—"}</td>
+    <td><StatusText tone={tones[item.status]}>{labels[item.status]}</StatusText></td>
+    <td onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>{item.status === "draft" && !item.historical && <RowMenu title={title} onDelete={() => onDelete(item)} />}</td>
+    <td className="newsletter-row-chevron" aria-hidden="true">›</td>
+  </tr>;
+}
+
+function RowMenu({ title, onDelete }: { title: string; onDelete: () => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => { if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false); };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); setOpen(false); } };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", escape); };
+  }, [open]);
+  return <div className="newsletter-row-menu" ref={ref}>
+    <button type="button" className="newsletter-row-more" aria-label={`${title} 더보기`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((current) => !current)}><MoreHorizontal size={16} /></button>
+    {open && <div className="newsletter-row-menu-list" role="menu"><button type="button" role="menuitem" onClick={() => { setOpen(false); onDelete(); }}>초안 삭제</button></div>}
+  </div>;
 }
 
 function NewsletterWizardModal({ record, onChange, onClose }: { record: NewsletterRecord; onChange: (patch: Partial<NewsletterRecord>) => void; onClose: () => void }) {
@@ -125,7 +169,7 @@ function NewsletterWizardModal({ record, onChange, onClose }: { record: Newslett
 
 function DeleteDraftConfirm({ record, onClose, onConfirm }: { record: NewsletterRecord; onClose: () => void; onConfirm: () => void }) {
   useModalClose({ onClose });
-  return createPortal(<div className="modal-backdrop" role="presentation"><div className="send-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="delete-newsletter-title"><h2 id="delete-newsletter-title">뉴스레터 초안 삭제</h2><p>{record.title || "제목 미작성"} 초안을 삭제하시겠습니까?</p><p className="newsletter-warning">작성 중인 내용과 임시 저장 데이터가 목록에서 제거됩니다. 발송 완료 이력은 삭제할 수 없습니다.</p><div className="send-confirm-actions"><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" onClick={onConfirm}><Trash2 size={14} /> 삭제</button></div></div></div>, document.body);
+  return createPortal(<div className="modal-backdrop" role="presentation"><div className="send-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="delete-newsletter-title"><h2 id="delete-newsletter-title">뉴스레터 초안 삭제</h2><p>{record.title || "제목 없는 초안"} 초안을 삭제하시겠습니까?</p><p className="newsletter-warning">작성 중인 내용과 임시 저장 데이터가 목록에서 제거됩니다. 발송 완료 이력은 삭제할 수 없습니다.</p><div className="send-confirm-actions"><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" onClick={onConfirm}><Trash2 size={14} /> 삭제</button></div></div></div>, document.body);
 }
 
 type EditorProps = { record: NewsletterRecord; onChange: (patch: Partial<NewsletterRecord>) => void; onBack: () => void; onAudience: () => void; onContent: () => void; onLink: () => void; onPreview: () => void; onAction: (kind: "send" | "schedule") => void };

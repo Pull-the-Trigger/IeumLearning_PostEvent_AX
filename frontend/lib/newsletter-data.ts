@@ -1,6 +1,15 @@
 import { initialThankYouEvents, isValidEmail, normalizeEmail, type CustomerProfile } from "@/lib/thank-you-mail-data";
 
 export type NewsletterStatus = "draft" | "review" | "scheduled" | "sent";
+export const newsletterStatusLabels: Record<NewsletterStatus, string> = { draft: "작성 대기", review: "검토 대기", scheduled: "발송 예정", sent: "발송 완료" };
+export const newsletterStatusTones: Record<NewsletterStatus, "warning" | "pending" | "complete"> = { draft: "warning", review: "pending", scheduled: "pending", sent: "complete" };
+/** "YYYY-MM-DD" 또는 ISO 시각을 "MM.DD" 로. 날짜가 아니면("미확인" 등) null */
+export function newsletterShortDate(value?: string) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}/.test(value)) return null;
+  if (value.length === 10) return `${value.slice(5, 7)}.${value.slice(8, 10)}`;
+  const date = new Date(value);
+  return `${String(date.getMonth() + 1).padStart(2, "0")}.${String(date.getDate()).padStart(2, "0")}`;
+}
 export type NewsletterApprovalMode = "review" | "send" | "schedule";
 export type NewsletterCopyBlock = { publicationId: string; title: string; intro: string };
 export type NewsletterCopyGenerationState = {
