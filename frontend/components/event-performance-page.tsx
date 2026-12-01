@@ -3,18 +3,19 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 
 import Link from "next/link";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { BarChart3, CircleHelp, X } from "lucide-react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { BarChart3, ChevronDown, CircleHelp, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { initialThankYouEvents, type CustomerProfile, type ThankYouEvent } from "@/lib/thank-you-mail-data";
-import { exampleInquiries } from "@/lib/inquiry-data";
+import { EmptyState } from "@/components/empty-state";
+import { md } from "@/components/mail-common";
 import { PageHeader } from "@/components/page-header";
 import { apiGet } from "@/lib/api";
 import { getSalesPerformance, type SalesPerformance } from "@/lib/sales-api";
 import { readSurveyResponses } from "@/lib/survey-data";
 import { useModalClose } from "@/lib/use-modal-close";
 
-type Metric = { label: string; value: string; detail?: string; tone?: "warning" | "pending" | "complete" };
+type Metric = { label: string; value?: string; detail?: string; empty?: string };
 type PerformanceMode = "actual" | "sample";
 type DetailModal = "survey" | "interest" | null;
 type CountItem = readonly [string, number] & { code?: string; label?: string; count?: number; rate?: number };
@@ -36,6 +37,14 @@ type ThankYouStats = {
   durationDays: number | null;
   durationStatus: "not_loaded" | "not_applicable" | "unknown" | "in_progress" | "complete" | string;
   deadlineStatus: "not_loaded" | "not_applicable" | "unknown" | "in_progress" | "compliant" | "overdue" | string;
+};
+/** 아직 API에 없는 후속 연락 집계 (백엔드가 채우기 전까지 undefined → "집계 준비 중이에요") */
+type FollowupStats = {
+  personalMail: { targetCount: number; sentCount: number; overdueCount: number } | null;
+  /** totalCount는 답변 불필요 제외 */
+  inquiries: { totalCount: number; answeredCount: number; lateCount: number; overdueCount: number } | null;
+  /** 이관됨 제외 */
+  departmentRequests: { totalCount: number; repliedCount: number; checkingCount: number; overdueCount: number } | null;
 };
 type PerformanceEvent = ThankYouEvent & {
   salesPerformance?: SalesPerformance;
@@ -68,6 +77,8 @@ type PerformanceEvent = ThankYouEvent & {
   roleDistribution?: RoleDistributionItem[];
   questionTypeAnalysis?: { status: string; validRespondents: number; questionInputCount: number; classifiedCount: number; unclassifiedCount: number; unanalyzedCount: number; topTypes: QuestionTypeItem[]; allTypes: QuestionTypeItem[] };
   thankYouStats?: ThankYouStats;
+  salesInquiryCount?: number | null;
+  followupStats?: FollowupStats;
 };
 type EventOption = { eventId: string; eventName: string; eventDate: string; appliedCount: number; attendedCount: number; surveyCount: number };
 type PerformanceResponse = EventOption & {
@@ -83,6 +94,9 @@ type PerformanceResponse = EventOption & {
   roleDistribution: RoleDistributionItem[];
   questionTypeAnalysis: NonNullable<PerformanceEvent["questionTypeAnalysis"]>;
   thankYouStats: ThankYouStats;
+  /** department_requests.sales_lead = 1, 문의/맞춤 메일 건 하나당 1건 */
+  salesInquiryCount?: number | null;
+  followupStats?: FollowupStats;
   recipients: CustomerProfile[];
   surveyResponses: Array<{ responseId: string; eventId: string; responseDate: string; q1: number | null; q2: number | null; q3: number | null; q4: string | null; q5: string | null; q6: string | null; q7: string | null; email: string | null; identified: boolean }>;
 };
@@ -144,49 +158,63 @@ function toPerformanceEvent(data: PerformanceResponse): PerformanceEvent {
     roleDistribution: data.roleDistribution,
     questionTypeAnalysis: data.questionTypeAnalysis,
     thankYouStats: data.thankYouStats,
+    salesInquiryCount: data.salesInquiryCount,
+    followupStats: data.followupStats,
   };
 }
 
 
 export function EventPerformancePage() {
-  const [eventId, setEventId] = useState("E01");
-  const [sampleEventId, setSampleEventId] = useState(initialThankYouEvents[0]?.id ?? "");
-  const [mode, setMode] = useState<PerformanceMode>("actual");
+  const [eventId, setEventId] = useState("");
   const [detailModal, setDetailModal] = useState<DetailModal>(null);
   const [actualEvents, setActualEvents] = useState<EventOption[]>([]);
   const [actualEvent, setActualEvent] = useState<PerformanceEvent | null>(null);
   const [salesPerformance, setSalesPerformance] = useState<SalesPerformance | null>(null);
   const responses = [] as ReturnType<typeof readSurveyResponses>;
-  const [apiState, setApiState] = useState<"loading" | "ready" | "error">("loading");
+  // API를 불러오지 못하면(error) 예시 데이터(initialThankYouEvents·sample*)로 보여 주고 "예시 데이터" 배지를 붙인다
+  const [apiState, setApiState] = useState<"loading" | "ready" | "empty" | "error">("loading");
+  const fallback = apiState === "error";
+  const mode: PerformanceMode = fallback ? "sample" : "actual";
+  // 처음 행사: /events 목록의 첫 행사 (E07 테스트 행사 제외)
   useEffect(() => {
     let cancelled = false;
-    Promise.all([
-      apiGet<EventOption[]>("/events"),
-      apiGet<PerformanceResponse>(`/event-performance/${encodeURIComponent(eventId)}`),
-    ]).then(([events, data]) => {
+    apiGet<EventOption[]>("/events").then((events) => {
       if (cancelled) return;
-      setActualEvents(events.filter((item) => !item.eventId.toUpperCase().includes("E07")));
+      const visible = events.filter((item) => !item.eventId.toUpperCase().includes("E07"));
+      setActualEvents(visible);
+      if (visible.length) setEventId(visible[0].eventId); else setApiState("empty");
+    }).catch(() => { if (!cancelled) { setApiState("error"); setEventId(FALLBACK_EVENT_ID); } });
+    return () => { cancelled = true; };
+  }, []);
+  useEffect(() => {
+    if (fallback || !eventId) return;
+    let cancelled = false;
+    apiGet<PerformanceResponse>(`/event-performance/${encodeURIComponent(eventId)}`).then((data) => {
+      if (cancelled) return;
       setActualEvent(toPerformanceEvent(data));
       setApiState("ready");
-    }).catch(() => {
-      if (!cancelled) { setActualEvent(null); setApiState("error"); }
-    });
+    }).catch(() => { if (!cancelled) { setActualEvent(null); setApiState("error"); setEventId(FALLBACK_EVENT_ID); } });
     getSalesPerformance(eventId).then((data) => {
       if (!cancelled) setSalesPerformance(data);
     }).catch(() => {
       if (!cancelled) setSalesPerformance(null);
     });
     return () => { cancelled = true; setSalesPerformance(null); };
-  }, [eventId]);
-  const sampleEvent = initialThankYouEvents.find((item) => item.id === sampleEventId) ?? initialThankYouEvents[0];
-  const event = mode === "sample" ? sampleEvent : actualEvent;
+  }, [eventId, fallback]);
+  const sampleEvent = initialThankYouEvents.find((item) => item.id === eventId) ?? initialThankYouEvents[0];
+  const event: PerformanceEvent | null = fallback ? sampleEvent : actualEvent;
+  const options: EventChoice[] = fallback ? initialThankYouEvents.map((item) => ({ eventId: item.id, eventName: item.name, eventDate: item.eventDate })) : actualEvents;
   useEffect(() => { if (!detailModal) return; const previous = document.body.style.overflow; document.body.style.overflow = "hidden"; return () => { document.body.style.overflow = previous; }; }, [detailModal]);
-  if (!event) return <div className="mail-page event-performance-page"><UnavailableState label={apiState === "error" ? "실제 행사성과 데이터를 불러오지 못했습니다." : "실제 행사성과 데이터를 불러오는 중입니다."} /></div>;
+  const header = <PageHeader href="/sales/event-performance" description="행사별 참여 현황, 참가자 반응 및 후속 연락 성과를 확인합니다." badge={fallback ? "예시 데이터" : undefined} />;
+  if (!event) return <div className="mail-page event-performance-page">{header}<section className="mail-card"><EmptyState message={apiState === "empty" ? "행사가 없어요. 데이터 관리 › 행사에서 먼저 등록해 주세요." : "불러오는 중…"} /></section></div>;
   const metrics = buildMetrics(event);
   return <SalesPerformanceContext.Provider value={{ event, mode, salesPerformance: mode === "actual" ? salesPerformance : null }}><div className="mail-page event-performance-page">
-    <PageHeader href="/sales/event-performance" description="행사별 참여 현황, 참가자 반응 및 후속 연락 성과를 확인합니다." badge={mode === "sample" ? "예시 데이터" : undefined} actions={<><div className="event-performance-mode-toggle" role="group" aria-label="데이터 보기 방식"><button className={mode === "actual" ? "active" : ""} type="button" onClick={() => setMode("actual")}>실제 데이터 보기</button><button className={mode === "sample" ? "active" : ""} type="button" onClick={() => setMode("sample")}>예시 데이터 보기</button></div><span className={`event-performance-mode-notice ${mode === "sample" ? "sample" : ""}`}>{mode === "sample" ? "예시 데이터 · 화면 검토용" : "실제 연결 데이터 · 미연동 항목은 별도 표시"}</span></>} />
-    <section className="mail-section event-performance-event-selector"><div className="mail-section-heading"><div><h2>행사 선택</h2><p>분석할 행사를 선택하면 아래 성과 영역이 함께 갱신됩니다.</p></div></div><div className="event-performance-selector-card"><label htmlFor="performance-event">행사</label><select id="performance-event" value={mode === "sample" ? sampleEvent?.id : event.id} onChange={(current) => { if (mode === "sample") setSampleEventId(current.target.value); else setEventId(current.target.value); }}>{(mode === "sample" ? initialThankYouEvents.map((item) => ({ value: item.id, label: item.name })) : actualEvents.map((item) => ({ value: item.eventId, label: item.eventName }))).map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select><div className="event-performance-event-meta"><strong>{event.id}</strong><span>{event.eventDate}</span><span>{mode === "sample" ? "예시 데이터" : "실제 DB 데이터"}</span></div></div></section>
-    <section className="mail-section"><div className="event-performance-metric-grid">{metrics.map((metric) => <MetricCard key={metric.label} metric={metric} />)}</div></section>
+    {header}
+    <section className="mail-card event-performance-head">
+      <EventPicker options={options} selected={event} onSelect={setEventId} />
+      <p className="event-performance-head-meta">개최 {md(event.eventDate)} · 신청 {event.appliedCount}명 · 참석 {event.attendedCount}명</p>
+      <div className="event-performance-metric-grid">{metrics.map((metric) => <MetricCard key={metric.label} metric={metric} />)}</div>
+    </section>
     <section className="mail-section event-performance-analysis-section"><div className="mail-section-heading"><div><h2>행사 성과 분석</h2><p>현재 연결된 행사 데이터만 사용하여 지표를 계산합니다.</p></div></div><div className="event-performance-analysis-grid">
       <PerformancePanel number="01" title="행사 참여 성과"><ParticipationPanel event={event} /></PerformancePanel>
       <PerformancePanel number="02" title="참석 고객 분석"><CustomerPanel event={event} mode={mode} /></PerformancePanel>
@@ -200,8 +228,59 @@ export function EventPerformancePage() {
   </div></SalesPerformanceContext.Provider>;
 }
 
-function buildMetrics(event: ThankYouEvent): Metric[] { const attendanceRate = event.appliedCount ? `${((event.attendedCount / event.appliedCount) * 100).toFixed(1)}%` : "미확인"; const surveyTotal = event.surveyCount; const surveyRate = event.attendedCount ? `${((surveyTotal / event.attendedCount) * 100).toFixed(1)}%` : "미확인"; const consentCount = event.recipients.filter((item) => item.consent === "Y").length; const inquiryCount = exampleInquiries.filter((item) => item.eventName === event.name && item.category === "영업 문의").length; return [{ label: "참석 인원", value: `${event.attendedCount}명`, detail: `신청 ${event.appliedCount}명`, tone: "pending" }, { label: "참석률", value: attendanceRate, detail: "참석 인원 ÷ 신청 인원", tone: "complete" }, { label: "설문 응답률", value: surveyRate, detail: `유효 응답 ${surveyTotal}건`, tone: "pending" }, { label: "마케팅 수신 동의", value: event.recipients.length ? `${consentCount}명` : "미확인", detail: `참석자 ${event.attendedCount}명 기준`, tone: "complete" }, { label: "영업 문의", value: inquiryCount ? `${inquiryCount}명` : "미집계", detail: inquiryCount ? "연결된 문의 기준" : "영업 데이터 미연동", tone: inquiryCount ? "warning" : "pending" }, { label: "실제 영업 문의 고객", value: "미연동", detail: "영업 관리 페이지 별도 구현", tone: "pending" }]; }
-function MetricCard({ metric }: { metric: Metric }) { return <article className={`event-performance-metric-card tone-${metric.tone ?? "pending"}`}><span>{metric.label}</span><strong>{metric.value}</strong><small>{metric.detail}</small></article>; }
+type EventChoice = Pick<EventOption, "eventId" | "eventName" | "eventDate">;
+
+/** 행사 머리: 행사 이름(선택 상자 모양 버튼 → 행사 목록이 아래로 겹쳐 뜸). 맞춤 메일 EventHead와 같은 모양·닫기 방식(바깥 클릭, Esc) */
+function EventPicker({ options, selected, onSelect }: { options: EventChoice[]; selected: ThankYouEvent; onSelect: (eventId: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); setOpen(false); } };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [open]);
+  return <div className="personal-event-head" ref={ref}>
+    <button type="button" className="personal-event-trigger" aria-haspopup="true" aria-expanded={open} aria-label={`행사 바꾸기: ${selected.name}`} onClick={() => setOpen(!open)}><span>{selected.name}</span><ChevronDown size={16} aria-hidden="true" /></button>
+    {open && <div className="mail-card thank-you-events mail-event-dropdown" role="region" aria-label="행사 목록">
+      {options.length === 0 ? <EmptyState message="행사가 없어요." /> : <ul className="thank-you-event-list">{options.map((item) => {
+        const current = item.eventId === selected.id;
+        return <li key={item.eventId}><button type="button" className={current ? "selected" : ""} aria-current={current ? "true" : undefined} onClick={() => { onSelect(item.eventId); setOpen(false); }}>
+          <span className="thank-you-event-text"><strong>{item.eventName}</strong><small>개최 {md(item.eventDate)}</small></span>
+        </button></li>;
+      })}</ul>}
+    </div>}
+  </div>;
+}
+
+const FALLBACK_EVENT_ID = initialThankYouEvents[0]?.id ?? "";
+const NOT_READY = "집계 준비 중이에요";
+function percent(value: number, total: number) { return `${((value / total) * 100).toFixed(1)}%`; }
+/** 후속 연락 완료 = (감사 메일 발송 완료 + 맞춤 메일 발송 완료 + 문의 답변 완료) ÷ (각 대상 합계). 셋 중 하나라도 값이 없으면 null (부분 합으로 숫자를 만들지 않음) */
+function followupCompletion(event: PerformanceEvent) {
+  const thankYou = event.thankYouStats;
+  const personal = event.followupStats?.personalMail;
+  const inquiries = event.followupStats?.inquiries;
+  if (!thankYou || thankYou.targetCount == null || !personal || !inquiries) return null;
+  const done = thankYou.completedCount + personal.sentCount + inquiries.answeredCount;
+  const total = thankYou.targetCount + personal.targetCount + inquiries.totalCount;
+  return total ? { done, total } : null;
+}
+function buildMetrics(event: PerformanceEvent): Metric[] {
+  const consentCount = event.customerStats?.consentCount ?? event.recipients.filter((item) => item.consent === "Y").length;
+  const followup = followupCompletion(event);
+  const salesInquiry = event.salesInquiryCount;
+  return [
+    { label: "참석률", value: event.appliedCount ? percent(event.attendedCount, event.appliedCount) : undefined, detail: `참석 ${event.attendedCount}명 / 신청 ${event.appliedCount}명`, empty: "신청자가 없어요" },
+    { label: "설문 응답률", value: event.attendedCount ? percent(event.surveyCount, event.attendedCount) : undefined, detail: `응답 ${event.surveyCount}건 / 참석 ${event.attendedCount}명`, empty: "참석자가 없어요" },
+    { label: "마케팅 수신 동의", value: `${consentCount}명`, detail: event.attendedCount ? `참석자의 ${percent(consentCount, event.attendedCount)}` : undefined },
+    { label: "후속 연락 완료", value: followup ? percent(followup.done, followup.total) : undefined, detail: followup ? `완료 ${followup.done}건 / 대상 ${followup.total}건` : undefined, empty: NOT_READY },
+    { label: "영업 문의 집계", value: salesInquiry == null ? undefined : `${salesInquiry}건`, detail: "부서 회신에서 영업 문의로 집계한 건", empty: NOT_READY },
+  ];
+}
+function MetricCard({ metric }: { metric: Metric }) { return <article className="event-performance-metric-card"><span>{metric.label}</span>{metric.value == null ? <EmptyState message={metric.empty ?? NOT_READY} /> : <><strong>{metric.value}</strong>{metric.detail && <small>{metric.detail}</small>}</>}</article>; }
 function PerformancePanel({ number, title, children }: { number: string; title: string; children: ReactNode }) { const sales = useContext(SalesPerformanceContext); const content = number === "06" && sales ? <SalesPerformancePanel event={sales.event} mode={sales.mode} salesPerformance={sales.salesPerformance} /> : children; return <article className="event-performance-panel"><div className="event-performance-panel-heading"><span>{number}</span><h3>{title}</h3></div>{content}</article>; }
 function ParticipationPanel({ event }: { event: ThankYouEvent }) { const absent = Math.max(event.appliedCount - event.attendedCount, 0); const attendance = event.appliedCount ? (event.attendedCount / event.appliedCount) * 100 : 0; return <div className="event-performance-participation"><div className="event-performance-inline-stats"><Stat label="신청 인원" value={`${event.appliedCount}명`} /><Stat label="참석 인원" value={`${event.attendedCount}명`} /><Stat label="불참 인원" value={`${absent}명`} /></div><Progress label="참석률" value={attendance} /><Progress label="불참률" value={100 - attendance} muted /></div>; }
 
