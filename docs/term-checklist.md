@@ -65,7 +65,7 @@
 | `components/data-management-page-v2.tsx:144` | 고객 | 참가자 | 1 | 기존 고객 연락 기록 등록 | UI 문구 |
 | `components/data-management-page-v2.tsx:146` | 고객 | 참가자 | 1 | 고객 데이터 등록 | UI 문구 |
 | `components/data-management-page-v2.tsx:155` | 고객 | 참가자 | 1 | 아래 값은 입력 형식을 설명하기 위한 가상 예시이며 실제 고객 정보가 아닙니다. | UI 문구 |
-| `components/data-management-page-v2.tsx:160` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 · 3영업일 기준 | UI 문구 |
+| `components/data-management-page-v2.tsx:160` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 · 7영업일 기준 | UI 문구 |
 | `components/data-management-page-v2.tsx:164` | 고객 | 참가자 | 1 | 고객 | UI 문구 |
 | `components/event-followup-card.tsx:8` | 개인 맞춤 메일 | 맞춤 메일 | 1 | 개인 맞춤 메일 | UI 문구 · **해결(5단계)** |
 | `components/event-followup-card.tsx:8` | 만족도 조사 | 만족도 설문 | 1 | 만족도 조사 응답 | UI 문구 · **해결(5단계)** |

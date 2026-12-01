@@ -63,7 +63,7 @@ CSV는 옵션 없이 `python backend/custom_mail/build_mails.py`로 만듭니다
 
 ### 발송 기한
 
-- 행사 다음 날부터 **영업일 3일째 23:59** (주말만 뺌, REQ-A16). 예: 9/10(목) → 9/15(화), 9/24(목) → 9/29(화).
+- 행사 다음 날부터 **영업일 7일째 23:59** (REQ-A16, 팀 결정으로 3영업일 → 7영업일로 변경). 영업일 = 주말과 `backend/config/org.json` `deadline.holidays`를 뺀 날 (문의 처리와 같은 `backend/inquiry/rules.py add_business_days`). 예: 9/10(목) → 9/21(월), 9/24(목) → 10/5(월).
 - `backend/app/mail_approvals.py` `personal_mail_deadline` 하나로 계산하고, 이 화면(`sendBy`)·감사 메일 하단 "다음 할 일"(`personalMailDeadline`)·홈 맞춤 메일 줄과 일정이 모두 씁니다. (예전 "행사일 + 7일" `PERSONAL_MAIL_DAYS`는 없앰)
 
 ### 발송 (시뮬레이션)
@@ -166,7 +166,7 @@ DB에 있으면 DB, DB 표를 읽지 못할 때만 `data/processed/profiles.json
 
 - 부서별 요청함 화면 연결 (지금은 요청함 값만 DB에 저장)
 - 질문 유형 Q01~Q08 짝짓기(`QUESTION_TOPIC`)는 팀 확인 전 초안
-- 영업일 계산은 주말만 빼고 공휴일은 빼지 않음
+- 공휴일은 `org.json` `deadline.holidays`에 넣어야 빠짐 (지금은 빈 목록)
 - 기존 발송 기록(E01·E02·E04)은 원본에 맞춤 메일 발송 칸이 없어 둔 시연용 가정
 
 ## 알려진 한계

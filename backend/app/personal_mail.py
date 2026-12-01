@@ -13,7 +13,8 @@
   발송: [지금 발송] sent_at / [예약 발송] scheduled_at (예약 시각이 지나면 발송으로 봄). 승인이 유효한 메일만 보냄
   실제 메일은 보내지 않고 상태만 기록합니다 (발송 시뮬레이션).
 행사 상태: draft / review(안 보낸 사람이 있음) / scheduled(남은 사람이 모두 예약) / sent(포함한 사람 모두 발송)
-발송 기한: mail_approvals.personal_mail_deadline (행사 다음 날부터 영업일 3일째, 그날 23:59까지). 홈(/dashboard)도 같은 함수.
+발송 기한: mail_approvals.personal_mail_deadline (행사 다음 날부터 영업일 7일째, 그날 23:59까지. 주말·org.json holidays 제외,
+  REQ-A16 팀 결정으로 3 → 7영업일로 변경). 홈(/dashboard)도 같은 함수.
 중요 = CSV approval '한 통씩 승인' (approvalType individual. 대표·임원 직함, 설문 연락 희망 — backend/pre_question/plan_followups.py 가 정함).
   화면 승인은 중요 여부와 상관없이 [승인 후 다음](한 명) / [선택 승인](고른 사람) / [승인 취소 n건](승인 완료 전체 해제).
 기존 발송 기록: personal_mail_config.json record_sent 의 행사는 발송 기한 날짜가 기준일 이하이면 받는 사람 모두 발송 완료로 봄

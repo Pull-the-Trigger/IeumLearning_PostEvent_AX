@@ -92,7 +92,7 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
   - 감사 메일(행사): `thanks_mail_sent='Y'`이고 `thanks_mail_date <= T`, 또는 `mail_approvals` 상태가 `sent` (위 감사 메일 상태 규칙, `/thanks`와 같은 `event_status`)
   - 맞춤 메일(사람): `personal_mail_drafts`에서 발송(시뮬레이션)된 사람. 대상은 `/personal-mail`과 같은 받는 사람(제외한 사람 빼고, `event_summaries` 같은 함수). 참석 명단이 없는 행사는 작성 대기
   - 맞춤 콘텐츠: `/personal-content`의 이번 회차 추천(`primary`, 제외 사유 없음)을 T 기준 기록으로 다시 계산(`build_personal_content(as_of=T)`)하고, 이번 회차에 `content:` 승인이 `sent`인 사람은 뺍니다
-- 기한: 감사 메일 = 행사일 + 1일 12:00, 맞춤 메일 = 행사 다음 날부터 영업일 3일째 23:59 (REQ-A16, `mail_approvals.personal_mail_deadline`, `/personal-mail`·`/thanks`의 `personalMailDeadline`·홈 공통)
+- 기한: 감사 메일 = 행사일 + 1일 12:00, 맞춤 메일 = 행사 다음 날부터 영업일 7일째 23:59 (REQ-A16, 팀 결정으로 7영업일로 변경, 주말·org.json holidays 제외, `mail_approvals.personal_mail_deadline`, `/personal-mail`·`/thanks`의 `personalMailDeadline`·홈 공통)
 - 맞춤 콘텐츠 회차: 첫 행사일 + 7일부터 14일마다 (REQ-B04). T 이후(T 포함) 가장 가까운 회차 하나, 보낼 추천이 있을 때만 일정에 넣습니다
 - 안 끝난 일은 기한이 지나도 남기고 `기한 지남`(`danger`)으로 표시합니다. 기한 시각이 지나야 지남입니다. `tone`은 `frontend/DESIGN_RULES.md` 3-2장 값
 - 표 정렬: 기한 지난 행사(최근 행사 먼저) → 남은 기한이 가까운 순 → 최근 행사. 뉴스레터·문의·부서 요청·부서 회신은 DB에 데이터가 없어 `ready: false`

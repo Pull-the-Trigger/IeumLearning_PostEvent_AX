@@ -15,29 +15,24 @@
 """
 import re
 import sqlite3
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from fastapi import HTTPException
 
 from backend.db import conn
 from backend.db.conn import connect
+from backend.inquiry.rules import add_business_days
 
 SCHEDULE_FORMAT = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
-PERSONAL_MAIL_BUSINESS_DAYS = 3   # 맞춤 메일 발송 기한 = 행사 다음 날부터 영업일 3일째 (REQ-A16)
+PERSONAL_MAIL_BUSINESS_DAYS = 7   # 맞춤 메일 발송 기한 = 행사 다음 날부터 영업일 7일째 (REQ-A16, 팀 결정으로 3 → 7영업일로 변경)
 
 
 def personal_mail_deadline(event_date):
-    """맞춤 메일 발송 기한 날짜 (date, 주말만 뺌). 예: 9/10(목) → 9/15(화). /personal-mail · /thanks · 홈(/dashboard) 공통.
-    그날 23:59 까지는 기한 안 (지남 = 다음 날부터)."""
+    """맞춤 메일 발송 기한 날짜 (date). 영업일 = 주말·org.json deadline.holidays 제외 (문의 처리와 같은 backend/inquiry/rules.add_business_days).
+    예: 9/10(목) → 9/21(월). /personal-mail · /thanks · 홈(/dashboard) 공통. 그날 23:59 까지는 기한 안 (지남 = 다음 날부터)."""
     if not event_date:
         return None
-    day = date.fromisoformat(event_date[:10])
-    left = PERSONAL_MAIL_BUSINESS_DAYS
-    while left:
-        day += timedelta(days=1)
-        if day.weekday() < 5:
-            left -= 1
-    return day
+    return add_business_days(date.fromisoformat(event_date[:10]), PERSONAL_MAIL_BUSINESS_DAYS)
 
 
 def now_str():
