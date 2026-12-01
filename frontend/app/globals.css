@@ -1980,6 +1980,30 @@ button:disabled .ai-mark { color: var(--icon-muted); }
 .newsletter-row-menu-list { position: absolute; top: 0; right: calc(100% + 4px); z-index: 5; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 24px color-mix(in srgb, var(--heading) 12%, transparent); }
 .newsletter-row-menu-list button { height: 32px; padding: 0 14px; color: var(--text); background: transparent; border: 0; border-radius: var(--radius); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
 .newsletter-row-menu-list button:hover { background: var(--bg-subtle); }
+/* 뉴스레터 작성 창 1단계: 왼쪽 ① 키워드 / 오른쪽 ② 제목 ③ 호수 */
+.newsletter-wizard-section.newsletter-basic-step { padding: 0; }
+.newsletter-basic-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px; align-items: start; padding: 20px; background: var(--bg-main); border-radius: 12px; }
+.newsletter-basic-side { display: grid; gap: 20px; min-width: 0; }
+.newsletter-basic-card { display: grid; gap: 12px; min-width: 0; padding: 18px 20px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; }
+.newsletter-basic-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 13px; }
+.newsletter-basic-card-head h3, .newsletter-issue-card label { margin: 0; color: var(--heading); font-size: 15px; font-weight: 700; }
+.newsletter-basic-step input, .newsletter-basic-step textarea { box-sizing: border-box; width: 100%; min-width: 0; color: var(--text); background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); font: inherit; font-size: 14px; }
+.newsletter-basic-step input { height: 40px; padding: 0 12px; }
+.newsletter-basic-step textarea { min-height: 72px; padding: 10px 12px; resize: none; line-height: 1.5; }
+.newsletter-basic-step .newsletter-final-keywords small { align-self: center; color: var(--muted); font-size: 13px; }
+.newsletter-basic-step .newsletter-final-keywords span { display: inline-flex; align-items: center; color: var(--accent); background: var(--active); border-color: var(--active); font-size: 13px; font-weight: 700; }
+.newsletter-suggestions { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.newsletter-suggestions .newsletter-suggestion-heading { margin: 0; color: var(--text-secondary); font-size: 13px; font-weight: 500; }
+.newsletter-suggestions .newsletter-suggestion-heading small { color: var(--icon-muted); font-size: 13px; }
+.newsletter-basic-step .newsletter-keyword-list button { color: var(--text-secondary); font-size: 13px; cursor: pointer; }
+.newsletter-basic-step .newsletter-keyword-list button.selected { color: var(--accent); }
+.newsletter-basic-step .newsletter-keyword-list button:disabled { cursor: default; }
+.newsletter-suggestions .empty-state { padding: 8px 0; text-align: left; }
+.newsletter-suggestions .newsletter-muted { margin: 0; }
+.newsletter-basic-confirm-row { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 12px; }
+.newsletter-issue-card { grid-template-columns: 56px minmax(0, 1fr); align-items: center; }
+.newsletter-basic-note { margin: 0; padding: 12px 14px; color: var(--text-secondary); background: var(--bg-card); border: 1px dashed var(--border); border-radius: var(--radius); font-size: 13px; }
+@media (max-width: 900px) { .newsletter-basic-grid { grid-template-columns: minmax(0, 1fr); padding: 12px; } }
 /* 개인 맞춤 콘텐츠: 메일 문장 출처·검수 표시 (personal-content-page StoryNotice) */
 .personal-content-story-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
 .personal-content-story-notice .story-chip { padding: 3px 8px; color: var(--muted); font-size: 11px; background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 999px; }
