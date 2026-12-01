@@ -1,5 +1,6 @@
-/** 백엔드 API 공통 호출. 주소는 NEXT_PUBLIC_API_URL, 없으면 http://localhost:8000 */
-export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
+/** 백엔드 API 공통 호출. 주소는 NEXT_PUBLIC_API_URL, 없으면 http://127.0.0.1:8000
+ *  (윈도우에서 localhost가 IPv6(::1)로 먼저 연결을 시도해 응답 없이 멈추는 경우가 있어 127.0.0.1을 기본값으로 둠) */
+export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
 
 export class ApiError extends Error {
   constructor(message: string, readonly status?: number) {

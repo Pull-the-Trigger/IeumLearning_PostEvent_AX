@@ -1,6 +1,19 @@
 import { initialThankYouEvents, isValidEmail, normalizeEmail, type CustomerProfile } from "@/lib/thank-you-mail-data";
 
 export type NewsletterStatus = "draft" | "review" | "scheduled" | "sent";
+export type NewsletterApprovalMode = "review" | "send" | "schedule";
+export type NewsletterCopyBlock = { publicationId: string; title: string; intro: string };
+export type NewsletterCopyGenerationState = {
+  title: string;
+  issue: string;
+  contentIds: string[];
+  sourceFingerprint: string;
+  editorialMessage: string;
+  readerQuestion: string;
+  storyFlow: string;
+  contentRoles: Array<{ id: string; role: string }>;
+  model: string;
+};
 export type AudienceMode = "all-consent" | "conditions";
 export type NewsletterAudience = {
   mode: AudienceMode;
@@ -9,14 +22,42 @@ export type NewsletterAudience = {
   companySizes: string[];
   interests: string[];
 };
-export type Publication = { id: string; publishedAt: string; channel: string; title: string; topic: string; audience: string; link: string };
+export type Publication = { id: string; publishedAt: string; channel: string; title: string; topic: string; audience: string; link: string; contentType?: "publication" | "event" };
+export type UpcomingEvent = { id: string; eventDate: string; title: string; topic: string; audience: string; registrationLink?: string };
 export type NewsletterAttachment = { id: string; name: string; size?: number; source: "등록 자료" | "직접 첨부" };
 export type NewsletterLink = { id: string; title: string; url: string; kind: string; intro: string };
+export type NewsletterTitleEvidence = { id: string; type: "publication" | "event"; reason: string };
+export type NewsletterTitlePlan = {
+  title: string;
+  selectedKeywords: string[];
+  usedKeywords: string[];
+  editorialAngle: string;
+  interestTypes: string[];
+  evidence: Pick<NewsletterTitleEvidence, "id" | "type">[];
+};
+export type NewsletterTitleGenerationState = {
+  generatedTitle: string;
+  selectedKeywords?: string[];
+  usedKeywords: string[];
+  editorialAngle: string;
+  interestTypes: string[];
+  evidence: NewsletterTitleEvidence[];
+  validForTitle: boolean;
+  planningHistory?: NewsletterTitlePlan[];
+};
+export type NewsletterMetadataEvidenceState = { field: "title" | "topic" | "audience" | "channel" | "date" | "type"; value: string };
+export type NewsletterContentTitleAnalysisState = { coreQuestion: string; requiredElements: string[]; supported: boolean; elementEvidence: Array<NewsletterMetadataEvidenceState & { element: string; contentId: string }>; missingElements: string[]; unsupportedReason: string };
+export type NewsletterContentCandidateState = { id: string; type: "publication" | "event"; title: string; channel: string; topic: string; audience: string; date: string; url: string; relevanceType: "direct" | "supplementary"; reason: string; usageAngle: string; metadataEvidence?: NewsletterMetadataEvidenceState[]; supportsElements?: string[] };
+export type NewsletterContentRecommendationState = { id: "A" | "B"; name: string; ids: string[]; reason: string; itemReasons: Record<string, string>; supportedElements?: string[]; isRepeated?: boolean };
+export type NewsletterContentGenerationState = { status: "ready" | "insufficient_candidates" | "no_valid_combination"; title: string; keywords: string[]; asOfDate: string; sourceFingerprint: string; titleAnalysis?: NewsletterContentTitleAnalysisState; candidates: NewsletterContentCandidateState[]; recommendations: NewsletterContentRecommendationState[]; upcomingEventStatus: "available" | "none"; model: string; structuralCombinationCount?: number; diversityStatus?: "initial" | "new" | "repeated_only" | "not_applicable" };
 export type NewsletterRecord = {
   id: string; title: string; purpose: string; issue: string; createdAt: string; updatedAt: string;
-  status: NewsletterStatus; audience: NewsletterAudience; publicationIds: string[]; customLinks: NewsletterLink[]; intro: string;
-  eventId?: string; sender: string; subject: string; body: string; attachments: NewsletterAttachment[];
+  status: NewsletterStatus; audience: NewsletterAudience; publicationIds: string[]; upcomingEventIds?: string[]; customLinks: NewsletterLink[]; intro: string;
+  eventId?: string; sender: string; subject: string; body: string; copyBlocks?: NewsletterCopyBlock[]; closing?: string; copyGeneration?: NewsletterCopyGenerationState; copyReviewRequired?: boolean; attachments: NewsletterAttachment[];
   scheduledDate?: string; scheduledTime?: string; sentAt?: string; history: string[]; historical?: boolean;
+  keywords?: string[]; confirmedKeywords?: string[]; confirmedTitle?: string; titleGeneration?: NewsletterTitleGenerationState; wizardStep?: number; keywordsConfirmed?: boolean; titleConfirmed?: boolean; contentConfirmed?: boolean; copyConfirmed?: boolean; mailReviewConfirmed?: boolean; titleReviewRequired?: boolean;
+  contentRecommendation?: NewsletterContentGenerationState;
+  approvalMode?: NewsletterApprovalMode; reviewRequestedAt?: string; reviewRequestNote?: string;
 };
 
 export const newsletterRoles = ["경영진", "HR", "교육", "DX·AX", "IT", "개발", "현업", "기타(미확인)"];
@@ -63,6 +104,29 @@ const publicationRows: [string, string, string, string, string, string][] = [
   ["2026-09-28", "6개월 뒤에 다시 진단해서 확인한 것", "교육 효과 측정", "HR 담당자", "blog", "260928-36"],
 ];
 export const publicationCatalog: Publication[] = publicationRows.map(([publishedAt, title, topic, audience, channel, suffix], index) => ({ id: `publication-${index + 1}`, publishedAt, channel: channel === "blog" ? "블로그" : "링크드인", title, topic, audience, link: channel === "blog" ? `https://blog.ieumlearning.example/posts/${suffix}` : `https://social.example/ieumlearning/post/${suffix}` }));
+// 예정 행사 원천 API가 연결되기 전까지는 빈 카탈로그를 유지한다. 실제 행사나 가상 운영 데이터를 생성하지 않는다.
+export const upcomingEventCatalog: UpcomingEvent[] = [];
+
+export function getRelatedPublications(title: string, keywords: string[]): Publication[] {
+  const phrases = [title, ...keywords].map((value) => value.trim().toLowerCase()).filter((value) => value.length >= 2);
+  const ignored = new Set(["ai", "교육", "과정", "시작하는", "이음러닝", "인사이트"]);
+  const terms = [...phrases, ...phrases.flatMap((value) => value.split(/\s+/).filter((token) => token.length >= 3 && !ignored.has(token)))];
+  if (!phrases.length) return [];
+  return publicationCatalog
+    .map((item, index) => {
+      const haystack = `${item.title} ${item.topic} ${item.audience}`.toLowerCase();
+      const score = terms.reduce((total, term) => total + (haystack.includes(term) ? (term === title.trim().toLowerCase() ? 4 : term.includes(" ") ? 3 : 1) : 0), 0);
+      return { item, index, score };
+    })
+    .filter(({ score }) => score > 0)
+    .sort((left, right) => right.score - left.score || left.index - right.index)
+    .map(({ item }) => item);
+}
+
+export function publicationRelevanceReason(item: Publication, title: string, keywords: string[]) {
+  const matched = keywords.find((keyword) => `${item.title} ${item.topic} ${item.audience}`.includes(keyword));
+  return matched ? `확정 키워드 '${matched}'와 콘텐츠 주제가 연결됩니다.` : `확정 제목과 '${item.topic}' 주제가 함께 소개하기에 적합합니다.`;
+}
 
 const baseAudience = (): NewsletterAudience => ({ mode: "all-consent", roles: [], industries: [], companySizes: [], interests: [] });
 export const newsletterStorageKey = "ieum-learning-newsletters-v1";

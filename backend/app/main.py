@@ -16,11 +16,17 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app import mail_approvals
+from backend.app.audience import role_of, router as audience_router  # 직함 사전은 audience.py 한 곳에서
 from backend.app.dashboard import router as dashboard_router
 from backend.app.department_replies import router as department_replies_router
 from backend.app.department_requests import router as department_requests_router
 from backend.app.inquiries import router as inquiries_router
-from backend.app.personal_content import role_of, router as personal_content_router
+from backend.app.newsletter_audience import router as newsletter_audience_router
+from backend.app.newsletter_content import router as newsletter_content_router
+from backend.app.newsletter_copy import router as newsletter_copy_router
+from backend.app.newsletter_keywords import router as newsletter_keywords_router
+from backend.app.newsletter_title import router as newsletter_title_router
+from backend.app.personal_content import router as personal_content_router
 from backend.app.personal_mail import _split_case_id, event_summaries, router as personal_mail_router, sync_personal_requests
 from backend.app.sales import router as sales_router
 from backend.app.thanks import router as thanks_router
@@ -56,9 +62,10 @@ def cors_origins():
 
 
 app = FastAPI(title="이음러닝 데이터 관리 API", description="데이터 관리 화면용 API (조회 GET, 감사 메일 승인 POST · 인증 없음 · 로컬 개발·시연용)")
-app.add_middleware(CORSMiddleware, allow_origins=cors_origins(), allow_methods=["GET", "POST", "PUT"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=cors_origins(), allow_methods=["GET", "POST", "PUT"], allow_headers=["*"], allow_private_network=True)
 app.include_router(personal_mail_router)  # 개인 맞춤 메일 화면 (backend/app/personal_mail.py)
 app.include_router(personal_content_router)  # 개인 맞춤 콘텐츠 화면 (backend/app/personal_content.py)
+app.include_router(audience_router)  # 뉴스레터 수신 대상 + 직함 사전 (backend/app/audience.py)
 app.include_router(thanks_router)  # 감사 메일 승인 (backend/app/thanks.py)
 app.include_router(uploads_router)  # 참석 명단·설문 응답 업로드, 설문 응답 가져오기 (backend/app/uploads.py)
 app.include_router(dashboard_router)  # 홈 화면 집계 (backend/app/dashboard.py)
@@ -66,6 +73,13 @@ app.include_router(sales_router)  # 영업 후보 조회 및 행사별 성과 �
 app.include_router(inquiries_router)  # 문의 답변 화면 (backend/app/inquiries.py)
 app.include_router(department_requests_router)  # 부서별 요청함 (backend/app/department_requests.py)
 app.include_router(department_replies_router)  # 부서 회신 모아보기 (backend/app/department_replies.py)
+
+
+app.include_router(newsletter_audience_router)
+app.include_router(newsletter_keywords_router)
+app.include_router(newsletter_title_router)
+app.include_router(newsletter_content_router)
+app.include_router(newsletter_copy_router)
 
 
 def query(sql, params=()):

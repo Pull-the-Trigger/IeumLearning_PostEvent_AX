@@ -17,7 +17,9 @@ which python                                      # .../.venv/bin/python 이 나
 - 새 터미널마다 `source .venv/bin/activate`를 다시 실행해야 합니다.
 - 주의: `~/.zshrc`에 `alias python=...`가 있으면 가상환경을 켜도 다른 python이 실행됩니다. `which python`으로 `.venv` 경로인지 확인하세요.
 
-LLM 설정은 루트 `.env`에 `OPENAI_API_KEY`, `OPENAI_MODEL`을 적습니다. 키가 없으면 LLM 없이 실행됩니다.
+LLM 설정은 루트 `.env` 또는 배포 환경에 `OPENAI_API_KEY`를 적습니다. 선택적으로 `OPENAI_MODEL`, `OPENAI_BASE_URL`을 설정할 수 있으며, 제목 생성 기본 모델은 `gpt-5.4-mini`입니다. 키가 없으면 제목 생성 API만 실패하고 나머지 조회 기능은 실행됩니다.
+
+뉴스레터 제목 생성 API와 입력 범위는 [docs/newsletter-title-generation.md](../docs/newsletter-title-generation.md)를 참고하세요.
 
 ## 실행 순서
 
@@ -40,6 +42,7 @@ python backend/db/load.py                           # build_profile.py 다음에
 ```bash
 python backend/db/load.py              # DB가 없거나 CSV가 바뀌었으면 먼저
 python backend/custom_mail/build_mails.py  # /personal-mail 용 맞춤 메일 초안 (out/custom_mails.csv, 옵션 없이)
+python -m backend.newsletter_keywords --db data/processed/ieum.db --build-simple  # 뉴스레터 키워드 후보 (LLM 안 씀, 표는 처음 조회할 때도 만들어지지만 후보는 이 명령으로 채움)
 uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지: /docs)
 ```
 조회는 GET, 감사 메일 승인·취소·문안 저장·파일 업로드·가져오기는 POST입니다. 응답 필드는 화면 타입과 같은 camelCase입니다.
@@ -74,6 +77,7 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 | `/personal-mail` | 맞춤 메일 화면 (`backend/app/personal_mail.py`). 받는 사람 = DB 참석 명단 ⋈ `out/custom_mails.csv`, 상태 = `personal_mail_drafts`. `GET /personal-mail`(행사 요약) · `GET /personal-mail/{id}`(받는 사람·초안·근거·이력) · 승인 · 선택 승인 · 승인 취소 · 제외 · 편집 · 초안 복원 · 요청함 연결 · 지금/예약 발송 · 예약 취소. 경로·입출력은 [docs/personal-mail.md](../docs/personal-mail.md) |
 | `/personal-content` | 개인 맞춤 콘텐츠 화면: 발행 글마다 추천 고객. R01 질문·R04 교류·R02 관심 주제·R06 불참 신청자 후기는 마케팅 발송, R03 도입 검토는 영업 담당 전달, R05 직무는 글 고를 때만. 수신 동의자만, 맞춤 메일에서 보낸 글 제외, 2주에 1편은 화면에서 보낼 때 막음 (`backend/app/personal_content.py`) |
 | `/dashboard` | 홈 화면 집계 (읽기만 함, `backend/app/dashboard.py`). `today`, `tasks`(처리 대기 카드: `key`, `href`, `team`?, `count`, `unit`, `tone`, `ready`, `reason`?, 맞춤 메일만 `done`·`total` = 끝난 행사 받는 사람 중 완료·전체), `events`(`total` + 행사별 후속 진행 최대 3개: 감사 메일·설문 `응답 수 / 참석 인원`·맞춤 메일 상태), `schedules`(감사 메일 기한·맞춤 메일 기한·맞춤 콘텐츠 회차·행사 개최). 아래 "홈 집계 규칙" 참고 |
+| `/newsletter/audience` | 뉴스레터 수신 대상: 수신 동의 고객별 직무(직함 사전)·산업군(KSIC 묶음)·관심 주제(사전 질문·설문 Q5 → Q01~Q08). 직함 사전은 `backend/app/audience.py`의 `TITLE_ROLE` 한 곳에서 관리하고 개인 맞춤 콘텐츠도 같은 기준을 씀 |
 
 감사 메일 상태 규칙 (`backend/app/thanks.py` `event_status`, 행사 단위, `/thanks`와 `/dashboard`가 같은 함수를 씀):
 - `draft` 초안 없음 / `review` 초안은 있고 유효한 승인 없음 / `scheduled` 예약 시각 전 / `sent` 지금 발송했거나 예약 시각이 지남 (`mail_approvals.py` `event_state`)
@@ -151,6 +155,15 @@ python backend/custom_mail/build_mails.py --include-drafts  # 검수 전 답변�
 python backend/reply_classifier/classify_replies.py data/test/test_replies.json  # [--out out/reply_results] [--today YYYY-MM-DD] [--no-llm]
 python backend/reply_classifier/evaluate.py data/test/test_replies.json --no-llm # 정확도 측정 (규칙만)
 ```
+
+### 6. 개인 맞춤 콘텐츠 외부 글: `backend/personal_content/` → `content_notes.json`
+```bash
+python backend/personal_content/fetch_external.py --dry-run   # 믿을 곳 목록(sources.json)의 RSS에서 새 글 확인 + AI 초안 미리 보기
+python backend/personal_content/fetch_external.py             # AI 초안을 content_notes.json 에 검수 전(draft)으로 저장
+```
+지금은 켜진 출처가 없습니다 (자사 블로그 주소 연결 전). `OPENAI_API_KEY` 가 없으면 새 글 목록만 보여 주고 저장하지 않습니다. 글 한 편당 AI를 한 번만 부릅니다.
+외부 글은 중립적인 언론·연구기관·공공기관·협회의 1년 이내 무료 자료만 사람이 골라 `content_notes.json` 에 넣습니다 (교육·컨설팅처럼 겹치는 사업을 하는 회사 글은 제외).
+글별 메일 문장(제목·장면 한 줄·핵심)은 `content_notes.json` 에서 고칩니다. 문장이 있는 글은 메일이 그 문장으로, 없는 글은 기본 문안으로 만들어집니다.
 
 ### 평가·테스트 도구
 ```bash
