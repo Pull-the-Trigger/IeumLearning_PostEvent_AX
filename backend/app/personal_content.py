@@ -1,6 +1,6 @@
 """개인 맞춤 콘텐츠 화면용 조회 API (GET /personal-content).
 
-발행 글(contents.csv)마다 '이 글을 누구에게 보내면 좋을지'를 실제 기록으로 고른다.
+발행 글(contents 표)마다 '이 글을 누구에게 보내면 좋을지'를 실제 기록으로 고른다.
 화면의 추천 유형 R01~R06(팀원 설계)과 표시할 근거 칸은 그대로 쓰고, 판단은 여기서 한다 (요구사항 U04).
 
 유형별 기준 (11/28 팀 논의)
@@ -22,7 +22,6 @@
   메일 제목·장면 한 줄·핵심을 글마다 둔다. 있으면 화면이 그 문장으로 메일을 쓰고(B), 없으면 담백한 기본 문안(A).
   외부 글(external)은 믿을 곳 목록(sources.json)에 있는 곳의 실제 공개 글이며, 출처를 함께 내려 준다.
 """
-import csv
 import json
 import sqlite3
 
@@ -30,10 +29,10 @@ from fastapi import APIRouter
 
 from backend.app.audience import role_of  # 직함 사전 (뉴스레터와 같은 기준)
 from backend.custom_mail import store
+from backend.db import live_inputs
 from backend.db.conn import ROOT, connect
 
 router = APIRouter()
-PROCESSED = ROOT / "data" / "processed"
 
 HANDOFF_REASON = "영업 담당 전달 — 도입 검토 고객은 영업 담당이 연락하므로 상담 때 함께 보낼 글로 넘김"
 SALES_REASON = "영업 담당 전달 — 맞춤 메일에서 영업으로 넘어간 고객이라 정기 발송을 멈춤 (영업 상담 때 함께 보낼 글)"
@@ -46,18 +45,15 @@ AUDIENCE_ROLE = {"경영진": "경영진", "HR 담당자": "HR", "교육 담당�
 REVIEW_EVENT = {"HR": "E02", "CEO": "E01", "부산": "E04", "빌더톤": "E03"}  # 행사 후기 글 제목 → 행사
 
 
-def _csv(name):
-    with open(PROCESSED / name, encoding="utf-8-sig", newline="") as f:
-        return list(csv.DictReader(f))
-
-
-def _custom_mails():
-    """맞춤 메일 초안 행. 표가 아직 없으면 빈 목록."""
+def _inputs():
+    """DB 에서 (발행 글, 행사, 통합 프로필, 맞춤 메일 초안). 초안 표가 아직 없으면 빈 목록."""
     con = connect()
     try:
-        return store.load_rows(con)
-    except sqlite3.OperationalError:
-        return []
+        try:
+            mails = store.load_rows(con)
+        except sqlite3.OperationalError:
+            mails = []
+        return live_inputs.rows(con, "contents"), live_inputs.rows(con, "events"), live_inputs.profiles(con), mails
     finally:
         con.close()
 
@@ -84,10 +80,10 @@ def _until(profile, as_of):
 
 
 def build_personal_content(as_of=None):
-    """as_of(YYYY-MM-DD, 선택): 그 날 이후의 글(contents.csv)·참가·설문·후속 연락·맞춤 메일 기록을 빼고 계산 (홈 /dashboard 용).
+    """as_of(YYYY-MM-DD, 선택): 그 날 이후의 글(contents 표)·참가·설문·후속 연락·맞춤 메일 기록을 빼고 계산 (홈 /dashboard 용).
     None 이면 전체 기록 (/personal-content 응답, 기존과 같음). 외부 글(content_notes.json)은 as_of 와 상관없이 붙인다."""
     notes = load_notes()
-    contents = _csv("contents.csv")
+    contents, event_rows, profiles, mails = _inputs()
     if as_of:
         contents = [a for a in contents if (a.get("published_date") or "9999") <= as_of]
     # 외부 글: content_notes.json 의 external 항목을 과제 글과 같은 모양으로 붙인다 (주제·대상 독자로 똑같이 추천)
@@ -96,14 +92,13 @@ def build_personal_content(as_of=None):
             contents.append({"content_id": n["content_id"], "published_date": n.get("published_date", ""), "channel": n.get("channel", "외부 글"),
                              "title": n["title"], "topic": n["topic"], "audience": n.get("audience", ""), "url": n.get("url", "")})
     arts = {a["content_id"]: a for a in contents}
-    events = {e["event_id"]: e for e in _csv("events.csv")}
+    events = {e["event_id"]: e for e in event_rows}
     rules = json.loads((ROOT / "backend" / "pre_question" / "question_map.json").read_text(encoding="utf-8"))["rules"]
-    profiles = json.loads((PROCESSED / "profiles.json").read_text(encoding="utf-8"))
     if as_of:
         profiles = [_until(p, as_of) for p in profiles]
     sent = {}  # 맞춤 메일에서 이미 보낸 글: email → {content_id}
     sales = set()  # 맞춤 메일에서 영업으로 넘어간 사람 (B06)
-    for m in _custom_mails():
+    for m in mails:
         if as_of and (m.get("send_by") or "9999")[:10] > as_of:
             continue
         if m.get("article"):
