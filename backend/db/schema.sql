@@ -248,6 +248,76 @@ CREATE TABLE IF NOT EXISTS question_response_types (
     run_id TEXT NOT NULL REFERENCES question_analysis_runs (run_id),
     PRIMARY KEY (response_key, question_code, question_hash)
 );
+
+-- 뉴스레터 STEP 01 키워드 후보군. 원천 분석 테이블과 분리하고 재생성 시 비활성 이력을 보존한다.
+CREATE TABLE IF NOT EXISTS newsletter_keyword_candidates (
+    keyword_id       TEXT PRIMARY KEY,
+    keyword_name     TEXT NOT NULL,
+    normalized_name  TEXT NOT NULL UNIQUE,
+    active           INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    occurrence_count INTEGER NOT NULL DEFAULT 0,
+    build_version    TEXT NOT NULL,
+    last_run_id      TEXT NOT NULL,
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS newsletter_keyword_evidence (
+    keyword_id        TEXT NOT NULL REFERENCES newsletter_keyword_candidates(keyword_id),
+    source_type       TEXT NOT NULL CHECK (source_type IN ('event','pre_question','survey_q4','survey_q5','content')),
+    source_record_key TEXT NOT NULL,
+    evidence_text     TEXT NOT NULL,
+    occurrence_count  INTEGER NOT NULL DEFAULT 1,
+    last_run_id       TEXT NOT NULL,
+    PRIMARY KEY (keyword_id, source_type, source_record_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_newsletter_keyword_active ON newsletter_keyword_candidates(active, keyword_name);
+CREATE INDEX IF NOT EXISTS idx_newsletter_keyword_evidence_source ON newsletter_keyword_evidence(source_type, source_record_key);
+
+CREATE TABLE IF NOT EXISTS newsletter_keyword_source_analysis (
+    source_type TEXT NOT NULL,
+    source_record_key TEXT NOT NULL,
+    source_hash TEXT NOT NULL,
+    analysis_version TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('pending','completed','no_match','failed','stale')),
+    method TEXT NOT NULL CHECK(method IN ('rule','llm','fixture')),
+    keywords_json TEXT NOT NULL DEFAULT '[]',
+    evidence_json TEXT NOT NULL DEFAULT '[]',
+    error TEXT,
+    run_id TEXT NOT NULL,
+    analyzed_at TEXT,
+    PRIMARY KEY(source_type, source_record_key, analysis_version)
+);
+CREATE INDEX IF NOT EXISTS idx_newsletter_keyword_source_status
+    ON newsletter_keyword_source_analysis(status, analysis_version);
+
+CREATE TABLE IF NOT EXISTS newsletter_keyword_refinement_runs (
+    run_id TEXT PRIMARY KEY,
+    analysis_version TEXT NOT NULL,
+    model TEXT NOT NULL,
+    mode TEXT NOT NULL CHECK(mode IN ('estimate','fixture','llm')),
+    status TEXT NOT NULL CHECK(status IN ('estimated','completed','partial','failed')),
+    requested_count INTEGER NOT NULL DEFAULT 0,
+    pending_count INTEGER NOT NULL DEFAULT 0,
+    llm_calls INTEGER NOT NULL DEFAULT 0,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    estimated_cost_usd REAL,
+    started_at TEXT NOT NULL,
+    completed_at TEXT,
+    error TEXT
+);
+CREATE TABLE IF NOT EXISTS newsletter_keyword_refinement_items (
+    run_id TEXT NOT NULL REFERENCES newsletter_keyword_refinement_runs(run_id),
+    item_type TEXT NOT NULL CHECK(item_type IN ('extraction','merge_proposal')),
+    source_type TEXT,
+    source_record_key TEXT,
+    payload_json TEXT NOT NULL,
+    validated INTEGER NOT NULL CHECK(validated IN (0,1)),
+    applied INTEGER NOT NULL DEFAULT 0 CHECK(applied IN (0,1)),
+    PRIMARY KEY(run_id, item_type, source_type, source_record_key)
+);
 CREATE INDEX IF NOT EXISTS idx_question_items_event_status
     ON question_analysis_items (event_id, status);
 CREATE INDEX IF NOT EXISTS idx_question_types_code
