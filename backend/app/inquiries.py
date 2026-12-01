@@ -433,10 +433,11 @@ def reflect_replies(inquiry_id: str):
 
 @router.post("/inquiries/{inquiry_id}/close-direct")
 def close_direct(inquiry_id: str):
-    """[답변 완료] 모든 부서가 고객에게 직접 연락(안내 완료·추가 진행 예정) → 답변 완료. 고객에게 메일은 안 보냄
-    (answered_at 은 발송 시각 칸이라 비워 둠. 끝낸 날은 요청의 closed_at → 응답 closure.at)."""
+    """[답변 완료] 모든 부서가 고객에게 직접 연락(안내 완료·추가 진행 예정) → 검토 대기에서 답변 완료. 고객에게 메일은 안 보냄
+    (answered_at 은 발송 시각 칸이라 비워 둠. 끝낸 날은 요청의 closed_at → 응답 closure.at).
+    부서 확인중도 받음: 규칙을 바꾸기 전(모두 직접 연락이면 부서 확인중에 남김) 데이터용."""
     def fn(con, row):
-        _guard(row, ("department",), "부서 확인중인 문의만 답변 완료로 바꿀 수 있어요.")
+        _guard(row, ("review", "department"), "검토 대기 문의만 답변 완료로 바꿀 수 있어요.")
         rows = _case_requests(con, inquiry_id)
         if dept_rules.needs_mail_answer(rows):
             raise HTTPException(409, "메일로 답변해야 하는 회신이 있어요. [답변에 반영]으로 처리해 주세요.")

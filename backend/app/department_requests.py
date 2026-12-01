@@ -10,8 +10,8 @@ backend/app/personal_mail.py)으로 만들어진다. 여기서는 열람·회신
 상태 흐름 (DESIGN_RULES.md 용어표)
   checking 확인중 --[회신 보내기]--> replied 회신 완료 (마케팅 팀에 회신 / 고객에게 직접 연락)
   checking --[다른 부서로 이관]--> transferred 이관됨 + 받은 부서에 새 요청(확인중, N)
-  회신으로 그 문의의 활성 요청이 전부 회신 완료 + 메일 답변 필요(rules.ready_for_review)가 되면
-  문의를 부서 확인중 → 검토 대기로 바꿈 (초안은 그대로, [답변에 반영]은 사람이 누름)
+  회신으로 그 문의의 활성 요청이 전부 회신 완료(rules.ready_for_review, 처리 방식 상관없음)가 되면
+  문의를 부서 확인중 → 검토 대기로 바꿈 (초안은 그대로, [답변에 반영]·[답변 완료]는 사람이 누름)
 """
 import sqlite3
 from datetime import date
@@ -86,7 +86,7 @@ def _checking(row, action):
 
 
 def _auto_review(con, inquiry_id, at):
-    """모든 부서 회신 + 메일 답변 필요 → 문의 부서 확인중 → 검토 대기 (맞춤 메일 case_id 요청은 문의가 없어서 안 함)."""
+    """모든 부서 회신(처리 방식 상관없음) → 문의 부서 확인중 → 검토 대기 (맞춤 메일 case_id 요청은 문의가 없어서 안 함)."""
     if not inquiry_id:
         return
     rows = con.execute("SELECT * FROM department_requests WHERE inquiry_id = ?", [inquiry_id]).fetchall()

@@ -231,8 +231,24 @@ def _widen_closure_kind(con):
         raise
 
 
+def _review_all_direct(con):
+    """규칙 변경(모든 부서 회신이면 처리 방식 상관없이 검토 대기) 전 데이터 맞추기: 활성 요청이 전부 회신 완료 +
+    모두 직접 연락(메일 답변 필요 없음) + 아직 안 끝냄인데 부서 확인중에 남은 문의 → 검토 대기. department 만 보므로 여러 번 불러도 됨."""
+    from backend.db.conn import now
+    from backend.inquiry import department_requests as dept_rules
+    at = now().strftime("%Y-%m-%d %H:%M:%S")
+    for (inquiry_id,) in con.execute("SELECT inquiry_id FROM inquiries WHERE status = 'department'").fetchall():
+        cur = con.execute("SELECT * FROM department_requests WHERE inquiry_id = ?", [inquiry_id])
+        names = [d[0] for d in cur.description]
+        rows = [dict(zip(names, r)) for r in cur.fetchall()]
+        if dept_rules.ready_for_review(rows) and not dept_rules.needs_mail_answer(rows):
+            con.execute("UPDATE inquiries SET status = 'review', updated_at = ? WHERE inquiry_id = ? AND status = 'department'",
+                        [at, inquiry_id])
+
+
 def ensure_schema(con):
     """기존 DB(ieum_demo_base.db 복사본 포함)에 없는 표·칸을 추가. 여러 번 불러도 됨.
+    모두 직접 연락인데 부서 확인중에 남은 문의는 검토 대기로 맞춤 (_review_all_direct).
     department_requests.closure_kind 에 'confirmed' 가 없으면 표를 한 번 다시 만듦 (_widen_closure_kind, 행은 그대로).
     thanks_exclusions 를 이번에 처음 만들면 기존 승인 기록의 excluded 로 채움.
     분석·영업 표(survey_analysis_*, question_analysis_*, sales_*)와 맞춤 메일 상태 표(personal_mail_drafts)는
@@ -250,6 +266,8 @@ def ensure_schema(con):
         if "replied_by" not in cols:
             con.execute("ALTER TABLE department_requests ADD COLUMN replied_by TEXT")
         _widen_closure_kind(con)
+        if "inquiries" in tables:
+            _review_all_direct(con)
     if "thanks_exclusions" not in tables:
         con.execute("CREATE TABLE IF NOT EXISTS thanks_exclusions (event_id TEXT NOT NULL, email TEXT NOT NULL,"
                     " updated_at TEXT NOT NULL, PRIMARY KEY (event_id, email))")
