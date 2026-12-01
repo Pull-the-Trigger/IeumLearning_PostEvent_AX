@@ -19,6 +19,11 @@ from backend.app.personal_content import role_of, router as personal_content_rou
 from backend.app.personal_mail import router as personal_mail_router
 from backend.app.thanks import router as thanks_router
 from backend.app.sales import router as sales_router
+from backend.app.newsletter_audience import router as newsletter_audience_router
+from backend.app.newsletter_keywords import router as newsletter_keywords_router
+from backend.app.newsletter_title import router as newsletter_title_router
+from backend.app.newsletter_content import router as newsletter_content_router
+from backend.app.newsletter_copy import router as newsletter_copy_router
 from backend.app import mail_approvals
 from backend.db.conn import connect, demo_today, read_env, today
 
@@ -36,11 +41,18 @@ def cors_origins():
 
 
 app = FastAPI(title="이음러닝 데이터 관리 API", description="데이터 관리 화면용 API (조회 GET, 감사 메일 승인 POST · 인증 없음 · 로컬 개발·시연용)")
-app.add_middleware(CORSMiddleware, allow_origins=cors_origins(), allow_methods=["GET", "POST"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=cors_origins(), allow_methods=["GET", "POST"], allow_headers=["*"], allow_private_network=True)
 app.include_router(personal_mail_router)  # 개인 맞춤 메일 화면 (backend/app/personal_mail.py)
 app.include_router(personal_content_router)  # 개인 맞춤 콘텐츠 화면 (backend/app/personal_content.py)
 app.include_router(thanks_router)  # 감사 메일 승인 (backend/app/thanks.py)
 app.include_router(sales_router)  # 영업 후보 조회 및 행사별 성과 집계 (backend/app/sales.py)
+
+
+app.include_router(newsletter_audience_router)
+app.include_router(newsletter_keywords_router)
+app.include_router(newsletter_title_router)
+app.include_router(newsletter_content_router)
+app.include_router(newsletter_copy_router)
 
 
 def query(sql, params=()):

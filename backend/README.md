@@ -17,7 +17,9 @@ which python                                      # .../.venv/bin/python 이 나
 - 새 터미널마다 `source .venv/bin/activate`를 다시 실행해야 합니다.
 - 주의: `~/.zshrc`에 `alias python=...`가 있으면 가상환경을 켜도 다른 python이 실행됩니다. `which python`으로 `.venv` 경로인지 확인하세요.
 
-LLM 설정은 루트 `.env`에 `OPENAI_API_KEY`, `OPENAI_MODEL`을 적습니다. 키가 없으면 LLM 없이 실행됩니다.
+LLM 설정은 루트 `.env` 또는 배포 환경에 `OPENAI_API_KEY`를 적습니다. 선택적으로 `OPENAI_MODEL`, `OPENAI_BASE_URL`을 설정할 수 있으며, 제목 생성 기본 모델은 `gpt-5.4-mini`입니다. 키가 없으면 제목 생성 API만 실패하고 나머지 조회 기능은 실행됩니다.
+
+뉴스레터 제목 생성 API와 입력 범위는 [docs/newsletter-title-generation.md](../docs/newsletter-title-generation.md)를 참고하세요.
 
 ## 실행 순서
 
