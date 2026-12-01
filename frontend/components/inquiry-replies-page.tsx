@@ -14,7 +14,7 @@ import { ConfirmDialog, DatePicker } from "@/components/mail-common";
 import { PageHeader } from "@/components/page-header";
 import { SimulationBadge, StatusText } from "@/components/status-text";
 import {
-  DEPARTMENTS, INQUIRY_CATEGORIES, INQUIRY_CHANNELS, INQUIRY_STATUS_LABEL, INQUIRY_STATUS_ORDER, INQUIRY_STATUS_TONE, EMPTY_PERIOD, REPLY_MODE_LABEL, activeRequests, inPeriod, isPeriodSet, addBusinessDays, caseStatus, directSummary, needsMailAnswer, readyForReflect, interimText, md, requestOverdue,
+  DEPARTMENTS, INQUIRY_CATEGORIES, INQUIRY_CHANNELS, INQUIRY_STATUS_LABEL, INQUIRY_STATUS_ORDER, INQUIRY_STATUS_TONE, EMPTY_PERIOD, REPLY_MODE_LABEL, activeRequests, inPeriod, isPeriodSet, addBusinessDays, caseStatus, directSummary, needsMailAnswer, readyForDirectClose, readyForReflect, interimText, md, requestOverdue,
   type Attachment, type Attendance, type CaseSubject, type DepartmentName, type DepartmentRequest, type Inquiry, type InquiryCategory, type InquiryDeadline, type InquiryMessage, type InquiryChannel, type InquiryStatus, type Period,
 } from "@/lib/inquiry-data";
 import { useModalClose } from "@/lib/use-modal-close";
@@ -114,6 +114,7 @@ function InquiryDetail({ inquiry, onRequest }: { inquiry: Inquiry; onRequest: ()
   const flow = useReplyFlow();
   const closure = flow.closures[inquiry.id];
   const editable = inquiry.status === "answer_pending" || inquiry.status === "review";
+  const directClose = inquiry.status === "review" && readyForDirectClose(flow.requestsOf(inquiry.id), Boolean(closure));
   return <section className="inquiry-detail" aria-label="문의 상세">
     <div className="mail-card inquiry-head-card">
       <div className="inquiry-head-who">
@@ -137,8 +138,9 @@ function InquiryDetail({ inquiry, onRequest }: { inquiry: Inquiry; onRequest: ()
     <AiCard inquiry={inquiry} onRequest={onRequest} />
 
     {editable && readyForReflect(flow.requestsOf(inquiry.id), Boolean(closure)) && <div className="info-banner inquiry-reflect-banner"><span>부서 회신이 도착했어요. [답변에 반영]을 누르면 초안에 들어가요.</span></div>}
+    {directClose && <div className="info-banner inquiry-reflect-banner"><span>부서가 고객에게 직접 연락했어요. 확인했으면 [답변 완료]를 눌러 주세요.</span></div>}
     {/* [답변에 반영]으로 초안이 바뀌면 다시 그림 */}
-    {editable && <DraftCard key={closure ? `${closure.kind}-${closure.at}` : "draft"} inquiry={inquiry} reflected={closure?.kind === "reflected"} />}
+    {editable && <DraftCard key={closure ? `${closure.kind}-${closure.at}` : "draft"} inquiry={inquiry} reflected={closure?.kind === "reflected"} directClose={directClose} />}
     {inquiry.status === "department" && <InterimCard inquiry={inquiry} />}
     {inquiry.status === "answered" && (closure?.kind === "direct" ? <DirectContactCard requests={flow.requestsOf(inquiry.id)} /> : <SentAnswerCard inquiry={inquiry} />)}
 
@@ -199,13 +201,14 @@ function requestState(item: DepartmentRequest, today: string): { text: string; t
   return { text: "확인중", tone: "is-muted" };
 }
 
-/** 요청 현황. 모두 회신하면 [답변에 반영](메일 답변 필요, 답변 대기·검토 대기일 때) / [답변 완료](모두 직접 연락, 부서 확인중일 때) */
+/** 요청 현황. 모두 회신하면 [답변에 반영](메일 답변 필요, 답변 대기·검토 대기일 때) / [답변 완료](모두 직접 연락).
+ * 모두 직접 연락인 검토 대기는 답변 초안 카드의 주요 버튼 [답변 완료]를 쓰고, 여기엔 부서 확인중(규칙 변경 전 데이터)일 때만 */
 function RequestStatus({ caseId, requests, inquiryStatus }: { caseId: string; requests: DepartmentRequest[]; inquiryStatus: Inquiry["status"] }) {
   const flow = useReplyFlow();
   const closure = flow.closures[caseId];
   const status = caseStatus(requests, Boolean(closure));
   const mailAnswer = needsMailAnswer(requests);
-  const canAct = mailAnswer ? inquiryStatus === "answer_pending" || inquiryStatus === "review" : inquiryStatus === "department";
+  const canAct = mailAnswer ? inquiryStatus === "answer_pending" || inquiryStatus === "review" : inquiryStatus === "department";  // 검토 대기 + 모두 직접 연락은 초안 카드의 [답변 완료]
   return <div className="inquiry-request-status">
     <div className="inquiry-request-status-head"><strong>요청 현황</strong><Link className="text-button" href={`/requests/department-replies?case=${encodeURIComponent(caseId)}`}>모아보기에서 보기 ›</Link></div>
     <ul className="inquiry-req-list">{requests.map((item) => {
@@ -267,7 +270,8 @@ function InterimCard({ inquiry }: { inquiry: Inquiry }) {
 function sameFiles(a: Attachment[], b: Attachment[]) { return a.length === b.length && a.every((file, index) => file.id === b[index].id); }
 
 /** 답변 초안. 답변 대기: [임시 저장][검토 요청] / 검토 대기: [수정 요청][승인 후 발송]. 왼쪽은 둘 다 [답변 불필요] */
-function DraftCard({ inquiry, reflected }: { inquiry: Inquiry; reflected: boolean }) {
+/** directClose: 검토 대기 + 모두 고객에게 직접 연락 → 확인만 하는 단계라 [승인 후 발송](보조) · [답변 완료](주요) 두 개만 */
+function DraftCard({ inquiry, reflected, directClose }: { inquiry: Inquiry; reflected: boolean; directClose: boolean }) {
   const flow = useReplyFlow();
   const [text, setText] = useState(inquiry.draft);
   const [files, setFiles] = useState<Attachment[]>(inquiry.draftAttachments);
@@ -282,9 +286,12 @@ function DraftCard({ inquiry, reflected }: { inquiry: Inquiry; reflected: boolea
     <AttachmentPicker files={files} onChange={setFiles} />
     {inquiry.directNotes?.length ? <div className="inquiry-direct-notes"><strong>참고 · 부서가 고객에게 직접 연락한 결과</strong><ul>{inquiry.directNotes.map((line) => <li key={line}>{line}</li>)}</ul></div> : null}
     <div className="inquiry-compose-actions">
-      <button type="button" className="secondary-button" disabled={flow.busy} onClick={() => flow.markNoReply(inquiry.id)}>답변 불필요</button>
+      {!directClose && <button type="button" className="secondary-button" disabled={flow.busy} onClick={() => flow.markNoReply(inquiry.id)}>답변 불필요</button>}
       <span className="inquiry-spacer" />
-      {review ? <>
+      {directClose ? <>
+        <button type="button" className="secondary-button" disabled={!text.trim() || flow.busy} onClick={() => setConfirm(true)}><Send size={15} /> 승인 후 발송</button>
+        <button type="button" className="primary-button" disabled={flow.busy} onClick={() => flow.closeCase(inquiry.id)}>답변 완료</button>
+      </> : review ? <>
         <button type="button" className="secondary-button" disabled={flow.busy} onClick={() => setRevisionOpen(true)}>수정 요청</button>
         <button type="button" className="primary-button" disabled={!text.trim() || flow.busy} onClick={() => setConfirm(true)}><Send size={15} /> 승인 후 발송</button>
       </> : <>

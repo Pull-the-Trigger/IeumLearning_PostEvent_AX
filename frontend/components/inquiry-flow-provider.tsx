@@ -9,7 +9,7 @@
  */
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import {
-  INQUIRY_TODAY, REQUESTER, directNote, exampleClosures, exampleInquiries, examplePersonalMailCases, exampleRequests, finalDraft, activeRequests, readyForReflect,
+  INQUIRY_TODAY, REQUESTER, directNote, exampleClosures, exampleInquiries, examplePersonalMailCases, exampleRequests, finalDraft, activeRequests, readyForReview,
   type Attachment, type CaseClosure, type CaseSubject, type DepartmentName, type DepartmentReply, type DepartmentRequest, type Inquiry, type InquiryCategory, type InquiryChannel,
 } from "@/lib/inquiry-data";
 
@@ -94,12 +94,12 @@ export function InquiryFlowProvider({ children }: { children: React.ReactNode })
 
     openRequest: (id) => setRequests((list) => list.map((item) => item.id === id && item.unread ? { ...item, unread: false } : item)),
 
-    /** 회신 뒤 그 문의의 모든 부서가 회신했고 메일 답변이 필요하면 부서 확인중 → 검토 대기 (초안은 그대로, backend reply_request 와 같음) */
+    /** 회신 뒤 그 문의의 모든 부서가 회신하면(처리 방식 상관없음) 부서 확인중 → 검토 대기 (초안은 그대로, backend reply_request 와 같음) */
     replyRequest: (id, reply) => {
       const next = requests.map((item) => item.id === id ? { ...item, status: "replied" as const, reply, repliedAt: INQUIRY_TODAY, unread: false } : item);
       setRequests(next);
       const caseId = next.find((item) => item.id === id)?.caseId;
-      if (caseId && readyForReflect(next.filter((item) => item.caseId === caseId), Boolean(closures[caseId]))) {
+      if (caseId && readyForReview(next.filter((item) => item.caseId === caseId), Boolean(closures[caseId]))) {
         patchInquiry(caseId, (item) => item.status === "department" ? { ...item, status: "review" } : item);
       }
     },
@@ -121,7 +121,7 @@ export function InquiryFlowProvider({ children }: { children: React.ReactNode })
       setClosures((map) => ({ ...map, [caseId]: { kind: "reflected", at: INQUIRY_TODAY } }));
     },
 
-    /** [답변 완료]: 모든 부서가 고객에게 직접 연락(안내 완료·추가 진행 예정) → 문의 답변 완료 (고객에게 메일은 안 보냄) */
+    /** [답변 완료]: 모든 부서가 고객에게 직접 연락(안내 완료·추가 진행 예정) → 검토 대기에서 답변 완료 (고객에게 메일은 안 보냄) */
     closeCase: (caseId) => {
       patchInquiry(caseId, (item) => ({ ...item, status: "answered" }));
       setClosures((map) => ({ ...map, [caseId]: { kind: "direct", at: INQUIRY_TODAY } }));

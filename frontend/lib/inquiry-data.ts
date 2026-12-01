@@ -202,10 +202,18 @@ export function activeRequests(requests: DepartmentRequest[]) { return requests.
 export function needsMailAnswer(requests: DepartmentRequest[]) {
   return activeRequests(requests).some((item) => item.reply?.mode === "marketing" || (item.reply?.mode === "direct" && item.reply.result === NO_CONTACT));
 }
-/** 모든 부서가 회신했고 메일로 답변해야 하는데 아직 반영 안 함 (backend ready_for_review).
- * 회신 보낼 때 문의가 부서 확인중이면 검토 대기로 바뀌고, 문의 답변 화면에 안내 띠 + [답변에 반영] */
+/** 모든 부서가 회신했고 아직 끝내지 않음 (backend ready_for_review). 처리 방식과 상관없이
+ * 회신 보낼 때 문의가 부서 확인중이면 검토 대기로 바뀜 */
+export function readyForReview(requests: DepartmentRequest[], closed: boolean) {
+  return caseStatus(requests, closed) === "reflect";
+}
+/** 검토 대기로 왔고 메일로 답변해야 함 → 문의 답변 화면에 안내 띠 + [답변에 반영] */
 export function readyForReflect(requests: DepartmentRequest[], closed: boolean) {
-  return caseStatus(requests, closed) === "reflect" && needsMailAnswer(requests);
+  return readyForReview(requests, closed) && needsMailAnswer(requests);
+}
+/** 검토 대기로 왔고 모두 고객에게 직접 연락함 → 안내 띠 + 주요 버튼 [답변 완료] (메일 안 보냄) */
+export function readyForDirectClose(requests: DepartmentRequest[], closed: boolean) {
+  return readyForReview(requests, closed) && !needsMailAnswer(requests);
 }
 export function caseStatus(requests: DepartmentRequest[], closed: boolean): CaseStatus {
   if (closed) return "done";
@@ -295,7 +303,7 @@ const ROWS: Row[] = [
   { id: "R02", ev: "E02", via: "custom_followup", name: "윤건우", title: "인사팀장", company: "성진기공", email: "user125@co17eng.example", consent: true, pq: "1년 계획을 세울 때 참고할 단계가 있나요?", subject: "RE: 문의하신 내용 관련", body: "관련 글 감사합니다. 혹시 다음 주 중에 30분 정도 온라인 미팅 가능할까요? 저희 팀 상황을 설명드리고 어떤 과정이 맞을지 상의드리고 싶습니다.", cat: "SALES", at: "2026-11-27 14:40", status: "review", dept: "영업" },
   { id: "R03", ev: "E02", via: "custom_followup", name: "윤경민", title: "인사팀장", company: "청운금속", email: "user116@co06metal.example", consent: false, pq: "작은 회사는 무엇부터 해야 하나요?", subject: "RE: 질문 주신 내용 안내", body: "직원이 20명 정도인 작은 회사인데요, 비개발 직군도 들을 수 있는 과정이 있다면 구성과 비용을 알고 싶습니다.", cat: "SALES", at: "2026-11-23 09:35", status: "review", dept: "영업", flags: [FLAG_NO_CONSENT] },
   { id: "R04", ev: "E01", via: "thank_you", name: "성수빈", title: "대표", company: "세림모빌리티", email: "user080@co02mob.example", consent: true, pq: "예산이 한정적일 때의 순서가 궁금합니다.", subject: "RE: 참석해 주셔서 감사합니다", body: "발표 자료 잘 받았습니다. 회사 소개서도 같이 받아볼 수 있을까요? 그리고 팀장님께 보고드리려는데 1년 과정 운영 시 대략 비용 범위도 알려주시면 좋겠습니다.", cat: "SALES", at: "2026-11-24 16:05", status: "department", dept: "영업", extraTodo: ["요청한 자료·소개서는 답변에 첨부해 바로 발송"] },
-  { id: "R05", ev: "E04", via: "periodic", name: "곽정훈", title: "전무", company: "일신에너지", email: "user194@co26energy.example", consent: true, pq: "어느 부서부터 시작하는 것이 좋을까요?", subject: "RE: 이번 주 추천 글", body: "글 재밌게 봤습니다. 저희도 도입을 진지하게 고민하고 있어서요, 진행 절차가 어떻게 되는지 궁금합니다.", cat: "SALES", at: "2026-11-25 11:20", status: "department", dept: "영업" },
+  { id: "R05", ev: "E04", via: "periodic", name: "곽정훈", title: "전무", company: "일신에너지", email: "user194@co26energy.example", consent: true, pq: "어느 부서부터 시작하는 것이 좋을까요?", subject: "RE: 이번 주 추천 글", body: "글 재밌게 봤습니다. 저희도 도입을 진지하게 고민하고 있어서요, 진행 절차가 어떻게 되는지 궁금합니다.", cat: "SALES", at: "2026-11-25 11:20", status: "review", dept: "영업" },
   { id: "R06", ev: "E02", via: "custom_followup", name: "노혜원", title: "인사팀장", company: "성진바이오", email: "user127@co17bio.example", consent: true, pq: "부서별 수준 차이를 어떻게 비교하나요?", subject: "RE: 문의 관련 안내", body: "답변 감사합니다. 저희 쪽에서 맞춤형으로 진단부터 교육까지 묶어서 진행하는 게 가능한지요? 가능하면 제안서를 받아보고 싶습니다.", cat: "SALES", at: "2026-11-27 09:50", status: "answered", dept: "영업" },
   { id: "R07", ev: "E02", via: "thank_you", name: "윤수아", title: "HRD 파트장", company: "보광물산", email: "user103@co18corp.example", consent: true, subject: "RE: 참석해 주셔서 감사합니다", body: "메일에 있는 발표 자료 링크가 열리지 않네요. 다시 보내주실 수 있을까요?", cat: "MATERIAL", at: "2026-11-30 13:15", status: "review", dept: "마케팅", flags: [FLAG_BROCHURE] },
   { id: "R08", ev: "E04", via: "custom_followup", name: "김현우", title: "대표", company: "신화건설", email: "user199@co08const.example", consent: true, pq: "경영진 보고용 지표가 있나요?", subject: "RE: 질문 주신 내용 안내", body: "내부 공유용으로 회사 소개서 PDF 한 부 부탁드립니다.", cat: "MATERIAL", at: "2026-11-24 10:02", status: "answered", dept: "마케팅", reply: { at: "2026-11-24 15:30", body: "김현우 대표님, 요청하신 회사 소개서 PDF를 첨부해 드립니다.\n\n이음러닝 마케팅본부장 드림", attachments: [{ id: "R08-a1", name: "이음러닝_회사소개서.pdf", size: 3_150_000 }] }, flags: [FLAG_BROCHURE] },
