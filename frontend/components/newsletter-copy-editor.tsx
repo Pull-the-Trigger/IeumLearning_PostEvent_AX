@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { FileText, Paperclip, RefreshCw, Trash2, Upload } from "lucide-react";
+import { FileText, Paperclip, Pencil, RefreshCw, Trash2, Upload } from "lucide-react";
 import { AiMark } from "@/components/ai-mark";
 import { EmptyState } from "@/components/empty-state";
 import type { NewsletterCopyBlock, NewsletterRecord, Publication } from "@/lib/newsletter-data";
@@ -57,7 +57,10 @@ function InlineEditable({ value, className, label, multiline = false, placeholde
     onPaste: handlePaste,
   };
 
-  return multiline ? <div {...props} /> : <span {...props} />;
+  return <div className="newsletter-editable">
+    {multiline ? <div {...props} /> : <span {...props} />}
+    <span className="newsletter-editable-hint" aria-hidden="true"><Pencil size={14} /></span>
+  </div>;
 }
 
 function formatBytes(size?: number) {

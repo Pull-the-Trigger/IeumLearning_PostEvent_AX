@@ -393,8 +393,11 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .newsletter-document-content { display: grid; gap: 12px; }
 .newsletter-document-link { display: block; color: var(--accent); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; text-decoration: underline; }
 .newsletter-document-closing { min-height: 30px; }
-.newsletter-document [contenteditable="true"] { border: 1px solid transparent; border-radius: 3px; outline: none; transition: border-color .15s ease, background-color .15s ease; }
-.newsletter-document [contenteditable="true"]:hover, .newsletter-document [contenteditable="true"]:focus { border-color: var(--border); background: var(--bg-subtle); }
+.newsletter-editable { position: relative; min-width: 0; margin: 0 -8px; }
+.newsletter-document [contenteditable="true"] { padding: 4px 32px 4px 8px; border: 1px solid transparent; border-radius: 6px; outline: none; cursor: text; }
+.newsletter-editable:hover > [contenteditable="true"], .newsletter-editable > [contenteditable="true"]:focus { background: var(--pending-bg); }
+.newsletter-editable-hint { position: absolute; top: 6px; right: 8px; display: none; color: var(--accent); pointer-events: none; }
+.newsletter-editable:hover > .newsletter-editable-hint, .newsletter-editable:focus-within > .newsletter-editable-hint { display: inline-flex; }
 .newsletter-document [contenteditable="true"]:empty::before { content: attr(data-placeholder); color: var(--icon-muted); }
 .newsletter-copy-attachments { width: min(820px, 100%); margin: 18px auto 0; padding: 16px 18px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-subtle); }
 .newsletter-copy-attachments-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
@@ -677,7 +680,7 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 @media (max-width: 680px) { .newsletter-stepper { grid-template-columns: repeat(3, minmax(0, 1fr)); }.newsletter-wizard-section { padding: 16px; }.newsletter-wizard-modal { width: 100%; height: 100%; max-height: 100%; border-radius: 0; }.newsletter-wizard-overlay { padding: 0; }.newsletter-filters > input { flex: 1 1 120px; }.newsletter-wizard-section-heading { display: grid; }.newsletter-wizard-actions { align-items: stretch; }.newsletter-wizard-actions .primary-button, .newsletter-wizard-actions .secondary-button { flex: 1; }.newsletter-recommendation-options { grid-template-columns: 1fr; } }
 
 /* Newsletter STEP 05 mail review */
-.newsletter-mail-review-grid { display: grid; grid-template-columns: minmax(260px, .34fr) minmax(0, .66fr); gap: 18px; min-width: 0; }
+.newsletter-mail-review-grid { display: grid; grid-template-columns: minmax(260px, .34fr) minmax(0, .66fr); align-items: start; gap: 18px; min-width: 0; }
 .newsletter-mail-review-info, .newsletter-mail-review-preview { min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-subtle); }
 .newsletter-mail-review-info { display: grid; align-content: start; gap: 12px; }
 .newsletter-mail-review-heading, .newsletter-mail-review-preview-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -695,7 +698,7 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .newsletter-mail-review-attachments > div { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--text); font-size: 12px; }
 .newsletter-mail-review-attachments > div span { overflow-wrap: anywhere; }
 .newsletter-mail-review-attachments > span, .newsletter-mail-review-recipients > span { color: var(--muted); font-size: 11px; }
-.newsletter-mail-review-recipients > div { display: grid; max-height: 170px; gap: 5px; overflow: auto; color: var(--muted); font-size: 10px; }
+.newsletter-mail-review-recipients > div { display: grid; max-height: 240px; gap: 5px; padding: 8px; overflow: auto; color: var(--muted); background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; font-size: 10px; }
 .newsletter-mail-review-recipients > div span { overflow-wrap: anywhere; }
 .newsletter-mail-review-recipients > div small { color: var(--accent); }
 .newsletter-mail-review-preview { display: flex; min-height: 0; flex-direction: column; gap: 10px; }
@@ -1860,7 +1863,7 @@ button:disabled .ai-mark { color: var(--icon-muted); }
 
 /* STEP 04: inline audience conditions and recipient preview. */
 .newsletter-audience-step { min-width: 0; padding: 8px 4px 16px; }
-.newsletter-audience-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; min-width: 0; }
+.newsletter-audience-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 14px; min-width: 0; }
 .newsletter-audience-panel { min-width: 0; padding: 14px; background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 8px; }
 .newsletter-audience-panel-heading, .newsletter-audience-condition-heading, .newsletter-audience-list-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .newsletter-audience-panel-heading { justify-content: space-between; gap: 12px; margin-bottom: 10px; }
