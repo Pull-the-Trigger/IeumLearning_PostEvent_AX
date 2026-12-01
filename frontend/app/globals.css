@@ -930,6 +930,25 @@ a.event-performance-followup-row:hover { background: var(--bg-subtle); }
   .event-performance-analysis-modal .event-performance-interest-metrics { grid-template-columns: 1fr; }
   .event-performance-analysis-modal .event-performance-interest-metrics .event-performance-survey-stat-card + .event-performance-survey-stat-card { border-top: 1px solid var(--border); border-left: 0; }
 }
+/* 상세 분석 창 정리: 카드 간격 16px 하나, 카드 padding 16px, 구분선은 제목 아래 한 줄(제목 선과 내용 사이 12px).
+   영업 성과 상세 화면도 .event-performance-detail-block 을 쓰므로 모두 창(.event-performance-analysis-modal) 안으로 한정 */
+.event-performance-analysis-modal .event-performance-analysis-modal-body { gap: 16px; }
+.event-performance-analysis-modal section.event-performance-detail-full, .event-performance-analysis-modal section.event-performance-detail-block { margin: 0; padding: 16px; }
+.event-performance-analysis-modal .event-performance-detail-two-col { gap: 16px; align-items: stretch; }
+.event-performance-analysis-modal .event-performance-detail-heading, .event-performance-analysis-modal section > h3 { margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.event-performance-analysis-modal .event-performance-detail-heading > h3 { margin: 0; padding: 0; border: 0; }
+/* 제목 선 바로 다음 내용은 위 여백 0 → 선과 내용 사이는 제목의 margin-bottom 12px 하나 */
+.event-performance-analysis-modal .event-performance-detail-heading + *, .event-performance-analysis-modal section > h3 + * { margin-top: 0; }
+/* 평균 평가 점수: 제목 선과 겹치던 위쪽 선 제거 */
+.event-performance-analysis-modal .event-performance-score-grid { margin-top: 0; padding-top: 0; border-top: 0; }
+/* 설명 문장이 있는 카드(주요 긍정 평가 요인): 설명을 제목 바로 아래 붙이고 선은 설명 아래 한 줄 */
+.event-performance-analysis-modal section > h3:has(+ .event-performance-detail-caption) { margin-bottom: 4px; padding-bottom: 0; border-bottom: 0; }
+.event-performance-analysis-modal .event-performance-detail-caption { margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.event-performance-analysis-modal .event-performance-detail-caption + * { margin-top: 0; }
+/* 연락 희망 응답: 경고 위 선 제거 (카드 안 선은 제목 아래 하나만) */
+.event-performance-analysis-modal .event-performance-contact-warning { margin-top: 12px; padding-top: 0; border-top: 0; }
+/* 막대그래프 바탕이 카드 배경(--bg-subtle)과 구분되게 */
+.event-performance-analysis-modal .event-performance-progress-track, .event-performance-analysis-modal .event-performance-stacked-bar { background: var(--border-subtle); }
 
 /* Sales pipeline page */
 
