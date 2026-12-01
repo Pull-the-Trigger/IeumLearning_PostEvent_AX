@@ -92,7 +92,7 @@ DB에 있으면 DB, DB 표를 읽지 못할 때만 `data/processed/profiles.json
 
 | 줄 | 곳 |
 |---|---|
-| 남긴 질문 (+ 질문 유형 Q01~Q08) | `participation.pre_question` (없으면 CSV). 유형은 `QUESTION_TOPIC` 그대로 |
+| 남긴 질문 (+ 질문 유형 Q01~Q08) | `participation.pre_question` (없으면 CSV). 유형은 `question_map.json` 규칙의 `topic` 칸 (질문에 규칙의 `match` 가 들어 있으면 그 규칙의 topic, 없으면 Q08) |
 | 현장·연락 기록 | `interactions` 이번 행사 + 이 사람, 연락일 ≤ 기준일 (날짜 · 방법 · 메모 → 결과) |
 | 설문 응답 | `surveys` 이번 행사 + 이 사람, 응답일 ≤ 기준일: 듣고 싶은 주제(Q5)·도입 검토(Q6)·연락 희망(Q7) |
 | 참석 이력 | `participation` 참석 + 행사일 ≤ 기준일. "누적 행사 참석 n회 ›" → 참석 이력 창 |
@@ -176,7 +176,7 @@ DB에 있으면 DB, DB 표를 읽지 못할 때만 `data/processed/profiles.json
 
 ## 남은 일·가정
 
-- 질문 유형 Q01~Q08 짝짓기(`QUESTION_TOPIC`)는 팀 확인 전 초안
+- 질문 유형 Q01~Q08 짝짓기(`question_map.json` 각 규칙의 `topic`)는 팀 확인 전 초안. 새 규칙을 더할 때 `topic`도 적고, 안 적으면 Q08
 - 공휴일은 `org.json` `deadline.holidays`에 넣어야 빠짐 (지금은 빈 목록)
 - 기존 발송 기록(E01·E02·E04)은 원본에 맞춤 메일 발송 칸이 없어 둔 시연용 가정
 

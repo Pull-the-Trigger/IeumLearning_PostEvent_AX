@@ -54,17 +54,24 @@ ADOPTION_LABEL = {"Y": "예", "REVIEW": "검토 중", "N": "아니오"}
 YES_NO_LABEL = {"Y": "예", "N": "아니오"}
 VALID_EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
-# 사전 질문(question_map.json의 match) → 화면 질문 유형 Q01~Q08.
+# 사전 질문 → 화면 질문 유형 Q01~Q08. question_map.json 각 규칙의 'topic' 칸이 원본이고 (규칙 하나가 갈래·글·유형을 함께 가짐),
+# 질문에 규칙의 'match' 가 들어 있으면 그 규칙의 topic. 규칙이 없거나 topic 이 없으면 Q08(기타).
 # 토요일 안건 8 '질문 분류 통일'의 짝짓기 초안 — 팀 확인 전.
-QUESTION_TOPIC = {
-    "현업이 직접 만들 수 있는": "Q01", "반복 보고서": "Q01", "영업 조직에 맞는 실습": "Q01",
-    "비개발 직군": "Q02", "교육 시간을 업무 시간": "Q02",
-    "사내 자료를 넣어도": "Q03", "사용 규정을 어떻게": "Q03", "코딩 테스트에 AI": "Q03",
-    "교육 전후 차이": "Q04", "경영진 보고용 지표": "Q04", "부서별 수준 차이": "Q04",
-    "1년 계획": "Q05", "어느 부서부터": "Q05", "예산이 한정": "Q05", "작은 회사는 무엇부터": "Q05",
-    "전담 조직": "Q06", "인사 평가와 연결": "Q06",
-    "경력직 평가 문항": "Q07", "전 직원 대상으로 진단": "Q07",
-}
+QUESTION_MAP_PATH = ROOT / "backend" / "pre_question" / "question_map.json"
+OTHER_TOPIC = "Q08"
+
+
+_topic_cache = {}
+
+
+def _topic_rules():
+    """[(match, topic)] question_map.json 순서대로. 파일이 바뀌면(수정 시각·크기) 다시 읽음."""
+    info = QUESTION_MAP_PATH.stat()
+    stamp = (str(QUESTION_MAP_PATH), info.st_mtime_ns, info.st_size)
+    if _topic_cache.get("stamp") != stamp:
+        rules = json.loads(QUESTION_MAP_PATH.read_text(encoding="utf-8"))["rules"]
+        _topic_cache.update(stamp=stamp, rules=[(r["match"], r.get("topic") or OTHER_TOPIC) for r in rules])
+    return _topic_cache["rules"]
 
 
 def _request_default(branch, question):
@@ -90,7 +97,7 @@ def _request(st, branch, question):
 def question_topic(question):
     if not question:
         return None
-    return next((topic for match, topic in QUESTION_TOPIC.items() if match in question), "Q08")
+    return next((topic for match, topic in _topic_rules() if match in question), OTHER_TOPIC)
 
 
 # ---- 재료 읽기 ----
