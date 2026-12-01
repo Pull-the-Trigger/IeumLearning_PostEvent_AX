@@ -742,7 +742,6 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .newsletter-approval-detail textarea, .newsletter-review-confirm textarea { box-sizing: border-box; width: 100%; min-height: 62px; padding: 9px 10px; color: var(--text); background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; resize: vertical; }
 .newsletter-approval-info { display: flex; align-items: center; gap: 5px; margin-top: 6px !important; font-size: 11px !important; }
 .newsletter-approval-detail .newsletter-schedule-grid { margin: 0; }
-.newsletter-approval-simulation { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
 .newsletter-review-confirm { width: min(480px, calc(100vw - 32px)); }
 .newsletter-review-confirm > p { color: var(--muted); font-size: 13px; }
 .newsletter-review-confirm label { display: grid; gap: 7px; margin-top: 16px; color: var(--heading); font-size: 12px; font-weight: 600; }

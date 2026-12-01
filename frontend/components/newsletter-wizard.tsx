@@ -520,7 +520,7 @@ export function NewsletterWizard({ record, onChange, onBack }: WizardProps) {
     const sent = kind === "send";
     patch({ status: sent ? "sent" : "scheduled", history: [...record.history, sent ? "모의 발송 완료" : "예약 발송 승인 완료"] });
     setModal(null);
-    setNotice(sent ? "모의 발송 상태를 저장했습니다. 실제 외부 메일은 발송하지 않았습니다." : "예약 발송 상태를 저장했습니다.");
+    setNotice(sent ? "발송 완료로 저장했어요." : "발송 예정으로 저장했어요.");
   };
 
   return <section className="mail-section newsletter-wizard">
@@ -712,7 +712,6 @@ function ApprovalStep({ record, today, recipients, contentCount, mode, onChange,
     {mode === "review" && <div className="newsletter-approval-detail newsletter-approval-review"><label><strong>검토 요청 사항 <small>(선택)</small></strong><textarea value={record.reviewRequestNote ?? ""} onChange={(event) => onChange({ reviewRequestNote: event.target.value })} placeholder="검토할 사람에게 전달할 요청 사항을 입력하세요." /></label><p className="newsletter-approval-info">ⓘ 검토 대기 상태로 등록되며, 승인 전에는 발송되지 않습니다.</p></div>}
     {mode === "send" && <div className="newsletter-approval-detail"><p>최종 승인 후 확정된 수신 대상 {recipientLabel}에게 발송합니다.</p></div>}
     {mode === "schedule" && <div className="newsletter-approval-detail"><div className="newsletter-schedule-grid"><label>발송 예정일<DateField value={record.scheduledDate ?? ""} min={today || undefined} onChange={(scheduledDate) => choose({ scheduledDate })} /></label><label>발송 예정 시간<TimeFields value={record.scheduledTime ?? "09:00"} onChange={(scheduledTime) => choose({ scheduledTime })} /></label></div>{today === "" && <p className="newsletter-muted">기준일을 불러오지 못해 발송 날짜를 직접 골라 주세요.</p>}</div>}
-    <p className="newsletter-approval-simulation">시뮬레이션 환경 · 실제 외부 메일은 발송되지 않습니다.</p>
   </section>;
 }
 
