@@ -1,6 +1,6 @@
 "use client";
 import React from "react";
-import { CalendarCheck, Check, ChevronLeft, ChevronRight, ClipboardCheck, Clock3, FileText, GripVertical, Mail, Plus, RefreshCw, Send, Sparkles, Trash2, X } from "lucide-react";
+import { CalendarCheck, Check, ChevronLeft, ChevronRight, ClipboardCheck, Clock3, Eye, FileText, GripVertical, Mail, Plus, RefreshCw, Send, Sparkles, Trash2, X } from "lucide-react";
 import { Confirm, ContentModal, DateField, LinkModal, TimeFields } from "@/components/newsletter-page";
 import { NewsletterCopyEditor } from "@/components/newsletter-copy-editor";
 import { newsletterShortDate, newsletterStatusLabels, newsletterStatusTones, publicationCatalog, type NewsletterApprovalMode, type NewsletterContentCandidateState, type NewsletterContentRecommendationState, type NewsletterCopyBlock, type NewsletterRecord, type Publication } from "@/lib/newsletter-data";
@@ -57,8 +57,17 @@ function candidateAsPublication(item: NewsletterContentCandidateState): Publicat
   return { id: item.id, publishedAt: item.date, channel: item.channel || (item.type === "event" ? "예정 행사" : "발행 콘텐츠"), title: item.title, topic: item.topic, audience: item.audience, link: item.url, contentType: item.type };
 }
 
+/** 레코드에 고른 콘텐츠(발행 글 + 예정 행사)를 화면용 목록으로 */
+export function resolveContents(record: NewsletterRecord): Publication[] {
+  const candidates = new Map((record.contentRecommendation?.candidates ?? []).map((item) => [item.id, item]));
+  return [...record.publicationIds, ...(record.upcomingEventIds ?? [])].map((id) => {
+    const candidate = candidates.get(id);
+    return candidate ? candidateAsPublication(candidate) : publicationCatalog.find((item) => item.id === id);
+  }).filter(Boolean) as Publication[];
+}
+
 export function NewsletterWizard({ record, onChange, onBack }: WizardProps) {
-  const [step, setStepState] = React.useState(Math.min(6, Math.max(1, record.wizardStep ?? 1)));
+  const [step, setStepState] = React.useState(record.status === "review" ? 6 : Math.min(6, Math.max(1, record.wizardStep ?? 1)));  // 검토 대기는 발송 승인으로 바로
   const [modal, setModal] = React.useState<ModalKind>(null);
   const [keywordPool, setKeywordPool] = React.useState<string[]>([]);
   const [keywordPoolStatus, setKeywordPoolStatus] = React.useState<KeywordPoolStatus>("loading");
@@ -81,10 +90,7 @@ export function NewsletterWizard({ record, onChange, onBack }: WizardProps) {
   const contentCandidates = record.contentRecommendation?.candidates ?? [];
   const candidateById = new Map(contentCandidates.map((item) => [item.id, item]));
   const selectedContentIds = [...record.publicationIds, ...(record.upcomingEventIds ?? [])];
-  const selectedContents = selectedContentIds.map((id) => {
-    const candidate = candidateById.get(id);
-    return candidate ? candidateAsPublication(candidate) : publicationCatalog.find((item) => item.id === id);
-  }).filter(Boolean) as Publication[];
+  const selectedContents = resolveContents(record);
   const contentCount = selectedContents.length;
   const issue = record.issue || issueLabel();
   const copySignature = JSON.stringify([record.title, selectedContentIds]);
@@ -476,10 +482,12 @@ export function NewsletterWizard({ record, onChange, onBack }: WizardProps) {
     if (!approvalReady) return setNotice("원고·메일·수신 대상을 먼저 확정해 주세요.");
     setModal("review");
   };
+  const underReview = record.status === "review";
+  // 검토 대기는 지금 발송·예약 발송만. 미리 고르지 않음(null) → 하나를 골라야 주요 버튼이 켜짐
+  const approvalMode: NewsletterApprovalMode | null = !underReview ? record.approvalMode ?? "review" : record.approvalMode === "send" || record.approvalMode === "schedule" ? record.approvalMode : null;
   const runApproval = () => {
-    const mode = record.approvalMode ?? "review";
-    if (mode === "review") requestReview();
-    else confirmSend(mode);
+    if (approvalMode === "review") requestReview();
+    else if (approvalMode) confirmSend(approvalMode);
   };
   const finishReview = () => {
     patch({ status: "review", approvalMode: "review", reviewRequestedAt: new Date().toISOString(), history: [...record.history, "상급자 검토 요청"] });
@@ -502,12 +510,12 @@ export function NewsletterWizard({ record, onChange, onBack }: WizardProps) {
       {step === 2 && <ContentStep record={record} keywords={keywords} />}
       {step === 2 && <NewsletterRecommendationOptions candidates={contentCandidates} options={recommendations} selectedRecommendationId={activeRecommendationId} loading={contentRecommendationStatus !== "idle"} upcomingEventStatus={record.contentRecommendation?.upcomingEventStatus ?? "none"} onSelect={selectRecommended} onRecommend={() => void refreshRecommendations()} onReorder={reorderRecommendation} />}
       {step === 2 && <ContentSelectionControls record={record} selectedContents={selectedContents} onOpen={() => setModal("content")} onReorder={reorderFinal} onRemove={removeFinal} />}
-      {step === 3 && <CopyStep record={record} selectedContents={selectedContents} generating={copyGenerationStatus === "loading"} emptyMessage={record.historical && !record.copyBlocks?.length ? "지난 발송 문안이라 콘텐츠별 소개글이 없어요." : copyFailedSignature === copySignature ? "원고를 만들지 못했어요. [원고 다시 생성]을 눌러 주세요." : undefined} onGenerate={() => void generateCopy(true)} onChange={patch} onAttach={attachFiles} onOpenMaterials={() => setNotice("현재 등록된 자료가 없습니다.")} onRemoveAttachment={removeAttachment} onUpdateBlock={updateCopyBlock} onUpdateClosing={updateClosing} />}
+      {step === 3 && <CopyStep record={record} selectedContents={selectedContents} generating={copyGenerationStatus === "loading"} emptyMessage={record.historical && !record.copyBlocks?.length ? "지난 발송 문안이라 콘텐츠별 소개글이 없어요." : copyFailedSignature === copySignature ? "원고를 만들지 못했어요. [원고 다시 생성]을 눌러 주세요." : undefined} onGenerate={() => void generateCopy(true)} onChange={patch} onAttach={attachFiles} onRemoveAttachment={removeAttachment} onUpdateBlock={updateCopyBlock} onUpdateClosing={updateClosing} />}
       {step === 4 && <NewsletterAudienceStep record={record} result={audience} options={audienceOptions} onChange={(nextAudience) => patch({ audience: nextAudience })} onRetry={() => setAudienceRetry((value) => value + 1)} />}
       {step === 5 && <MailStep record={record} selectedContents={selectedContents} recipients={recipients} profiles={audience.profiles} onChange={(nextPatch) => patch({ ...nextPatch, mailReviewConfirmed: false })} onPreview={() => setModal("preview")} onAudience={() => setStep(4)} />}
-      {step === 6 && <ApprovalStep record={record} recipients={recipients} onChange={patch} />}
+      {step === 6 && <ApprovalStep record={record} recipients={recipients} contentCount={contentCount} mode={approvalMode} onChange={patch} onPreview={() => setModal("preview")} />}
     </div>
-    <div className="newsletter-wizard-actions"><button className="secondary-button" type="button" disabled={step === 1} onClick={() => setStep(step - 1)}><ChevronLeft size={15} /> 이전</button><span>단계 {step} / 6</span>{step < 6 ? <button className="primary-button" type="button" disabled={!canNext} onClick={next}>{step === 2 ? <>원고 만들기 <AiMark /></> : "다음"} <ChevronRight size={15} /></button> : <button className="primary-button" type="button" disabled={!approvalReady} onClick={runApproval}>{(record.approvalMode ?? "review") === "review" ? <ClipboardCheck size={14} /> : (record.approvalMode ?? "review") === "send" ? <Send size={14} /> : <CalendarCheck size={14} />} {(record.approvalMode ?? "review") === "review" ? "검토 요청" : (record.approvalMode ?? "review") === "send" ? "지금 발송" : "예약 발송"}</button>}</div>
+    <div className="newsletter-wizard-actions"><button className="secondary-button" type="button" disabled={step === 1} onClick={() => setStep(step - 1)}><ChevronLeft size={15} /> 이전</button><span>단계 {step} / 6</span>{step < 6 ? <button className="primary-button" type="button" disabled={!canNext} onClick={next}>{step === 2 ? <>원고 만들기 <AiMark /></> : "다음"} <ChevronRight size={15} /></button> : <button className="primary-button" type="button" disabled={!approvalReady || !approvalMode} onClick={runApproval}>{!approvalMode ? "발송 방식을 골라 주세요" : approvalMode === "review" ? <><ClipboardCheck size={14} /> 검토 요청</> : approvalMode === "send" ? <><Send size={14} /> 지금 발송</> : <><CalendarCheck size={14} /> 예약 발송</>}</button>}</div>
     {modal === "content" && <ContentModal title={record.title} keywords={keywords} candidates={contentCandidates} selectedIds={selectedContentIds} onClose={() => setModal(null)} onApply={(ids) => { patchSelectedContent(ids); setModal(null); }} />}
     {modal === "link" && <LinkModal record={record} onChange={patch} onClose={() => setModal(null)} />}
     {modal === "preview" && <MailPreviewModal record={record} selectedContents={selectedContents} onClose={() => setModal(null)} />}
@@ -619,8 +627,8 @@ function NewsletterRecommendationOptions({ candidates, options, selectedRecommen
   const candidateById = new Map(candidates.map((item) => [item.id, item]));
   return <div className="newsletter-recommendation-options"><div className="newsletter-recommendation-heading"><strong>추천 콘텐츠 조합</strong><button className="text-button" type="button" disabled={loading || !candidates.length} onClick={onRecommend}><RefreshCw size={13} /> {loading ? "추천 중..." : "콘텐츠 조합 다시 추천"} <AiMark /></button></div>{loading && !options.length ? <p className="newsletter-empty-inline">확정 제목을 기준으로 관련 콘텐츠를 확인하고 있습니다.</p> : <div className="newsletter-recommendation-grid">{options.map((option) => <article className={`newsletter-recommendation-card ${selectedRecommendationId === option.id ? "selected" : ""}`} key={option.id}><span>추천 조합 {option.id}</span><b>{option.name}</b><div className="newsletter-recommendation-items">{option.ids.map((id) => { const item = candidateById.get(id); return item ? <div key={id} data-sortable-id={id} data-sortable-group={option.id} data-drag-exclude={item.type === "event" ? "true" : undefined} className={`newsletter-recommendation-item ${drag.overId === id && drag.draggingId ? "is-drag-over" : ""}`} onPointerDown={(event) => item.type !== "event" && drag.start(id, event)}><button className="newsletter-drag-handle" type="button" disabled={item.type === "event"} aria-label={`${item.title} 순서 변경`}><GripVertical size={16} /></button><span><strong>{item.channel || (item.type === "event" ? "예정 행사" : "발행 콘텐츠")} · {item.title}</strong><em>{option.itemReasons[id] || item.reason}</em>{item.url && <a href={item.url} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>원본 링크 확인</a>}</span></div> : null; })}</div><em>{option.reason}</em><button className="newsletter-recommendation-select" type="button" disabled={option.ids.length < 2} onClick={() => onSelect(option.id)}>{selectedRecommendationId === option.id ? "선택 완료" : "이 조합 선택"}</button></article>)}</div>}{!loading && !options.length && <p className="newsletter-empty-inline">유효한 추천 조합을 구성할 수 없습니다. 관련 콘텐츠 후보에서 직접 선택해 주세요.</p>}{upcomingEventStatus === "none" && <p className="newsletter-muted newsletter-event-empty-note">현재 예정 행사 원천 데이터가 없어 추천 조합에는 포함하지 않습니다.</p>}</div>;
 }
-function CopyStep({ record, selectedContents, generating, emptyMessage, onGenerate, onChange, onAttach, onOpenMaterials, onRemoveAttachment, onUpdateBlock, onUpdateClosing }: { record: NewsletterRecord; selectedContents: Publication[]; generating: boolean; emptyMessage?: string; onGenerate: () => void; onChange: (patch: Partial<NewsletterRecord>) => void; onAttach: (event: React.ChangeEvent<HTMLInputElement>) => void; onOpenMaterials: () => void; onRemoveAttachment: (id: string) => void; onUpdateBlock: (publicationId: string, next: Partial<NewsletterCopyBlock>) => void; onUpdateClosing: (closing: string) => void }) {
-  return <NewsletterCopyEditor record={record} selectedContents={selectedContents} generating={generating} emptyMessage={emptyMessage} onGenerate={onGenerate} onChange={onChange} onAttach={onAttach} onOpenMaterials={onOpenMaterials} onRemoveAttachment={onRemoveAttachment} onUpdateBlock={onUpdateBlock} onUpdateClosing={onUpdateClosing} />;
+function CopyStep({ record, selectedContents, generating, emptyMessage, onGenerate, onChange, onAttach, onRemoveAttachment, onUpdateBlock, onUpdateClosing }: { record: NewsletterRecord; selectedContents: Publication[]; generating: boolean; emptyMessage?: string; onGenerate: () => void; onChange: (patch: Partial<NewsletterRecord>) => void; onAttach: (event: React.ChangeEvent<HTMLInputElement>) => void; onRemoveAttachment: (id: string) => void; onUpdateBlock: (publicationId: string, next: Partial<NewsletterCopyBlock>) => void; onUpdateClosing: (closing: string) => void }) {
+  return <NewsletterCopyEditor record={record} selectedContents={selectedContents} generating={generating} emptyMessage={emptyMessage} onGenerate={onGenerate} onChange={onChange} onAttach={onAttach} onRemoveAttachment={onRemoveAttachment} onUpdateBlock={onUpdateBlock} onUpdateClosing={onUpdateClosing} />;
 }
 
 function MailStep({ record, selectedContents, recipients, profiles, onChange, onPreview, onAudience }: { record: NewsletterRecord; selectedContents: Publication[]; recipients: number | null; profiles: Array<CustomerProfile | NewsletterAudienceProfile>; onChange: (patch: Partial<NewsletterRecord>) => void; onPreview: () => void; onAudience: () => void }) {
@@ -635,25 +643,34 @@ function MailStep({ record, selectedContents, recipients, profiles, onChange, on
         <div className="newsletter-mail-review-attachments"><strong>첨부파일 ({record.attachments.length})</strong>{record.attachments.length ? record.attachments.map((file) => <div key={file.id}><FileText size={14} /><span>{file.name}</span></div>) : <span>첨부파일 없음</span>}<small>첨부파일 변경은 원고 작성 단계에서 진행합니다.</small></div>
         <div className="newsletter-mail-review-recipients"><strong>현재 확인된 수신 대상</strong>{profiles.length ? <div>{profiles.slice(0, 20).map((profile) => <span key={profile.id}>{profile.name} · {profile.company} · {profile.title || "직함 미확인"} · {profile.email}</span>)}{profiles.length > 20 && <small>외 {profiles.length - 20}명</small>}</div> : <span>수신 대상 목록을 확인할 수 없습니다.</span>}</div>
       </section>
-      <section className="newsletter-mail-review-preview"><div className="newsletter-mail-review-preview-heading"><div><strong>뉴스레터 미리보기</strong></div><button className="secondary-button" type="button" onClick={onPreview}>전체 보기</button></div><NewsletterCopyEditor record={record} selectedContents={selectedContents} onGenerate={() => undefined} onChange={() => undefined} onUpdateBlock={() => undefined} onUpdateClosing={() => undefined} onAttach={() => undefined} onOpenMaterials={() => undefined} onRemoveAttachment={() => undefined} readOnly showToolbar={false} showAttachments={false} /><p className="newsletter-mail-review-readonly-note">원고 수정이 필요한 경우 원고 작성 단계로 돌아가 주세요.</p></section>
+      <section className="newsletter-mail-review-preview"><div className="newsletter-mail-review-preview-heading"><div><strong>뉴스레터 미리보기</strong></div><button className="secondary-button" type="button" onClick={onPreview}>전체 보기</button></div><NewsletterCopyEditor record={record} selectedContents={selectedContents} onGenerate={() => undefined} onChange={() => undefined} onUpdateBlock={() => undefined} onUpdateClosing={() => undefined} onAttach={() => undefined} onRemoveAttachment={() => undefined} readOnly showToolbar={false} showAttachments={false} /><p className="newsletter-mail-review-readonly-note">원고 수정이 필요한 경우 원고 작성 단계로 돌아가 주세요.</p></section>
     </div>
   </section>;
 }
 
-function MailPreviewModal({ record, selectedContents, onClose }: { record: NewsletterRecord; selectedContents: Publication[]; onClose: () => void }) {
+export function MailPreviewModal({ record, selectedContents, header, emptyMessage, onClose }: { record: NewsletterRecord; selectedContents: Publication[]; header?: React.ReactNode; emptyMessage?: string; onClose: () => void }) {
   useModalClose({ onClose });
-  return <div className="newsletter-mail-full-preview" role="dialog" aria-modal="true" aria-label="뉴스레터 전체 보기"><div className="newsletter-mail-full-preview-dialog"><div className="modal-header"><div><h2>뉴스레터 전체 보기</h2></div><button className="icon-button" type="button" onClick={onClose} aria-label="닫기"><X size={20} /></button></div><div className="newsletter-mail-full-preview-body"><NewsletterCopyEditor record={record} selectedContents={selectedContents} onGenerate={() => undefined} onChange={() => undefined} onUpdateBlock={() => undefined} onUpdateClosing={() => undefined} onAttach={() => undefined} onOpenMaterials={() => undefined} onRemoveAttachment={() => undefined} readOnly showToolbar={false} showAttachments={false} /></div><div className="modal-footer"><button className="secondary-button" type="button" onClick={onClose}>닫기</button></div></div></div>;
+  return <div className="newsletter-mail-full-preview" role="dialog" aria-modal="true" aria-label="뉴스레터 전체 보기"><div className="newsletter-mail-full-preview-dialog"><div className="modal-header">{header ?? <div><h2>뉴스레터 전체 보기</h2></div>}<button className="icon-button" type="button" onClick={onClose} aria-label="닫기"><X size={20} /></button></div><div className="newsletter-mail-full-preview-body"><NewsletterCopyEditor record={record} selectedContents={selectedContents} onGenerate={() => undefined} onChange={() => undefined} onUpdateBlock={() => undefined} onUpdateClosing={() => undefined} onAttach={() => undefined} onRemoveAttachment={() => undefined} readOnly showToolbar={false} showAttachments={false} emptyMessage={emptyMessage} /></div><div className="modal-footer"><button className="secondary-button" type="button" onClick={onClose}>닫기</button></div></div></div>;
 }
 
-function ApprovalStep({ record, recipients, onChange }: { record: NewsletterRecord; recipients: number | null; onChange: (patch: Partial<NewsletterRecord>) => void }) {
-  const mode: NewsletterApprovalMode = record.approvalMode ?? "review";
+function ApprovalStep({ record, recipients, contentCount, mode, onChange, onPreview }: { record: NewsletterRecord; recipients: number | null; contentCount: number; mode: NewsletterApprovalMode | null; onChange: (patch: Partial<NewsletterRecord>) => void; onPreview: () => void }) {
+  const underReview = record.status === "review";
+  // 검토 대기에서 방식·일정을 바꿔도 검토 대기를 유지
+  const choose = (next: Partial<NewsletterRecord>) => onChange(underReview ? next : { ...next, status: "draft" });
+  const requestedAt = record.reviewRequestedAt ? new Date(record.reviewRequestedAt) : null;
   const modes: Array<{ id: NewsletterApprovalMode; label: string; icon: React.ReactNode }> = [
     { id: "review", label: "검토 요청", icon: <ClipboardCheck size={17} /> },
     { id: "send", label: "지금 발송", icon: <Mail size={17} /> },
     { id: "schedule", label: "예약 발송", icon: <Clock3 size={17} /> },
-  ];
+  ].filter((item) => !underReview || item.id !== "review") as Array<{ id: NewsletterApprovalMode; label: string; icon: React.ReactNode }>;
   const recipientLabel = recipients === null ? "확인 불가" : `${recipients}명`;
   return <section className="newsletter-wizard-section newsletter-approval-step">
+    {underReview && <div className="info-banner pending-banner newsletter-review-banner">
+      <p>검토 요청된 뉴스레터예요. 확인했으면 [지금 발송] 또는 [예약 발송]을 눌러 주세요.</p>
+      {record.reviewRequestNote?.trim() && <p className="newsletter-review-note">요청 메모 · {record.reviewRequestNote}</p>}
+      {requestedAt && <p>요청 일시 · {newsletterShortDate(record.reviewRequestedAt)} {String(requestedAt.getHours()).padStart(2, "0")}:{String(requestedAt.getMinutes()).padStart(2, "0")}</p>}
+    </div>}
+    <div className="newsletter-approval-line"><p><strong>{record.title || "제목 미작성"}</strong> · 수신 대상 {recipientLabel} · 콘텐츠 {contentCount}건</p><button className="secondary-button" type="button" onClick={onPreview}><Eye size={14} /> 미리보기</button></div>
     <div className="newsletter-approval-title">최종 발송 정보</div>
     <section className="newsletter-approval-summary" aria-label="최종 발송 정보">
       <div className="newsletter-approval-newsletter"><small>{record.issue || "호수 미설정"}</small><strong>{record.title || "미작성"}</strong></div>
@@ -668,10 +685,10 @@ function ApprovalStep({ record, recipients, onChange }: { record: NewsletterReco
       </div>
     </section>
     <div className="newsletter-approval-title">처리 방식 선택</div>
-    <div className="newsletter-approval-modes" aria-label="처리 방식 선택">{modes.map((item) => <button key={item.id} type="button" className={`newsletter-approval-mode ${mode === item.id ? "selected" : ""}`} onClick={() => onChange({ approvalMode: item.id, status: "draft" })}><span className="newsletter-approval-mode-icon">{item.icon}</span><strong>{item.label}</strong>{mode === item.id && <Check size={15} aria-label="선택됨" />}</button>)}</div>
+    <div className="newsletter-approval-modes" aria-label="처리 방식 선택">{modes.map((item) => <button key={item.id} type="button" className={`newsletter-approval-mode ${mode === item.id ? "selected" : ""}`} aria-pressed={mode === item.id} onClick={() => choose({ approvalMode: item.id })}><span className="newsletter-approval-mode-icon">{item.icon}</span><strong>{item.label}</strong>{mode === item.id && <Check size={15} aria-label="선택됨" />}</button>)}</div>
     {mode === "review" && <div className="newsletter-approval-detail newsletter-approval-review"><label><strong>검토 요청 사항 <small>(선택)</small></strong><textarea value={record.reviewRequestNote ?? ""} onChange={(event) => onChange({ reviewRequestNote: event.target.value })} placeholder="검토할 사람에게 전달할 요청 사항을 입력하세요." /></label><p className="newsletter-approval-info">ⓘ 검토 대기 상태로 등록되며, 승인 전에는 발송되지 않습니다.</p></div>}
     {mode === "send" && <div className="newsletter-approval-detail"><p>최종 승인 후 확정된 수신 대상 {recipientLabel}에게 발송합니다.</p></div>}
-    {mode === "schedule" && <div className="newsletter-approval-detail"><div className="newsletter-schedule-grid"><label>발송 예정일<DateField value={record.scheduledDate ?? ""} min={new Date().toISOString().slice(0, 10)} onChange={(scheduledDate) => onChange({ scheduledDate, status: "draft" })} /></label><label>발송 예정 시간<TimeFields value={record.scheduledTime ?? "09:00"} onChange={(scheduledTime) => onChange({ scheduledTime, status: "draft" })} /></label></div></div>}
+    {mode === "schedule" && <div className="newsletter-approval-detail"><div className="newsletter-schedule-grid"><label>발송 예정일<DateField value={record.scheduledDate ?? ""} min={new Date().toISOString().slice(0, 10)} onChange={(scheduledDate) => choose({ scheduledDate })} /></label><label>발송 예정 시간<TimeFields value={record.scheduledTime ?? "09:00"} onChange={(scheduledTime) => choose({ scheduledTime })} /></label></div></div>}
     <p className="newsletter-approval-simulation">시뮬레이션 환경 · 실제 외부 메일은 발송되지 않습니다.</p>
   </section>;
 }

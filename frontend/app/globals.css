@@ -1975,6 +1975,16 @@ button:disabled .ai-mark { color: var(--icon-muted); }
 .newsletter-issue-card { grid-template-columns: 56px minmax(0, 1fr); align-items: center; }
 .newsletter-basic-note { margin: 0; padding: 12px 14px; color: var(--text-secondary); background: var(--bg-card); border: 1px dashed var(--border); border-radius: var(--radius); font-size: 13px; }
 @media (max-width: 900px) { .newsletter-basic-grid { grid-template-columns: minmax(0, 1fr); padding: 12px; } }
+/* 뉴스레터 흐름: 발송 완료 미리보기 머리, 검토 대기 띠, 6단계 요약 한 줄 */
+.pending-banner { color: var(--pending); background: var(--pending-bg); }
+.newsletter-preview-subtitle { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.newsletter-mail-full-preview .modal-header h2 { margin: 0; font-size: 18px; }
+.newsletter-review-banner { display: grid; gap: 4px; margin: 0 0 12px; font-size: 13px; }
+.newsletter-review-banner p { margin: 0; }
+.newsletter-review-note { white-space: pre-wrap; }
+.newsletter-approval-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.newsletter-approval-line p { min-width: 0; margin: 0; color: var(--text-secondary); font-size: 14px; }
+.newsletter-approval-line button { flex: 0 0 auto; }
 /* 개인 맞춤 콘텐츠: 메일 문장 출처·검수 표시 (personal-content-page StoryNotice) */
 .personal-content-story-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
 .personal-content-story-notice .story-chip { padding: 3px 8px; color: var(--muted); font-size: 11px; background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 999px; }

@@ -10,6 +10,12 @@ export function newsletterShortDate(value?: string) {
   const date = new Date(value);
   return `${String(date.getMonth() + 1).padStart(2, "0")}.${String(date.getDate()).padStart(2, "0")}`;
 }
+/** 아무것도 입력하지 않은 작성 대기 초안. 저장하지 않고 목록에서 뺀다 */
+export function isEmptyDraft(record: NewsletterRecord) {
+  return record.status === "draft" && !record.historical
+    && !record.keywords?.length && !record.publicationIds.length && !record.upcomingEventIds?.length && !record.customLinks?.length
+    && ![record.title, record.issue, record.intro, record.body, record.closing].some((value) => value?.trim());
+}
 export type NewsletterApprovalMode = "review" | "send" | "schedule";
 export type NewsletterCopyBlock = { publicationId: string; title: string; intro: string };
 export type NewsletterCopyGenerationState = {
@@ -113,7 +119,6 @@ export const newsletterStorageKey = "ieum-learning-newsletters-v1";
 export const initialNewsletters: NewsletterRecord[] = [
   { id: "newsletter-history-may", title: "2026년 5월호: 진단 결과를 받은 뒤에 인사팀이 가장 먼저 하는 일", purpose: "과거 발송 문안", issue: "2026년 5월호", createdAt: "미확인", updatedAt: "미확인", status: "sent", audience: baseAudience(), publicationIds: [], customLinks: [], intro: "과거 발송 문안에서 확인된 뉴스레터입니다.", sender: "이음러닝 마케팅본부장 한서윤", subject: "2026년 5월호", body: "원문 발송 이력은 참고 문서에서 확인하세요.", attachments: [], history: [], historical: true },
   { id: "newsletter-history-june", title: "2026년 6월호: 작은 회사가 AI 도입을 시작할 때 정해야 할 것", purpose: "과거 발송 문안", issue: "2026년 6월호", createdAt: "미확인", updatedAt: "미확인", status: "sent", audience: baseAudience(), publicationIds: [], customLinks: [], intro: "과거 발송 문안에서 확인된 뉴스레터입니다.", sender: "이음러닝 마케팅본부장 한서윤", subject: "2026년 6월호", body: "원문 발송 이력은 참고 문서에서 확인하세요.", attachments: [], history: [], historical: true },
-  { id: "newsletter-draft-demo", title: "", purpose: "", issue: "", createdAt: "2026-11-26", updatedAt: "2026-11-26", status: "draft", audience: baseAudience(), publicationIds: [], customLinks: [], intro: "", sender: "이음러닝 마케팅본부장 한서윤", subject: "", body: "", attachments: [], history: [] },
 ];
 
 export function getNewsletterProfiles(): CustomerProfile[] {

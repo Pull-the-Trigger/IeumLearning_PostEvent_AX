@@ -14,7 +14,6 @@ type CopyEditorProps = {
   onUpdateBlock: (publicationId: string, next: Partial<NewsletterCopyBlock>) => void;
   onUpdateClosing: (closing: string) => void;
   onAttach: (event: React.ChangeEvent<HTMLInputElement>) => void;
-  onOpenMaterials: () => void;
   onRemoveAttachment: (id: string) => void;
   readOnly?: boolean;
   showToolbar?: boolean;
@@ -68,7 +67,7 @@ function formatBytes(size?: number) {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function NewsletterCopyEditor({ record, selectedContents, onGenerate, onChange, onUpdateBlock, onUpdateClosing, onAttach, onOpenMaterials, onRemoveAttachment, readOnly = false, showToolbar = true, showAttachments = true, generating = false, emptyMessage }: CopyEditorProps) {
+export function NewsletterCopyEditor({ record, selectedContents, onGenerate, onChange, onUpdateBlock, onUpdateClosing, onAttach, onRemoveAttachment, readOnly = false, showToolbar = true, showAttachments = true, generating = false, emptyMessage }: CopyEditorProps) {
   const [zoom, setZoom] = React.useState<number | "fit">(0.75);
   const [fitZoom, setFitZoom] = React.useState(0.75);
   const [fitHeight, setFitHeight] = React.useState<number | undefined>(undefined);
@@ -170,7 +169,7 @@ export function NewsletterCopyEditor({ record, selectedContents, onGenerate, onC
       <div className="newsletter-copy-attachments-heading">
         <strong><Paperclip size={16} /> 관련 파일 첨부 ({record.attachments.length})</strong>
         <div className="newsletter-copy-attachment-actions">
-          <button className="secondary-button" type="button" onClick={onOpenMaterials}><FileText size={14} /> 등록 자료 선택</button>
+          {/* [등록 자료 선택]은 미구현이라 숨김 (등록 자료 목록 API 가 생기면 추가) */}
           <label className="secondary-button newsletter-file-input-label"><Upload size={14} /> PC에서 첨부<input hidden type="file" multiple onChange={onAttach} /></label>
         </div>
       </div>
