@@ -16,6 +16,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app import mail_approvals
+from backend.app import thanks
 from backend.app.audience import role_of, router as audience_router  # 직함 사전은 audience.py 한 곳에서
 from backend.app.dashboard import router as dashboard_router
 from backend.app.data_uploads import router as data_uploads_router
@@ -121,6 +122,10 @@ def thank_you_stats(event_id):
     mail_drafts가 참석자 전체를 덮지 못한 경우 완료율을 임의로 계산하지 않고
     partial로 반환한다. 예약 시각 도래에 따른 sent 판정은 mail_approvals.row_state를
     그대로 사용하되, 소요 기간과 기한 준수에는 실제 sent_at만 사용한다.
+
+    이 시스템에서 발송하지 않았고 원본에 발송 기록이 있으면(감사 메일 화면의 sentSource 'record',
+    thanks.event_status 와 같은 판정) 제외를 뺀 대상 전원을 발송 완료로 보고, 발송일·소요 일수·
+    기한 준수는 원본 발송일(날짜만 있으므로 날짜끼리 비교)로 계산한다. partial 은 그대로 둔다.
     """
     con = connect()
     try:
@@ -181,6 +186,14 @@ def thank_you_stats(event_id):
         invalid = any(invalid for _, invalid in states)
         send_by = min((row["send_by"] for row in rows if row["send_by"]), default=None)
         coverage_complete = len(rows) == expected and expected > 0
+        record_day = None  # 원본 발송 기록으로 완료 처리할 때의 발송일
+        if coverage_complete and sendable:
+            ev = con.execute(f"SELECT {thanks.EVENT_COLS} FROM events WHERE event_id = ?", (event_id,)).fetchone()
+            if ev is not None:
+                state = thanks.event_status(dict(ev), rows, thanks.load_uploads(con).get(event_id), today(), now)
+                if state.get("sentSource") == "record":
+                    record_day = state["sentAt"]
+                    completed, pending, invalid = sendable, [], False
         status = "partial" if not coverage_complete else "review"
         if coverage_complete:
             if not sendable:
@@ -197,7 +210,8 @@ def thank_you_stats(event_id):
         target = len(sendable) if coverage_complete else None
         completion_rate = round(len(completed) / target * 100, 1) if target else None
         sent_times = [row["sent_at"] for row in completed if row["sent_at"]]
-        final_sent_at = max(sent_times) if status == "sent" and len(sent_times) == len(completed) and completed else None
+        final_sent_at = record_day or (
+            max(sent_times) if status == "sent" and len(sent_times) == len(completed) and completed else None)
         duration_status = "not_loaded"
         duration_days = None
         if not coverage_complete:
@@ -219,6 +233,8 @@ def thank_you_stats(event_id):
         deadline_status = "unknown"
         if coverage_complete and not sendable:
             deadline_status = "not_applicable"
+        elif record_day and send_by:
+            deadline_status = "overdue" if record_day[:10] > send_by[:10] else "compliant"
         elif coverage_complete and send_by:
             if any(row["sent_at"] and row["sent_at"] > row["send_by"] for row in sendable):
                 deadline_status = "overdue"

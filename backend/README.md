@@ -103,6 +103,7 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 - 참석 명단 업로드 기록(`event_uploads`, kind=`attendance`)이 없는 행사는 DB에 초안이 있어도 무시 → `draft`, 초안 0건, 받는 사람 없음
 - 초안(받는 사람·설문 응답 여부·문안)은 DB 기준으로 계산합니다 (`backend/db/event_data.py` `sync_thanks_drafts`). 설문 응답 여부 = 그 행사·이메일 응답이 `surveys`에 있고 응답일 ≤ 기준일. 명단 업로드·설문 업로드·가져오기·`load.py` 때 다시 맞추며, 발송 완료 행사(원본 기록 포함)의 초안은 바꾸지 않습니다
 - `phase`: 행사일 > 기준일이면 `before`, 아니면 `after`
+- 행사 성과(`/event-performance/{id}`)의 `thankYouStats`도 원본 발송 기록을 같은 판정으로 씁니다: 초안이 참석자 전체를 덮는 행사는 제외를 뺀 대상 전원이 발송 완료, `sentAt` = 원본 발송일, 소요 일수·기한 준수는 날짜 기준(발송일이 기한 날짜보다 뒤면 기한 지남)
 - 승인 당시 `body_hash`(제목+본문)가 지금 초안과 다르면 승인 무효(`approvalInvalid`) → 발송 전이면 행사는 `review`. 이미 발송된 행사는 `sent` 유지
 - 시간은 Asia/Seoul, 저장 형식 `YYYY-MM-DD HH:MM:SS`. **실제 메일은 보내지 않고 상태만 기록합니다.**
 - 먼저 `build_thanks.py` → `load.py`로 초안을 DB에 넣어야 합니다 (메일 표가 없으면 503).
