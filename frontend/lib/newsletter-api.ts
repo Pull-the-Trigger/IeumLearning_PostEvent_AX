@@ -1,4 +1,5 @@
-import { apiGet, apiPost } from "@/lib/api";
+import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
+import type { NewsletterRecord, NewsletterStatus } from "@/lib/newsletter-data";
 
 export type NewsletterAudienceOption = { value: string; label: string; fullLabel: string; totalCustomerCount: number; eligibleCustomerCount: number };
 export type NewsletterAudienceOptions = { roles: NewsletterAudienceOption[]; industries: NewsletterAudienceOption[]; interests: NewsletterAudienceOption[]; companySizes: NewsletterAudienceOption[]; companySizeStatus: "unavailable" | "available"; source: string };
@@ -53,3 +54,17 @@ export function generateNewsletterCopy(payload: {
   regenerate: boolean;
   previousDraft?: { editorialMessage: string; readerQuestion: string; storyFlow: string; contentRoles: Array<{ id: string; role: string }> };
 }, signal?: AbortSignal) { return apiPost<NewsletterCopyResult>("/newsletter/copy/generate", payload, { signal }); }
+
+// ---- 뉴스레터 저장 (backend/app/newsletters.py) ----
+export type NewsletterSummary = { id: string; title: string; issue: string; status: NewsletterStatus; historical: boolean; recipientCount: number | null; scheduledAt: string | null; sentAt: string | null; createdAt: string | null; updatedAt: string | null; audienceConditional: boolean; contentCount: number; empty: boolean };
+const recordPath = (id: string) => `/newsletters/${encodeURIComponent(id)}`;
+export function listNewsletters() { return apiGet<{ items: NewsletterSummary[] }>("/newsletters"); }
+export function getNewsletter(id: string) { return apiGet<NewsletterRecord>(recordPath(id)); }
+/** record 가 없으면 서버가 빈 초안을 만듦. record 는 브라우저에 남은 초안을 옮길 때만 */
+export function createNewsletter(record?: NewsletterRecord) { return apiPost<NewsletterRecord>("/newsletters", record ? { record } : {}); }
+export function saveNewsletter(record: NewsletterRecord, options?: { keepalive?: boolean }) {
+  // keepalive 요청은 본문 64KB 까지만 보낼 수 있어서, 더 크면 보통 요청으로 보냄
+  const keepalive = Boolean(options?.keepalive) && new Blob([JSON.stringify(record)]).size < 60000;
+  return apiPut<NewsletterRecord>(recordPath(record.id), record, { keepalive });
+}
+export function deleteNewsletter(id: string) { return apiDelete<{ id: string }>(recordPath(id)); }

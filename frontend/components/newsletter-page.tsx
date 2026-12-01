@@ -8,26 +8,21 @@ import { EmptyState } from "@/components/empty-state";
 import { StatusText } from "@/components/status-text";
 import { PageHeader } from "@/components/page-header";
 import { isValidUrl } from "@/lib/thank-you-mail-data";
-import { getNewsletterProfiles, initialNewsletters, isEmptyDraft, newsletterShortDate, newsletterStatusLabels, newsletterStatusTones, newsletterStorageKey, type NewsletterAudience, type NewsletterContentCandidateState, type NewsletterRecord, type NewsletterStatus } from "@/lib/newsletter-data";
+import { isEmptyDraft, newsletterShortDate, newsletterStatusLabels, newsletterStatusTones, normalizeNewsletterRecord, type NewsletterContentCandidateState, type NewsletterRecord, type NewsletterStatus } from "@/lib/newsletter-data";
 import { MailPreviewModal, NewsletterWizard, resolveContents } from "@/components/newsletter-wizard";
 import { useModalClose } from "@/lib/use-modal-close";
+import { LoadError } from "@/components/mail-common";
+import { createNewsletter, deleteNewsletter, getNewsletter, listNewsletters, type NewsletterSummary } from "@/lib/newsletter-api";
+import { createNewsletterSaver, migrateLegacyDrafts, type NewsletterSaver } from "@/lib/newsletter-storage";
 const labels = newsletterStatusLabels;
 const tones = newsletterStatusTones;
 const statusKeys = Object.keys(newsletterStatusLabels) as NewsletterStatus[];
-const emptyAudience = (): NewsletterAudience => ({ mode: "all-consent", roles: [], industries: [], companySizes: [], interests: [] });
-
-function recipientCount(audience: NewsletterAudience) {
-  const profiles = getNewsletterProfiles();
-  if (audience.industries.length || audience.companySizes.length) return null;
-  if (audience.mode === "all-consent" || (!audience.roles.length && !audience.interests.length)) return profiles.length;
-  return profiles.filter((person) => !audience.roles.length || audience.roles.some((role) => role === "경영진" ? /대표|임원|경영/.test(person.title) : role === "HR" ? /HR|인사/.test(person.title) : role === "교육" ? /교육|인재개발/.test(person.title) : role === "DX·AX" ? /DX|AX/.test(person.title) : role === "IT" ? /IT/.test(person.title) : role === "개발" ? /개발/.test(person.title) : role === "영업" ? /영업|생산|재무/.test(person.title) : !person.title)).length;
-}
-
+const SAVE_FAILED = "저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.";
 export function NewsletterPage() {
-  const [records, setRecords] = useState<NewsletterRecord[]>(initialNewsletters);
-  const [hydrated, setHydrated] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [records, setRecords] = useState<NewsletterSummary[]>([]);
+  const [listState, setListState] = useState<"loading" | "error" | "ready">("loading");
+  const [selected, setSelected] = useState<NewsletterRecord | null>(null);  // 작성 창에 연 것
+  const [preview, setPreview] = useState<NewsletterRecord | null>(null);  // 발송 완료 미리보기
   const [filter, setFilter] = useState<NewsletterStatus | "all">("all");
   const [query, setQuery] = useState("");
   const [from, setFrom] = useState("");
@@ -35,90 +30,155 @@ export function NewsletterPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [notice, setNotice] = useState("");
-  const [deleteTarget, setDeleteTarget] = useState<NewsletterRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<NewsletterSummary | null>(null);
+  const savers = useRef(new Map<string, NewsletterSaver>());
+  const listRequest = useRef(0);
+  const busy = useRef(false);  // 열기·새로 만들기 중복 클릭 막기
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        const saved = window.localStorage.getItem(newsletterStorageKey);
-        if (saved) setRecords((JSON.parse(saved) as NewsletterRecord[]).map((item) => {
-          const keywords = item.keywords ?? [];
-          const legacyConfirmedKeywords = item.confirmedKeywords ?? (item.keywordsConfirmed === undefined && keywords.length ? [...keywords] : undefined);
-          return {
-            ...item,
-            customLinks: item.customLinks ?? [],
-            ...(legacyConfirmedKeywords ? { confirmedKeywords: legacyConfirmedKeywords, keywordsConfirmed: true } : {}),
-            ...(item.titleConfirmed && item.confirmedTitle === undefined ? { confirmedTitle: item.title } : {}),
-          };
-        }).filter((item) => !isEmptyDraft(item)));
-      } catch { /* keep seed data */ }
-      setHydrated(true);
-    }, 0);
-    return () => window.clearTimeout(timer);
+  const refresh = useCallback(async () => {
+    const request = ++listRequest.current;
+    const { items } = await listNewsletters();
+    if (request === listRequest.current) setRecords(items);
+  }, []);
+
+  const startSaver = (record: NewsletterRecord) => {
+    savers.current.set(record.id, createNewsletterSaver(record, {
+      onSaved: (saved) => {
+        setSelected((current) => (current?.id === saved.id ? { ...current, updatedAt: saved.updatedAt } : current));
+        void refresh().catch(() => {});
+      },
+      onError: () => setNotice(SAVE_FAILED),
+    }));
+  };
+
+  const load = useCallback(async () => {
+    setListState("loading");
+    let migrated = true;
+    try { await migrateLegacyDrafts(); } catch { migrated = false; }
+    try {
+      const { items } = await listNewsletters();
+      await Promise.allSettled(items.filter((item) => item.empty).map((item) => deleteNewsletter(item.id)));  // 남은 빈 초안 정리
+      setRecords(items.filter((item) => !item.empty));
+      setListState("ready");
+      if (!migrated) setNotice(SAVE_FAILED);
+    } catch {
+      setListState("error");
+    }
   }, []);
 
   useEffect(() => {
-    if (hydrated) window.localStorage.setItem(newsletterStorageKey, JSON.stringify(records));
-  }, [hydrated, records]);
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
+
+  // 새로고침·탭 닫기·다른 화면 이동 때 아직 못 보낸 입력 저장
+  useEffect(() => {
+    const map = savers.current;
+    const leave = () => map.forEach((saver) => saver.leave());
+    window.addEventListener("pagehide", leave);
+    return () => { window.removeEventListener("pagehide", leave); map.forEach((saver) => void saver.flush()); };
+  }, []);
 
   useEffect(() => {
-    if (!selectedId && !previewId) return;
+    if (!selected && !preview) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";  // Esc 닫기는 NewsletterWizardModal 의 useModalClose (DESIGN_RULES 6-5)
     return () => { document.body.style.overflow = previousOverflow; };
-  }, [selectedId, previewId]);
+  }, [selected, preview]);
 
   const filtered = useMemo(() => records.filter((item) => {
     return (!query || item.title.toLowerCase().includes(query.toLowerCase()))
       && (filter === "all" || item.status === filter)
-      && (!from || item.updatedAt === "미확인" || item.updatedAt >= from)
-      && (!to || item.updatedAt === "미확인" || item.updatedAt <= to);
+      && (!from || !item.updatedAt || item.updatedAt >= from)
+      && (!to || !item.updatedAt || item.updatedAt <= to);
   }), [filter, from, query, records, to]);
   const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
-  const selected = records.find((item) => item.id === selectedId) ?? null;
-  const preview = records.find((item) => item.id === previewId) ?? null;
-  // 연 시점의 상태로 정함: 발송 완료는 미리보기, 나머지는 작성 창 (작성 창에서 방금 발송해도 창은 그대로)
-  const open = (id: string) => (records.find((item) => item.id === id)?.status === "sent" ? setPreviewId(id) : setSelectedId(id));
-  const closeWizard = () => {
-    setRecords((items) => items.filter((item) => item.id !== selectedId || !isEmptyDraft(item)));
-    setSelectedId(null);
-  };
   const counts = useMemo(() => Object.fromEntries(statusKeys.map((status) => [status, records.filter((item) => item.status === status).length])) as Record<NewsletterStatus, number>, [records]);
 
-  const update = (patch: Partial<NewsletterRecord>) => {
+  // 연 시점의 상태로 정함: 발송 완료는 미리보기, 나머지는 작성 창 (작성 창에서 방금 발송해도 창은 그대로)
+  const show = (record: NewsletterRecord) => (record.status === "sent" ? setPreview(record) : setSelected(record));
+  const open = async (id: string) => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      const saver = savers.current.get(id);
+      await saver?.flush();
+      if (saver?.unsaved()) { show(saver.record()); return; }  // 저장에 실패한 입력은 그대로 다시 보여 줌
+      const record = normalizeNewsletterRecord(await getNewsletter(id));
+      startSaver(record);
+      show(record);
+    } catch {
+      setNotice("데이터를 불러오지 못했습니다. 다시 시도해 주세요.");
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const removeDraft = async (id: string) => {
+    const saver = savers.current.get(id);
+    await (saver ? saver.remove() : deleteNewsletter(id));
+    savers.current.delete(id);
+    setRecords((items) => items.filter((item) => item.id !== id));
+  };
+
+  const closeWizard = () => {
     if (!selected) return;
-    setRecords((items) => items.map((item) => item.id === selected.id ? {
-      ...item,
-      ...patch,
-      updatedAt: item.historical ? item.updatedAt : "2026-11-26",
-      status: patch.status ?? (item.status === "scheduled" && !item.historical ? "review" : item.status),
-    } : item));
+    const id = selected.id;
+    const saver = savers.current.get(id);
+    setSelected(null);
+    if (!saver) return;
+    if (isEmptyDraft(saver.record())) void removeDraft(id).then(refresh).catch(() => setNotice(SAVE_FAILED));
+    else void saver.flush();
   };
 
-  const addNew = () => {
-    const id = `newsletter-${Date.now()}`;
-    setRecords((items) => [{ id, title: "", purpose: "", issue: "", createdAt: "2026-11-26", updatedAt: "2026-11-26", status: "draft", audience: emptyAudience(), publicationIds: [], customLinks: [], intro: "", sender: "이음러닝 마케팅본부장 한서윤", subject: "", body: "", attachments: [], history: [] }, ...items]);
-    setSelectedId(id);
+  // 늦게 끝난 AI 생성 결과도 그 뉴스레터에 반영되도록 id 로 받음
+  const update = (id: string, patch: Partial<NewsletterRecord>) => {
+    const saver = savers.current.get(id);
+    if (!saver) return;
+    const item = saver.record();
+    const next: NewsletterRecord = { ...item, ...patch, status: patch.status ?? (item.status === "scheduled" && !item.historical ? "review" : item.status) };
+    saver.change(next, patch.wizardStep !== undefined || next.status !== item.status);  // 단계 이동·상태 변경은 바로 저장
+    setSelected((current) => (current?.id === id ? next : current));
   };
 
-  const deleteDraft = () => {
+  const addNew = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      const record = await createNewsletter();
+      startSaver(record);
+      setSelected(record);
+      void refresh().catch(() => {});
+    } catch {
+      setNotice(SAVE_FAILED);
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const deleteDraft = async () => {
     if (!deleteTarget || deleteTarget.status !== "draft" || deleteTarget.historical) return;
-    setRecords((items) => items.filter((item) => item.id !== deleteTarget.id));
+    const { id } = deleteTarget;
     setDeleteTarget(null);
-    setNotice("작성 중인 뉴스레터 초안을 삭제했습니다.");
+    try {
+      await removeDraft(id);
+      setNotice("작성 중인 뉴스레터 초안을 삭제했습니다.");
+    } catch {
+      setNotice("삭제하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+    }
   };
 
   return <div className="mail-page newsletter-page">
-    <PageHeader href="/broadcast/newsletter" description="수신 동의 참가자에게 보내는 정기 뉴스레터를 만들고 발송 상태를 관리해요." badge="예시 데이터" actions={<button type="button" className="primary-button" onClick={addNew}><Plus size={15} /> 새 뉴스레터</button>} trail={selected ? [{ label: selected.title || "새 뉴스레터" }] : undefined} onMenuClick={closeWizard} />
-    <NewsletterList records={records} counts={counts} visible={visible} filtered={filtered} query={query} filter={filter} from={from} to={to} page={page} pageSize={pageSize} setQuery={(value) => { setQuery(value); setPage(1); }} setFilter={(value) => { setFilter(value); setPage(1); }} setFrom={(value) => { setFrom(value); setPage(1); }} setTo={(value) => { setTo(value); setPage(1); }} setPage={setPage} setPageSize={(value) => { setPageSize(value); setPage(1); }} onReset={() => { setQuery(""); setFilter("all"); setFrom(""); setTo(""); setPage(1); }} onOpen={open} onDelete={setDeleteTarget} />
-    {selected && <NewsletterWizardModal record={selected} onChange={update} onClose={closeWizard} />}
-    {preview && createPortal(<MailPreviewModal record={preview} selectedContents={resolveContents(preview)} header={<SentPreviewHeader record={preview} />} emptyMessage={preview.historical && !preview.copyBlocks?.length ? "지난 발송 문안이라 콘텐츠별 소개글이 없어요." : undefined} onClose={() => setPreviewId(null)} />, document.body)}
-    {notice && <Toast message={notice} onClose={() => setNotice("")} />}
+    <PageHeader href="/broadcast/newsletter" description="수신 동의 참가자에게 보내는 정기 뉴스레터를 만들고 발송 상태를 관리해요." actions={<button type="button" className="primary-button" onClick={addNew} disabled={listState !== "ready"}><Plus size={15} /> 새 뉴스레터</button>} trail={selected ? [{ label: selected.title || "새 뉴스레터" }] : undefined} onMenuClick={closeWizard} />
+    {listState === "ready" ? <NewsletterList records={records} counts={counts} visible={visible} filtered={filtered} query={query} filter={filter} from={from} to={to} page={page} pageSize={pageSize} setQuery={(value) => { setQuery(value); setPage(1); }} setFilter={(value) => { setFilter(value); setPage(1); }} setFrom={(value) => { setFrom(value); setPage(1); }} setTo={(value) => { setTo(value); setPage(1); }} setPage={setPage} setPageSize={(value) => { setPageSize(value); setPage(1); }} onReset={() => { setQuery(""); setFilter("all"); setFrom(""); setTo(""); setPage(1); }} onOpen={(id) => void open(id)} onDelete={setDeleteTarget} /> : <section className="mail-section"><div className="mail-card newsletter-list-card">{listState === "error" ? <LoadError onRetry={() => void load()} /> : <div className="newsletter-list-skeleton" aria-label="불러오는 중…">{[0, 1, 2].map((n) => <span key={n} className="skeleton skeleton-line" />)}</div>}</div></section>}
+    {selected && <NewsletterWizardModal key={selected.id} record={selected} onChange={(patch) => update(selected.id, patch)} onClose={closeWizard} />}
+    {preview && createPortal(<MailPreviewModal record={preview} selectedContents={resolveContents(preview)} header={<SentPreviewHeader record={preview} />} emptyMessage={preview.historical && !preview.copyBlocks?.length ? "지난 발송 문안이라 콘텐츠별 소개글이 없어요." : undefined} onClose={() => setPreview(null)} />, document.body)}
+    {notice && createPortal(<Toast message={notice} onClose={() => setNotice("")} />, document.body)}  {/* 작성 창 위에 보이게 */}
     {deleteTarget && <DeleteDraftConfirm record={deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={deleteDraft} />}
   </div>;
 }
 
-type NewsletterListProps = { records: NewsletterRecord[]; counts: Record<NewsletterStatus, number>; visible: NewsletterRecord[]; filtered: NewsletterRecord[]; query: string; filter: NewsletterStatus | "all"; from: string; to: string; page: number; pageSize: number; setQuery: (value: string) => void; setFilter: (value: NewsletterStatus | "all") => void; setFrom: (value: string) => void; setTo: (value: string) => void; setPage: (value: number) => void; setPageSize: (value: number) => void; onReset: () => void; onOpen: (id: string) => void; onDelete: (record: NewsletterRecord) => void };
+type NewsletterListProps = { records: NewsletterSummary[]; counts: Record<NewsletterStatus, number>; visible: NewsletterSummary[]; filtered: NewsletterSummary[]; query: string; filter: NewsletterStatus | "all"; from: string; to: string; page: number; pageSize: number; setQuery: (value: string) => void; setFilter: (value: NewsletterStatus | "all") => void; setFrom: (value: string) => void; setTo: (value: string) => void; setPage: (value: number) => void; setPageSize: (value: number) => void; onReset: () => void; onOpen: (id: string) => void; onDelete: (record: NewsletterSummary) => void };
 function NewsletterList({ records, counts, visible, filtered, query, filter, from, to, page, pageSize, setQuery, setFilter, setFrom, setTo, setPage, setPageSize, onReset, onOpen, onDelete }: NewsletterListProps) {
   const chips = ["all", ...statusKeys] as const;
   return <section className="mail-section">
@@ -137,17 +197,16 @@ function NewsletterList({ records, counts, visible, filtered, query, filter, fro
   </section>;
 }
 
-function NewsletterRow({ item, onOpen, onDelete }: { item: NewsletterRecord; onOpen: (id: string) => void; onDelete: (record: NewsletterRecord) => void }) {
+function NewsletterRow({ item, onOpen, onDelete }: { item: NewsletterSummary; onOpen: (id: string) => void; onDelete: (record: NewsletterSummary) => void }) {
   const title = item.title || "제목 없는 초안";
-  const conditional = item.audience.roles.length || item.audience.interests.length;
-  const count = item.historical ? null : recipientCount(item.audience);
-  const scheduled = newsletterShortDate(item.scheduledDate);
-  const sentDate = item.historical ? item.issue : newsletterShortDate(item.sentAt) ?? (scheduled ? `${scheduled} ${item.scheduledTime ?? ""}` : "");
+  const [scheduledDay, scheduledTime] = (item.scheduledAt ?? "").split(" ");
+  const scheduled = newsletterShortDate(scheduledDay);
+  const sentDate = item.historical ? item.issue : newsletterShortDate(item.sentAt ?? undefined) ?? (scheduled ? `${scheduled} ${scheduledTime ?? ""}` : "");
   return <tr tabIndex={0} className="newsletter-clickable-row" onClick={() => onOpen(item.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(item.id); } }}>
     <td><strong className={item.title ? "" : "is-untitled"}>{title}</strong>{item.historical && <small>지난 발송 문안 · 원본 자료</small>}</td>
-    <td>{item.historical ? "—" : <>{conditional ? "조건 선택" : "수신 동의 참가자 전체"}<small>{count === null ? "—" : `${count}명`}</small></>}</td>
-    <td>{item.historical ? "—" : `${item.publicationIds.length + item.customLinks.length}건`}</td>
-    <td>{newsletterShortDate(item.updatedAt) ?? "—"}</td>
+    <td>{item.historical ? "—" : <>{item.audienceConditional ? "조건 선택" : "수신 동의 참가자 전체"}<small>{item.recipientCount === null ? "—" : `${item.recipientCount}명`}</small></>}</td>
+    <td>{item.historical ? "—" : `${item.contentCount}건`}</td>
+    <td>{newsletterShortDate(item.updatedAt ?? undefined) ?? "—"}</td>
     <td>{sentDate || "—"}</td>
     <td><StatusText tone={tones[item.status]}>{labels[item.status]}</StatusText></td>
     <td onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>{item.status === "draft" && !item.historical && <button type="button" className="icon-button newsletter-row-delete" aria-label={`${title} 초안 삭제`} title="초안 삭제" onClick={() => onDelete(item)}><Trash2 size={14} /></button>}</td>
@@ -165,7 +224,7 @@ function NewsletterWizardModal({ record, onChange, onClose }: { record: Newslett
   return createPortal(<div className="newsletter-wizard-overlay" role="presentation"><div className="newsletter-wizard-modal" role="dialog" aria-modal="true" aria-labelledby="newsletter-wizard-title"><NewsletterWizard record={record} onChange={onChange} onBack={onClose} /></div></div>, document.body);
 }
 
-function DeleteDraftConfirm({ record, onClose, onConfirm }: { record: NewsletterRecord; onClose: () => void; onConfirm: () => void }) {
+function DeleteDraftConfirm({ record, onClose, onConfirm }: { record: NewsletterSummary; onClose: () => void; onConfirm: () => void }) {
   useModalClose({ onClose });
   return createPortal(<div className="modal-backdrop" role="presentation"><div className="send-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="delete-newsletter-title"><h2 id="delete-newsletter-title">뉴스레터 초안 삭제</h2><p>{record.title || "제목 없는 초안"} 초안을 삭제하시겠습니까?</p><p className="newsletter-warning">작성 중인 내용과 임시 저장 데이터가 목록에서 제거됩니다. 발송 완료 이력은 삭제할 수 없습니다.</p><div className="send-confirm-actions"><button className="secondary-button" type="button" onClick={onClose}>취소</button><button className="primary-button" type="button" onClick={onConfirm}><Trash2 size={14} /> 삭제</button></div></div></div>, document.body);
 }
