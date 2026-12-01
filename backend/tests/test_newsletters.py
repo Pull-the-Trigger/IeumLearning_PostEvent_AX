@@ -100,6 +100,37 @@ class NewsletterApiTest(unittest.TestCase):
         self.assert_status(409, nl.create_newsletter, nl.CreateNewsletter(record=given))
         self.assert_status(400, nl.save_newsletter, "newsletter-1", {**record, "status": "oops"})
 
+    def test_sent_time_is_set_by_server(self):
+        record = nl.create_newsletter()
+        saved = nl.save_newsletter(record["id"], {**record, "status": "sent", "sentAt": "2026-12-01T01:00:00.000Z"})
+        self.assertRegex(saved["sentAt"], r"^2026-09-17 \d\d:\d\d:\d\d$")
+        self.assertEqual(self.items()[record["id"]]["sentAt"], saved["sentAt"])
+
+    def test_review_request_time_is_set_once(self):
+        record = nl.create_newsletter()
+        first = nl.save_newsletter(record["id"], {**record, "status": "review", "reviewRequestedAt": "1999-01-01"})
+        self.assertRegex(first["reviewRequestedAt"], r"^2026-09-17 ")
+        with mock.patch.dict(os.environ, {"DEMO_TODAY": "2026-09-20"}):
+            again = nl.save_newsletter(record["id"], {**first, "title": "x", "reviewRequestedAt": "1999-01-01"})
+        self.assertEqual(again["reviewRequestedAt"], first["reviewRequestedAt"])
+
+    def test_scheduled_back_to_review_is_not_a_request(self):
+        record = nl.create_newsletter()
+        nl.save_newsletter(record["id"], {**record, "status": "scheduled"})
+        saved = nl.save_newsletter(record["id"], {**record, "status": "review"})
+        self.assertNotIn("reviewRequestedAt", saved)
+
+    def test_list_deletes_only_day_old_empty_drafts(self):
+        for day, record_id, title in (("2026-09-15", "old-empty", ""), ("2026-09-15", "old-written", "초안"),
+                                      ("2026-09-16", "yesterday", ""), ("2026-09-17", "today", "")):
+            with mock.patch.dict(os.environ, {"DEMO_TODAY": day}):
+                nl.create_newsletter(nl.CreateNewsletter(record={"id": record_id, "title": title}))
+        items = self.items()
+        self.assertNotIn("old-empty", items)
+        self.assertTrue(items["yesterday"]["empty"] and items["today"]["empty"])
+        self.assertIn("old-written", items)
+        self.assertIn("newsletter-history-may", items)
+
     def test_dashboard_counts_review_and_scheduled(self):
         con = connect()
         self.addCleanup(con.close)

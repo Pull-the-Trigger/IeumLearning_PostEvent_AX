@@ -11,6 +11,7 @@ import { Toast } from "@/components/toast";
 import { EmptyState } from "@/components/empty-state";
 import { StatusText } from "@/components/status-text";
 import { useModalClose } from "@/lib/use-modal-close";
+import { getHealth } from "@/lib/thanks-api";
 import type { CustomerProfile } from "@/lib/thank-you-mail-data";
 type WizardProps = {
   record: NewsletterRecord;
@@ -21,9 +22,13 @@ type WizardProps = {
 type ModalKind = "content" | "link" | "preview" | "send" | "schedule" | "review" | null;
 
 const steps = ["기본 정보", "콘텐츠 선정", "원고 작성", "수신 대상", "메일 검토", "발송 승인"] as const;
-function issueLabel() {
-  const now = new Date();
-  return `${now.getFullYear()}년 ${now.getMonth() + 1}월호`;
+/** 기본 호수는 기준일(백엔드 today())의 달. 기준일을 아직 모르면 비움 */
+function issueLabel(today: string | null) {
+  return today ? `${today.slice(0, 4)}년 ${Number(today.slice(5, 7))}월호` : "";
+}
+/** 서버 now() 와 같은 규칙: 날짜는 기준일, 시·분은 지금(Asia/Seoul) */
+function nowOn(today: string) {
+  return `${today} ${new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date())}`;
 }
 
 type AudienceResult = { status: "ready" | "loading" | "error" | "no_match" | "unavailable"; profiles: Array<CustomerProfile | NewsletterAudienceProfile>; count: number | null };
@@ -75,6 +80,8 @@ export function NewsletterWizard({ record, onChange, onBack }: WizardProps) {
   const [keywordRetry, setKeywordRetry] = React.useState(0);
   const [suggestions, setSuggestions] = React.useState<string[]>([]);
   const [notice, setNotice] = React.useState("");
+  const [today, setToday] = React.useState<string | null>(null);  // 기준일. null 불러오는 중, "" 실패
+  React.useEffect(() => { getHealth().then((health) => setToday(health.today)).catch(() => setToday("")); }, []);
   const [recommendations, setRecommendations] = React.useState<RecommendationOption[]>(record.contentRecommendation?.recommendations ?? []);
   const [contentRecommendationStatus, setContentRecommendationStatus] = React.useState<"idle" | "loading" | "refreshing">("idle");
   const contentRecommendationRef = React.useRef<AbortController | null>(null);
@@ -96,7 +103,7 @@ export function NewsletterWizard({ record, onChange, onBack }: WizardProps) {
   const selectedContentIds = [...record.publicationIds, ...(record.upcomingEventIds ?? [])];
   const selectedContents = resolveContents(record);
   const contentCount = selectedContents.length;
-  const issue = record.issue || issueLabel();
+  const issue = record.issue || issueLabel(today);
   const copySignature = JSON.stringify([record.title, selectedContentIds]);
   const copyBlocksMatch = sameIds(record.copyBlocks?.map((block) => block.publicationId) ?? [], selectedContentIds)
     && Boolean(record.copyBlocks?.every((block) => block.title.trim() && block.intro.trim()));
@@ -487,7 +494,7 @@ export function NewsletterWizard({ record, onChange, onBack }: WizardProps) {
     setStep(step + 1);
   };
   const confirmSend = (kind: "send" | "schedule") => {
-    const dateValid = kind === "send" || (record.scheduledDate && new Date(`${record.scheduledDate}T${record.scheduledTime || "09:00"}`) > new Date());
+    const dateValid = kind === "send" || Boolean(record.scheduledDate && (!today || `${record.scheduledDate} ${record.scheduledTime || "09:00"}` > nowOn(today)));
     if (!record.subject.trim() || !record.body.trim() || !contentCount || !dateValid) return setNotice("메일 제목·본문·콘텐츠와 유효한 발송 일정을 확인해 주세요.");
     setModal(kind);
   };
@@ -504,14 +511,14 @@ export function NewsletterWizard({ record, onChange, onBack }: WizardProps) {
     else if (approvalMode) confirmSend(approvalMode);
   };
   const finishReview = () => {
-    patch({ status: "review", approvalMode: "review", reviewRequestedAt: new Date().toISOString(), history: [...record.history, "상급자 검토 요청"] });
+    patch({ status: "review", approvalMode: "review", history: [...record.history, "상급자 검토 요청"] });
     setModal(null);
     setNotice("검토 요청 상태를 저장했습니다.");
   };
   const finishSend = () => {
     const kind = modal;
     const sent = kind === "send";
-    patch({ status: sent ? "sent" : "scheduled", sentAt: sent ? new Date().toISOString() : undefined, history: [...record.history, sent ? "모의 발송 완료" : "예약 발송 승인 완료"] });
+    patch({ status: sent ? "sent" : "scheduled", history: [...record.history, sent ? "모의 발송 완료" : "예약 발송 승인 완료"] });
     setModal(null);
     setNotice(sent ? "모의 발송 상태를 저장했습니다. 실제 외부 메일은 발송하지 않았습니다." : "예약 발송 상태를 저장했습니다.");
   };
@@ -527,7 +534,7 @@ export function NewsletterWizard({ record, onChange, onBack }: WizardProps) {
       {step === 3 && <CopyStep record={record} selectedContents={selectedContents} generating={copyGenerationStatus === "loading"} emptyMessage={record.historical && !record.copyBlocks?.length ? "지난 발송 문안이라 콘텐츠별 소개글이 없어요." : copyFailedSignature === copySignature ? "원고를 만들지 못했어요. [원고 다시 생성]을 눌러 주세요." : undefined} onGenerate={() => void generateCopy(true)} onChange={patch} onAttach={attachFiles} onRemoveAttachment={removeAttachment} onUpdateBlock={updateCopyBlock} onUpdateClosing={updateClosing} />}
       {step === 4 && <NewsletterAudienceStep record={record} result={audience} options={audienceOptions} onChange={(nextAudience) => patch({ audience: nextAudience })} onRetry={() => setAudienceRetry((value) => value + 1)} />}
       {step === 5 && <MailStep record={record} selectedContents={selectedContents} recipients={recipients} profiles={audience.profiles} onChange={(nextPatch) => patch({ ...nextPatch, mailReviewConfirmed: false })} onPreview={() => setModal("preview")} onAudience={() => setStep(4)} />}
-      {step === 6 && <ApprovalStep record={record} recipients={recipients} contentCount={contentCount} mode={approvalMode} onChange={patch} onPreview={() => setModal("preview")} />}
+      {step === 6 && <ApprovalStep record={record} today={today} recipients={recipients} contentCount={contentCount} mode={approvalMode} onChange={patch} onPreview={() => setModal("preview")} />}
     </div>
     <div className="newsletter-wizard-actions"><button className="secondary-button" type="button" disabled={step === 1} onClick={() => setStep(step - 1)}><ChevronLeft size={15} /> 이전</button><span>단계 {step} / 6</span>{step < 6 ? <button className="primary-button" type="button" disabled={!canNext} onClick={next}>{step === 2 ? <>원고 만들기 <AiMark /></> : "다음"} <ChevronRight size={15} /></button> : <button className="primary-button" type="button" disabled={!approvalReady || !approvalMode} onClick={runApproval}>{!approvalMode ? "발송 방식을 골라 주세요" : approvalMode === "review" ? <><ClipboardCheck size={14} /> 검토 요청</> : approvalMode === "send" ? <><Send size={14} /> 지금 발송</> : <><CalendarCheck size={14} /> 예약 발송</>}</button>}</div>
     {modal === "content" && <ContentModal title={record.title} keywords={keywords} candidates={contentCandidates} selectedIds={selectedContentIds} onClose={() => setModal(null)} onApply={(ids) => { patchSelectedContent(ids); setModal(null); }} />}
@@ -667,11 +674,13 @@ export function MailPreviewModal({ record, selectedContents, header, emptyMessag
   return <div className="newsletter-mail-full-preview" role="dialog" aria-modal="true" aria-label="뉴스레터 전체 보기"><div className="newsletter-mail-full-preview-dialog"><div className="modal-header">{header ?? <div><h2>뉴스레터 전체 보기</h2></div>}<button className="icon-button" type="button" onClick={onClose} aria-label="닫기"><X size={20} /></button></div><div className="newsletter-mail-full-preview-body"><NewsletterCopyEditor record={record} selectedContents={selectedContents} onGenerate={() => undefined} onChange={() => undefined} onUpdateBlock={() => undefined} onUpdateClosing={() => undefined} onAttach={() => undefined} onRemoveAttachment={() => undefined} readOnly showToolbar={false} showAttachments={false} emptyMessage={emptyMessage} /></div><div className="modal-footer"><button className="secondary-button" type="button" onClick={onClose}>닫기</button></div></div></div>;
 }
 
-function ApprovalStep({ record, recipients, contentCount, mode, onChange, onPreview }: { record: NewsletterRecord; recipients: number | null; contentCount: number; mode: NewsletterApprovalMode | null; onChange: (patch: Partial<NewsletterRecord>) => void; onPreview: () => void }) {
+function ApprovalStep({ record, today, recipients, contentCount, mode, onChange, onPreview }: { record: NewsletterRecord; today: string | null; recipients: number | null; contentCount: number; mode: NewsletterApprovalMode | null; onChange: (patch: Partial<NewsletterRecord>) => void; onPreview: () => void }) {
   const underReview = record.status === "review";
   // 검토 대기에서 방식·일정을 바꿔도 검토 대기를 유지
   const choose = (next: Partial<NewsletterRecord>) => onChange(underReview ? next : { ...next, status: "draft" });
-  const requestedAt = record.reviewRequestedAt ? new Date(record.reviewRequestedAt) : null;
+  const requestedAt = record.reviewRequestedAt;
+  // 서버 값은 'YYYY-MM-DD HH:MM:SS'. 예전에 브라우저가 저장한 ISO 값만 시간대를 바꿔 읽음
+  const requestedTime = !requestedAt ? "" : requestedAt.includes("T") ? new Date(requestedAt).toTimeString().slice(0, 5) : requestedAt.slice(11, 16);
   const modes: Array<{ id: NewsletterApprovalMode; label: string; icon: React.ReactNode }> = [
     { id: "review", label: "검토 요청", icon: <ClipboardCheck size={17} /> },
     { id: "send", label: "지금 발송", icon: <Mail size={17} /> },
@@ -682,7 +691,7 @@ function ApprovalStep({ record, recipients, contentCount, mode, onChange, onPrev
     {underReview && <div className="info-banner pending-banner newsletter-review-banner">
       <p>검토 요청된 뉴스레터예요. 확인했으면 [지금 발송] 또는 [예약 발송]을 눌러 주세요.</p>
       {record.reviewRequestNote?.trim() && <p className="newsletter-review-note">요청 메모 · {record.reviewRequestNote}</p>}
-      {requestedAt && <p>요청 일시 · {newsletterShortDate(record.reviewRequestedAt)} {String(requestedAt.getHours()).padStart(2, "0")}:{String(requestedAt.getMinutes()).padStart(2, "0")}</p>}
+      {requestedAt && <p>요청 일시 · {newsletterShortDate(requestedAt)} {requestedTime}</p>}
     </div>}
     <div className="newsletter-approval-line"><p><strong>{record.title || "제목 미작성"}</strong> · 수신 대상 {recipientLabel} · 콘텐츠 {contentCount}건</p><button className="secondary-button" type="button" onClick={onPreview}><Eye size={14} /> 미리보기</button></div>
     <div className="newsletter-approval-title">최종 발송 정보</div>
@@ -702,7 +711,7 @@ function ApprovalStep({ record, recipients, contentCount, mode, onChange, onPrev
     <div className="newsletter-approval-modes" aria-label="처리 방식 선택">{modes.map((item) => <button key={item.id} type="button" className={`newsletter-approval-mode ${mode === item.id ? "selected" : ""}`} aria-pressed={mode === item.id} onClick={() => choose({ approvalMode: item.id })}><span className="newsletter-approval-mode-icon">{item.icon}</span><strong>{item.label}</strong>{mode === item.id && <Check size={15} aria-label="선택됨" />}</button>)}</div>
     {mode === "review" && <div className="newsletter-approval-detail newsletter-approval-review"><label><strong>검토 요청 사항 <small>(선택)</small></strong><textarea value={record.reviewRequestNote ?? ""} onChange={(event) => onChange({ reviewRequestNote: event.target.value })} placeholder="검토할 사람에게 전달할 요청 사항을 입력하세요." /></label><p className="newsletter-approval-info">ⓘ 검토 대기 상태로 등록되며, 승인 전에는 발송되지 않습니다.</p></div>}
     {mode === "send" && <div className="newsletter-approval-detail"><p>최종 승인 후 확정된 수신 대상 {recipientLabel}에게 발송합니다.</p></div>}
-    {mode === "schedule" && <div className="newsletter-approval-detail"><div className="newsletter-schedule-grid"><label>발송 예정일<DateField value={record.scheduledDate ?? ""} min={new Date().toISOString().slice(0, 10)} onChange={(scheduledDate) => choose({ scheduledDate })} /></label><label>발송 예정 시간<TimeFields value={record.scheduledTime ?? "09:00"} onChange={(scheduledTime) => choose({ scheduledTime })} /></label></div></div>}
+    {mode === "schedule" && <div className="newsletter-approval-detail"><div className="newsletter-schedule-grid"><label>발송 예정일<DateField value={record.scheduledDate ?? ""} min={today || undefined} onChange={(scheduledDate) => choose({ scheduledDate })} /></label><label>발송 예정 시간<TimeFields value={record.scheduledTime ?? "09:00"} onChange={(scheduledTime) => choose({ scheduledTime })} /></label></div>{today === "" && <p className="newsletter-muted">기준일을 불러오지 못해 발송 날짜를 직접 골라 주세요.</p>}</div>}
     <p className="newsletter-approval-simulation">시뮬레이션 환경 · 실제 외부 메일은 발송되지 않습니다.</p>
   </section>;
 }

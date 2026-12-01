@@ -6,7 +6,8 @@ export const newsletterStatusTones: Record<NewsletterStatus, "warning" | "pendin
 /** "YYYY-MM-DD" 또는 ISO 시각을 "MM.DD" 로. 날짜가 아니면("미확인" 등) null */
 export function newsletterShortDate(value?: string) {
   if (!value || !/^\d{4}-\d{2}-\d{2}/.test(value)) return null;
-  if (value.length === 10) return `${value.slice(5, 7)}.${value.slice(8, 10)}`;
+  // 서버 값(날짜, 'YYYY-MM-DD HH:MM:SS')은 글자 그대로. 예전에 브라우저가 저장한 ISO(T) 값만 시간대를 바꿔 읽음
+  if (!value.includes("T")) return `${value.slice(5, 7)}.${value.slice(8, 10)}`;
   const date = new Date(value);
   return `${String(date.getMonth() + 1).padStart(2, "0")}.${String(date.getDate()).padStart(2, "0")}`;
 }

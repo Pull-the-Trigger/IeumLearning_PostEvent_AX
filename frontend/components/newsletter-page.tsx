@@ -38,13 +38,14 @@ export function NewsletterPage() {
   const refresh = useCallback(async () => {
     const request = ++listRequest.current;
     const { items } = await listNewsletters();
-    if (request === listRequest.current) setRecords(items);
+    // 빈 초안은 숨기기만 함 (삭제는 그 창을 닫을 때, 하루 지난 것은 서버가)
+    if (request === listRequest.current) setRecords(items.filter((item) => !item.empty));
   }, []);
 
   const startSaver = (record: NewsletterRecord) => {
     savers.current.set(record.id, createNewsletterSaver(record, {
       onSaved: (saved) => {
-        setSelected((current) => (current?.id === saved.id ? { ...current, updatedAt: saved.updatedAt } : current));
+        setSelected((current) => (current?.id === saved.id ? { ...current, updatedAt: saved.updatedAt, sentAt: saved.sentAt, reviewRequestedAt: saved.reviewRequestedAt } : current));
         void refresh().catch(() => {});
       },
       onError: () => setNotice(SAVE_FAILED),
@@ -56,15 +57,13 @@ export function NewsletterPage() {
     let migrated = true;
     try { await migrateLegacyDrafts(); } catch { migrated = false; }
     try {
-      const { items } = await listNewsletters();
-      await Promise.allSettled(items.filter((item) => item.empty).map((item) => deleteNewsletter(item.id)));  // 남은 빈 초안 정리
-      setRecords(items.filter((item) => !item.empty));
+      await refresh();
       setListState("ready");
       if (!migrated) setNotice(SAVE_FAILED);
     } catch {
       setListState("error");
     }
-  }, []);
+  }, [refresh]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
@@ -255,7 +254,7 @@ function useCalendarFit(open: boolean, month: Date, popoverRef: React.RefObject<
   }, [open, month, popoverRef]);
 }
 
-function DateField({ value, onChange, min }: { value: string; onChange: (value: string) => void; min?: string }) { const initial = value ? new Date(`${value}T00:00:00`) : new Date(); const [open, setOpen] = useState(false); const [month, setMonth] = useState(new Date(initial.getFullYear(), initial.getMonth(), 1)); const ref = useRef<HTMLDivElement>(null); const popoverRef = useRef<HTMLDivElement>(null); useCalendarFit(open, month, popoverRef); useEffect(() => { if (!open) return; const close = (event: MouseEvent) => { if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false); }; const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); setOpen(false); } }; document.addEventListener("mousedown", close); document.addEventListener("keydown", escape); return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", escape); }; }, [open]); const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(); const offset = new Date(month.getFullYear(), month.getMonth(), 1).getDay(); const choose = (day: number) => { const next = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`; if (!min || next >= min) { onChange(next); setOpen(false); } }; return <div className="newsletter-date-field" ref={ref}><button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setMonth(value ? new Date(`${value}T00:00:00`) : month); setOpen((current) => !current); }}>{value || "날짜 선택"}</button>{open && <div ref={popoverRef} className="newsletter-calendar" role="dialog" aria-label="날짜 선택"><div className="newsletter-calendar-head"><strong>{new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long" }).format(month)}</strong><div className="newsletter-calendar-nav"><button type="button" aria-label="이전 달" onClick={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() - 1, 1))}><ChevronLeft size={14} /></button><button type="button" aria-label="다음 달" onClick={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() + 1, 1))}><ChevronRight size={14} /></button></div></div><div className="newsletter-calendar-grid"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>{Array.from({ length: offset }, (_, index) => <span key={`blank-${index}`} />)}{Array.from({ length: days }, (_, index) => { const day = index + 1; const date = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`; return <button key={date} type="button" disabled={!!min && date < min} className={date === value ? "selected" : ""} onClick={() => choose(day)}>{day}</button>; })}</div></div>}</div>; }
+function DateField({ value, onChange, min }: { value: string; onChange: (value: string) => void; min?: string }) { const initial = value ? new Date(`${value}T00:00:00`) : new Date(); const [open, setOpen] = useState(false); const [month, setMonth] = useState(new Date(initial.getFullYear(), initial.getMonth(), 1)); const ref = useRef<HTMLDivElement>(null); const popoverRef = useRef<HTMLDivElement>(null); useCalendarFit(open, month, popoverRef); useEffect(() => { if (!open) return; const close = (event: MouseEvent) => { if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false); }; const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); setOpen(false); } }; document.addEventListener("mousedown", close); document.addEventListener("keydown", escape); return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", escape); }; }, [open]); const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(); const offset = new Date(month.getFullYear(), month.getMonth(), 1).getDay(); const choose = (day: number) => { const next = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`; if (!min || next >= min) { onChange(next); setOpen(false); } }; return <div className="newsletter-date-field" ref={ref}><button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => { const shown = value || min;  /* 고른 날, 없으면 최소 날짜(기준일)의 달에서 열기 */ setMonth(shown ? new Date(`${shown}T00:00:00`) : month); setOpen((current) => !current); }}>{value || "날짜 선택"}</button>{open && <div ref={popoverRef} className="newsletter-calendar" role="dialog" aria-label="날짜 선택"><div className="newsletter-calendar-head"><strong>{new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long" }).format(month)}</strong><div className="newsletter-calendar-nav"><button type="button" aria-label="이전 달" onClick={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() - 1, 1))}><ChevronLeft size={14} /></button><button type="button" aria-label="다음 달" onClick={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() + 1, 1))}><ChevronRight size={14} /></button></div></div><div className="newsletter-calendar-grid"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>{Array.from({ length: offset }, (_, index) => <span key={`blank-${index}`} />)}{Array.from({ length: days }, (_, index) => { const day = index + 1; const date = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`; return <button key={date} type="button" disabled={!!min && date < min} className={date === value ? "selected" : ""} onClick={() => choose(day)}>{day}</button>; })}</div></div>}</div>; }
 
 function ContentModal({ title, keywords, candidates, selectedIds, onClose, onApply }: { title: string; keywords: string[]; candidates: NewsletterContentCandidateState[]; selectedIds: string[]; onClose: () => void; onApply: (ids: string[]) => void }) {
   useModalClose({ onClose });

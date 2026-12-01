@@ -3,15 +3,19 @@
 
 서버가 정하는 값: id(경로), historical, createdAt·updatedAt(backend.db.conn.today()), recipient_count(작성 창과 같은
 audience_preview). 지난 호는 recipient_count·날짜 칸이 NULL 입니다.
+sentAt·reviewRequestedAt 도 저장할 때 서버가 정합니다 (now_str: 기준일 + 실제 시각).
+만든 지 하루가 지난 빈 초안은 목록을 불러올 때 지웁니다.
 지난 호·발송 완료는 고칠 수 없고(409), 삭제는 작성 대기 초안만 됩니다.
 """
 import json
 import sqlite3
 import time
+from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from backend.app.mail_approvals import now_str
 from backend.app.newsletter_audience import AudiencePreviewRequest, audience_preview
 from backend.db.conn import connect, today
 
@@ -100,6 +104,31 @@ def _row(con, newsletter_id):
     return row
 
 
+def _delete_stale_empty_drafts(con):
+    """어제보다 전에 만든 빈 초안. 방금 만든 것(작성 창이 열려 있을 수 있음)은 남김."""
+    limit = (today() - timedelta(days=1)).isoformat()
+    with con:
+        con.execute("BEGIN IMMEDIATE")
+        rows = con.execute("SELECT id, record_json FROM newsletters WHERE historical = 0 AND status = 'draft'"
+                           " AND created_at < ?", [limit]).fetchall()
+        con.executemany("DELETE FROM newsletters WHERE id = ?",
+                        [[r["id"]] for r in rows if is_empty_draft(json.loads(r["record_json"]))])
+
+
+def _stamp_times(saved, row):
+    """발송·검토 요청 시각. 화면이 보낸 값은 버리고 저장돼 있던 값을 쓰며, 상태가 바뀌는 저장에서만 새로 찍음."""
+    previous = json.loads(row["record_json"])
+    for key in ("sentAt", "reviewRequestedAt"):
+        saved.pop(key, None)
+        if previous.get(key):
+            saved[key] = previous[key]
+    if saved["status"] == "sent":
+        saved["sentAt"] = now_str()
+    # 예약 건을 고쳐 검토 대기로 돌아가는 것은 검토 요청이 아님
+    if saved["status"] == "review" and row["status"] == "draft":
+        saved["reviewRequestedAt"] = now_str()
+
+
 class CreateNewsletter(BaseModel):
     record: dict | None = None  # 브라우저에 남은 초안을 옮길 때만. 없으면 빈 초안
 
@@ -108,6 +137,7 @@ class CreateNewsletter(BaseModel):
 def list_newsletters():
     con = connect()
     try:
+        _delete_stale_empty_drafts(con)
         # 새로 만든 것이 위, 지난 호는 아래에 5월 → 6월
         rows = con.execute("SELECT * FROM newsletters ORDER BY historical,"
                            " CASE WHEN historical = 0 THEN -rowid ELSE rowid END").fetchall()
@@ -164,6 +194,7 @@ def save_newsletter(newsletter_id: str, record: dict):
                 raise HTTPException(status_code=409, detail="발송 완료한 뉴스레터는 고칠 수 없습니다.")
             saved = {**record, "id": newsletter_id, "createdAt": row["created_at"], "updatedAt": today().isoformat()}
             saved.pop("historical", None)
+            _stamp_times(saved, row)
             values = _columns(saved, count)
             con.execute(f"UPDATE newsletters SET {', '.join(k + ' = ?' for k in values)} WHERE id = ?",
                         [*values.values(), newsletter_id])

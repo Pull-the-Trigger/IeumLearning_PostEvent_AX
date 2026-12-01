@@ -23,7 +23,8 @@ export function createNewsletterSaver(initial: NewsletterRecord, handlers: { onS
     inflight = saveNewsletter(record)
       .then((saved) => {
         savedStatus = saved.status;
-        record = { ...record, updatedAt: saved.updatedAt };
+        // 발송·검토 요청 시각은 서버가 정함
+        record = { ...record, updatedAt: saved.updatedAt, sentAt: saved.sentAt, reviewRequestedAt: saved.reviewRequestedAt };
         handlers.onSaved(record);
       }, () => {
         dirty = true;  // 입력은 그대로 두고 다음 변경·닫기 때 다시 보냄
