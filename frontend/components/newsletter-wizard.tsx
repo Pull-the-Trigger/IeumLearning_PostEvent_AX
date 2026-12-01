@@ -27,7 +27,7 @@ function issueLabel(today: string | null) {
   return today ? `${today.slice(0, 4)}년 ${Number(today.slice(5, 7))}월호` : "";
 }
 /** 서버 now() 와 같은 규칙: 날짜는 기준일, 시·분은 지금(Asia/Seoul) */
-function nowOn(today: string) {
+export function nowOn(today: string) {
   return `${today} ${new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date())}`;
 }
 

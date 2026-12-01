@@ -822,6 +822,13 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .personal-content-people-table td.personal-content-evidence { overflow: hidden; color: var(--text-secondary); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .personal-content-excluded { display: flex; gap: 10px; padding: 12px 22px; color: var(--muted); border-top: 1px solid var(--border); font-size: 12px; }
 .personal-content-nested-backdrop { z-index: 1250; }
+.personal-content-schedule-backdrop { z-index: 1300; }
+.personal-content-schedule-modal { width: min(600px, calc(100vw - 32px)); }
+.personal-content-schedule-modal .newsletter-schedule-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.personal-content-schedule-modal .newsletter-calendar-grid button:disabled { color: var(--icon-muted); background: transparent; cursor: not-allowed; }
+.personal-content-schedule-modal .newsletter-schedule-grid { margin-bottom: 16px; }
+.send-confirm-modal.personal-content-schedule-modal > .personal-content-schedule-notice { color: var(--danger); }
+.personal-content-notice { flex: 0 0 auto; margin: 0; padding: 8px 22px; color: var(--warning); background: var(--warning-bg); font-size: 13px; }
 .personal-content-draft-modal { width: min(1240px, 92vw); height: min(95vh, 920px); }
 .personal-content-draft-grid { display: grid; min-height: 0; flex: 1; grid-template-columns: minmax(270px, .8fr) minmax(0, 1.2fr); gap: 20px; overflow: hidden; padding: 12px 22px; }
 .personal-content-evidence-panel, .personal-content-compose { min-width: 0; overflow-y: auto; }
