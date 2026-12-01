@@ -205,8 +205,35 @@ def analysis_schema_statements():
     return statements
 
 
+def _widen_closure_kind(con):
+    """department_requests.closure_kind CHECK 에 'confirmed'(맞춤 메일 [확인 완료])가 없으면 표를 한 번 다시 만듦.
+    SQLite 는 CHECK 를 바꿀 수 없어서 새 표(schema.sql 정의) → 행 복사 → 옛 표 삭제 → 이름 바꾸기 → 인덱스. 한 트랜잭션."""
+    sql = con.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'department_requests'").fetchone()[0]
+    if "'confirmed'" in sql:
+        return
+    statements = analysis_schema_statements()
+    create = next(s for s in statements if "CREATE TABLE IF NOT EXISTS department_requests (" in s)
+    indexes = [s for s in statements if "CREATE INDEX" in s and " ON department_requests " in s]
+    cols = [r[1] for r in con.execute("PRAGMA table_info(department_requests)")]
+    col_list = ", ".join(cols)
+    con.commit()
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        con.execute(create.replace("IF NOT EXISTS department_requests", "department_requests_new", 1))
+        con.execute(f"INSERT INTO department_requests_new ({col_list}) SELECT {col_list} FROM department_requests")
+        con.execute("DROP TABLE department_requests")
+        con.execute("ALTER TABLE department_requests_new RENAME TO department_requests")
+        for s in indexes:
+            con.execute(s)
+        con.execute("COMMIT")
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+
+
 def ensure_schema(con):
     """기존 DB(ieum_demo_base.db 복사본 포함)에 없는 표·칸을 추가. 여러 번 불러도 됨.
+    department_requests.closure_kind 에 'confirmed' 가 없으면 표를 한 번 다시 만듦 (_widen_closure_kind, 행은 그대로).
     thanks_exclusions 를 이번에 처음 만들면 기존 승인 기록의 excluded 로 채움.
     분석·영업 표(survey_analysis_*, question_analysis_*, sales_*)와 맞춤 메일 상태 표(personal_mail_drafts)는
     빈 표로 만듦 (행사 표가 있는 DB 만)."""
@@ -222,6 +249,7 @@ def ensure_schema(con):
         cols = {r[1] for r in con.execute("PRAGMA table_info(department_requests)")}
         if "replied_by" not in cols:
             con.execute("ALTER TABLE department_requests ADD COLUMN replied_by TEXT")
+        _widen_closure_kind(con)
     if "thanks_exclusions" not in tables:
         con.execute("CREATE TABLE IF NOT EXISTS thanks_exclusions (event_id TEXT NOT NULL, email TEXT NOT NULL,"
                     " updated_at TEXT NOT NULL, PRIMARY KEY (event_id, email))")

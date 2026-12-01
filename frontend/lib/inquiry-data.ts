@@ -66,8 +66,12 @@ export type CaseSubject = {
   channel: InquiryChannel;
   /** 지금까지 보낸 연락 */
   sentContacts: string[];
-  /** 문의 원문 */
+  /** 문의 원문 (맞춤 메일 건은 보낸 맞춤 메일 제목 + 본문) */
   body: string;
+  /** 맞춤 메일 건만: 원문 자리 이름표("보낸 맞춤 메일"), 현장·연락 기록 줄, 발송일 */
+  bodyLabel?: string;
+  contactLog?: string[];
+  sentAt?: string;
 };
 
 export type Inquiry = CaseSubject & {
@@ -148,7 +152,8 @@ export type DepartmentRequest = {
 /** 모아보기 카드 상태 */
 export type CaseStatus = "waiting" | "reflect" | "done";
 /** 끝낸 방식: [답변에 반영] = reflected, [답변 완료](모두 고객에게 직접 연락) = direct */
-export type CaseClosure = { kind: "reflected" | "direct"; at: string };
+/** 끝낸 방식: reflected 답변에 반영 / direct 답변 완료(부서 직접 연락) / confirmed 확인 완료(맞춤 메일 건) */
+export type CaseClosure = { kind: "reflected" | "direct" | "confirmed"; at: string };
 export const CASE_STATUS_LABEL: Record<CaseStatus, string> = { waiting: "회신 대기", reflect: "반영 필요", done: "완료" };
 
 // ---------------------------------------------------------------------------
@@ -234,8 +239,9 @@ export function evidenceRows(subject: CaseSubject): { label: string; value: stri
     { label: "참석 행사", value: subject.eventName ?? "기록 없음" },
     { label: "사전 질문", value: subject.preQuestion ?? "기록 없음" },
     { label: "설문 응답", value: subject.surveyAnswer ?? "기록 없음" },
+    ...(subject.contactLog ? [{ label: "현장·연락 기록", value: subject.contactLog.join(" / ") }] : []),
     { label: "지금까지 보낸 연락", value: subject.sentContacts.length ? subject.sentContacts.join(" · ") : "기록 없음" },
-    { label: "문의 원문", value: subject.body },
+    { label: subject.bodyLabel ?? "문의 원문", value: subject.body },
   ];
 }
 

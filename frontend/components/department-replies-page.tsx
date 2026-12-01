@@ -13,10 +13,12 @@ import { StatusText } from "@/components/status-text";
 import type { ReplyCase, ReplyCaseRequest } from "@/lib/department-replies-api";
 import {
   CASE_STATUS_LABEL, EMPTY_PERIOD, REPLY_MODE_LABEL, activeRequests, inPeriod, isPeriodSet, directSummary, md, requestOverdue,
-  type CaseStatus, type DepartmentRequest, type Period,
+  type CaseClosure, type CaseStatus, type DepartmentRequest, type Period,
 } from "@/lib/inquiry-data";
 
 const STATUS_CHIPS: CaseStatus[] = ["waiting", "reflect", "done"];
+/** 끝난 뱃지 (초록): 답변에 반영 / 부서 직접 연락 / 확인 완료(맞춤 메일 건) */
+const CLOSURE_LABEL: Record<CaseClosure["kind"], string> = { reflected: "답변에 반영함", direct: "부서 직접 연락", confirmed: "확인 완료" };
 
 function replyText(request: DepartmentRequest) {
   const reply = request.reply;
@@ -91,8 +93,9 @@ function CaseCardView({ card, focused, focusRef }: { card: ReplyCase; focused: b
   const [open, setOpen] = useState(() => card.status === "reflect" || focused);
   const active = activeRequests(card.requests);
   const replied = active.filter((item) => item.status === "replied").length;
-  // 처리 API 가 문의에만 있어서, API 모드의 맞춤 메일 건은 버튼을 보이지 않음
+  // [답변에 반영]·[답변 완료]는 문의 건(예시 데이터는 전부). API 모드의 맞춤 메일 건은 [확인 완료]
   const canAct = card.isInquiry || flow.mode === "sample";
+  const personalHref = !card.isInquiry && subject?.eventId ? `/follow-up/personal-mail?event=${encodeURIComponent(subject.eventId)}&person=${encodeURIComponent(subject.email)}` : null;
   const bodyId = `case-body-${card.id}`;
   // 카드 머리를 누르면 펼침/접힘 (링크·버튼은 제외)
   const onHeadClick = (event: React.MouseEvent) => { if (!(event.target as HTMLElement).closest("a, button")) setOpen((value) => !value); };
@@ -108,16 +111,20 @@ function CaseCardView({ card, focused, focusRef }: { card: ReplyCase; focused: b
       </div>
       <div className="inquiry-case-side">
         {card.status === "done"
-          ? <StatusText tone="complete">{closure?.kind === "direct" ? "부서 직접 연락" : "답변에 반영함"} {md(closure?.at)}</StatusText>
+          ? <StatusText tone="complete">{CLOSURE_LABEL[closure?.kind ?? "reflected"]} {md(closure?.at)}</StatusText>
           : <span className="inquiry-case-progress">부서 회신 <strong>{replied}</strong>/<strong>{active.length}</strong></span>}
         {card.isInquiry && <Link className="text-button" href={`/requests/replies?id=${encodeURIComponent(card.id)}`}>문의 보기 ›</Link>}
-        {card.status === "reflect" && canAct && (card.action === "reflect"
+        {personalHref && <Link className="text-button" href={personalHref}>맞춤 메일 보기 ›</Link>}
+        {card.status === "reflect" && card.action === "confirm" && flow.mode === "api" && <button type="button" className="secondary-button" disabled={flow.busy} onClick={() => flow.confirmCase(card.id)}>확인 완료</button>}
+        {card.status === "reflect" && canAct && card.action !== "confirm" && (card.action === "reflect"
           ? <button type="button" className="secondary-button" disabled={flow.busy} onClick={() => flow.reflectCase(card.id)}>답변에 반영</button>
           : <button type="button" className="secondary-button" disabled={flow.busy} onClick={() => flow.closeCase(card.id)}>답변 완료</button>)}
       </div>
     </header>
     {open && <div className="inquiry-case-body" id={bodyId}>
-      <p className="inquiry-case-label">고객 문의{subject?.receivedAt ? ` · ${md(subject.receivedAt)} 접수` : ""}</p>
+      <p className="inquiry-case-label">{subject?.bodyLabel
+        ? `${subject.bodyLabel}${subject.sentAt ? ` · ${md(subject.sentAt)} 발송` : ""}`
+        : `고객 문의${subject?.receivedAt ? ` · ${md(subject.receivedAt)} 접수` : ""}`}</p>
       <blockquote className="inquiry-case-quote">{subject?.body ?? "—"}</blockquote>
       <p className="inquiry-case-label">부서 회신</p>
       <table className="inquiry-case-table">

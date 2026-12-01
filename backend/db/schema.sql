@@ -440,7 +440,7 @@ CREATE TABLE IF NOT EXISTS personal_mail_drafts (
     body_edited    TEXT,
     request_send   INTEGER CHECK (request_send IN (0, 1)),                 -- 부서 요청함에 보낼지. NULL = 답변 방식 기본값
     request_dept   TEXT,                                                    -- NULL = 답변 방식 기본값
-    request_due    TEXT,                                                    -- 'YYYY-MM-DD'. NULL = 약속 날짜(promise_due) 또는 발송 기한
+    request_due    TEXT,                                                    -- 회신 기한 'YYYY-MM-DD'. NULL 이거나 발송일보다 이르면 발송일 + 3영업일
     scheduled_at   TEXT,                                                    -- 예약 발송 시각 'YYYY-MM-DD HH:MM:SS'
     sent_at        TEXT,                                                    -- 지금 발송 시각 (예약은 NULL, 예약 시각이 지나면 발송으로 봄)
     updated_at     TEXT NOT NULL,
@@ -502,11 +502,13 @@ CREATE INDEX IF NOT EXISTS idx_inquiry_messages_inquiry ON inquiry_messages (inq
 
 -- 부서 확인 요청 (문의 답변의 [부서 확인 요청], 맞춤 메일의 [부서 ▾] 요청함에 보내기)
 -- 만들기 = backend/app/inquiries.py, 열람·회신·이관 = backend/app/department_requests.py (부서별 요청함),
--- 답변에 반영·답변 완료(closure_kind) = backend/app/inquiries.py. 규칙은 backend/inquiry/department_requests.py
+-- 답변에 반영·답변 완료(closure_kind) = backend/app/inquiries.py, 맞춤 메일 건 확인 완료 = backend/app/department_replies.py.
+-- 맞춤 메일 건은 그 메일이 발송될 때 만듦 (backend/app/personal_mail.py). 규칙은 backend/inquiry/department_requests.py
+-- closure_kind 'confirmed' 는 나중에 더한 값: 예전 DB 는 서버 시작 때 event_data.ensure_schema 가 표를 한 번 다시 만듦
 CREATE TABLE IF NOT EXISTS department_requests (
     request_id       TEXT PRIMARY KEY,                                      -- Q001…
     inquiry_id       TEXT,                                                  -- 문의 답변에서 보낸 요청 (inquiries.inquiry_id)
-    case_id          TEXT,                                                  -- 맞춤 메일에서 보낸 요청 (예: PM-E01-허기현)
+    case_id          TEXT,                                                  -- 맞춤 메일에서 보낸 요청 'PM-<행사ID>-<이메일>' (backend/app/personal_mail.py case_id)
     origin           TEXT NOT NULL CHECK (origin IN ('문의 답변', '맞춤 메일')),
     requester        TEXT NOT NULL,                                         -- 예: '마케팅 · 한서윤'
     department       TEXT NOT NULL,                                         -- org.json 부서 이름
@@ -526,7 +528,7 @@ CREATE TABLE IF NOT EXISTS department_requests (
     transferred_to   TEXT,                                                  -- 이관한 부서 (이 행은 transferred)
     transferred_from TEXT,                                                  -- 이관받은 요청이면 원래 부서
     transfer_reason  TEXT,
-    closure_kind     TEXT CHECK (closure_kind IN ('reflected', 'direct')), -- 답변에 반영 / 답변 완료(직접 연락으로 끝)
+    closure_kind     TEXT CHECK (closure_kind IN ('reflected', 'direct', 'confirmed')), -- 답변에 반영 / 답변 완료(직접 연락으로 끝) / 확인 완료(맞춤 메일 건)
     closed_at        TEXT,
     created_at       TEXT NOT NULL,
     updated_at       TEXT NOT NULL,

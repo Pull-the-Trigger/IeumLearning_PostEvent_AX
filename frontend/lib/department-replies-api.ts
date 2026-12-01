@@ -1,6 +1,7 @@
 /** 부서 회신 모아보기 API (backend/app/department_replies.py). 주소는 lib/api.ts (NEXT_PUBLIC_API_URL)
- * [답변에 반영]·[답변 완료]는 문의 API(lib/inquiry-api.ts reflectInquiry · closeInquiryDirect)를 그대로 씀. */
-import { apiGet } from "@/lib/api";
+ * [답변에 반영]·[답변 완료]는 문의 API(lib/inquiry-api.ts reflectInquiry · closeInquiryDirect)를 그대로 씀.
+ * 맞춤 메일 건 [확인 완료]는 confirmDepartmentReply. */
+import { apiGet, apiPost } from "@/lib/api";
 import type { CaseClosure, CaseStatus, CaseSubject, DepartmentRequest, RequestOrigin } from "@/lib/inquiry-data";
 
 /** 요청 + 기한 지남 (백엔드 기준일로 계산) */
@@ -12,13 +13,13 @@ export type ReplyCase = {
   origin: RequestOrigin;
   /** 문의 답변의 문의 (false = 맞춤 메일 건) */
   isInquiry: boolean;
-  /** 고객 요약 + 문의 원문 + 접수일 (맞춤 메일 건은 아직 없음) */
+  /** 고객 요약 + 문의 원문 + 접수일 (맞춤 메일 건은 보낸 맞춤 메일 + 발송일 sentAt) */
   subject?: CaseSubject & { receivedAt?: string };
   /** 이관된 요청 포함 */
   requests: ReplyCaseRequest[];
   status: CaseStatus;
-  /** 반영 필요일 때 버튼: reflect = [답변에 반영], close = [답변 완료] */
-  action: "reflect" | "close" | null;
+  /** 반영 필요일 때 버튼: reflect = [답변에 반영], close = [답변 완료], confirm = [확인 완료](맞춤 메일 건) */
+  action: "reflect" | "close" | "confirm" | null;
   overdue: boolean;
   /** 처음 요청일 (기간 필터 기준) · 마지막 요청일 (정렬 동점 처리) */
   firstSentAt: string;
@@ -64,3 +65,5 @@ export type ReplyCaseListResponse = {
 
 export const getDepartmentReplies = () => apiGet<ReplyCaseListResponse>("/department-replies");
 export const getDepartmentReplyCase = (id: string) => apiGet<ReplyCase>(`/department-replies/${encodeURIComponent(id)}`);
+/** [확인 완료] 맞춤 메일 건: 모든 활성 요청이 회신 완료면 끝냄 (처리 방식·결과 상관없이). 응답 = 그 카드 */
+export const confirmDepartmentReply = (id: string) => apiPost<ReplyCase>(`/department-replies/${encodeURIComponent(id)}/confirm`);

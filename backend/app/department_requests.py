@@ -1,6 +1,8 @@
 """부서별 요청함 화면 API (/requests/collaboration). 표: department_requests (backend/db/schema.sql).
 
-요청은 문의 답변의 [부서 확인 요청]으로 만들어진다 (backend/app/inquiries.py). 여기서는 열람·회신·이관만.
+요청은 문의 답변의 [부서 확인 요청](backend/app/inquiries.py)과 맞춤 메일 발송(담당자 연결 + 요청함에 보내기,
+backend/app/personal_mail.py)으로 만들어진다. 여기서는 열람·회신·이관만 (맞춤 메일 건도 같음).
+맞춤 메일 건의 고객 요약은 personal_mail.request_subjects (문의 원문 자리 = 보낸 맞춤 메일).
 응답 필드는 화면 타입(frontend/lib/inquiry-data.ts DepartmentRequest)과 같은 camelCase + 문의 요약(subject).
 탭 숫자·숫자 박스·필터·검색은 화면에서 계산한다 (GET /department-requests 가 전체를 줌).
 규칙(연락 결과·기한 지남·회신한 사람)은 backend/inquiry/department_requests.py.
@@ -19,13 +21,14 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from backend.app.inquiries import _load, _next_id, _now, _open, _request_out
+from backend.app.personal_mail import request_subjects, sync_personal_requests
 from backend.config import org
 from backend.db.conn import today
 from backend.inquiry import department_requests as rules
 
 router = APIRouter()
 
-# 요청함 상세의 고객 근거(CustomerEvidence)·문의 원문에 쓰는 문의 필드
+# 요청함 상세의 고객 근거(CustomerEvidence)·문의 원문에 쓰는 문의 필드 (맞춤 메일 건은 request_subjects 가 같은 모양 + contactLog·bodyLabel·sentAt)
 SUBJECT_FIELDS = ("id", "name", "title", "company", "email", "consent", "eventId", "eventName", "preQuestion",
                   "surveyAnswer", "channel", "sentContacts", "body", "interimSentAt")
 
@@ -97,9 +100,11 @@ def list_requests():
     """요청 전체 (부서 상관없이) + 문의 요약 + 기준일."""
     con = _open()
     try:
+        sync_personal_requests(con)
         t = today()
         subjects = {i["id"]: {k: i[k] for k in SUBJECT_FIELDS if k in i} for i in _load(con)}
         rows = con.execute("SELECT * FROM department_requests ORDER BY requested_at, request_id").fetchall()
+        subjects.update(request_subjects(con, [r["case_id"] for r in rows if not r["inquiry_id"]]))
         return {"today": t.isoformat(), "requests": [_out(r, t, subjects) for r in rows]}
     finally:
         con.close()

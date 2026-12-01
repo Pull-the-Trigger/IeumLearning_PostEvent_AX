@@ -49,6 +49,7 @@ def overdue(row, today: date) -> bool:
 
 def closure_of(rows):
     """끝낸 방식: 활성 요청이 있고 전부 closure_kind 가 있으면 {kind, at(YYYY-MM-DD)}. 아니면 None.
+    kind: reflected 답변에 반영 / direct 답변 완료 / confirmed 확인 완료(맞춤 메일 건).
     끝낸 뒤 부서 확인 요청을 다시 보내면 새 요청엔 closure 가 없어서 None 이 됨 (화면 예시 동작과 같음)."""
     live = active(rows)
     if not live or any(not r["closure_kind"] for r in live):
@@ -91,9 +92,12 @@ def case_status(rows) -> str:
 
 
 def case_action(rows):
-    """반영 필요 카드의 버튼: 'reflect' [답변에 반영] / 'close' [답변 완료]. 반영 필요가 아니면 None."""
+    """반영 필요 카드의 버튼: 'reflect' [답변에 반영] / 'close' [답변 완료] / 'confirm' [확인 완료](맞춤 메일 건, 처리 방식 상관없이).
+    반영 필요가 아니면 None."""
     if case_status(rows) != "reflect":
         return None
+    if rows[0]["origin"] == "맞춤 메일":
+        return "confirm"
     return "reflect" if needs_mail_answer(rows) else "close"
 
 

@@ -1,4 +1,5 @@
-"""홈 화면용 집계 API (GET /dashboard). 읽기만 하고 DB에 쓰지 않습니다.
+"""홈 화면용 집계 API (GET /dashboard). 시작할 때 personal_mail.sync_personal_requests 로 예약 발송된(예약 시각이 지난)
+맞춤 메일의 부서 요청을 만들고(요청함·모아보기와 같은 숫자가 되게), 그 밖에는 읽기만 합니다.
 
 기준일 T = backend.db.conn.today() (DEMO_TODAY). T 이후 날짜의 기록(감사 메일 발송일·설문 응답·후속 연락·발행 글)은 없는 것으로 봅니다.
 기존 계산을 그대로 가져다 씁니다:
@@ -46,7 +47,7 @@ from backend.app import mail_approvals as ma
 from backend.app.department_replies import _cases as department_cases
 from backend.app.thanks import event_status, load_context, send_by_info
 from backend.app.personal_content import build_personal_content
-from backend.app.personal_mail import event_summaries
+from backend.app.personal_mail import event_summaries, sync_personal_requests
 from backend.config import org
 from backend.db.conn import today
 from backend.inquiry import department_requests as dept_rules
@@ -235,6 +236,7 @@ def dashboard():
     now = ma.now_str()
     con = ma.open_db()
     try:
+        sync_personal_requests(con)   # 예약 발송된 맞춤 메일의 부서 요청 (요청함·모아보기와 같은 숫자)
         events = {r["event_id"]: dict(r) for r in con.execute(
             "SELECT event_id, event_name, event_date, attended_count, thanks_mail_date, thanks_mail_sent FROM events"
             " WHERE event_date IS NOT NULL ORDER BY event_date, event_id")}

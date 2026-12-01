@@ -96,13 +96,25 @@ DB에 있으면 DB, DB 표를 읽지 못할 때만 `data/processed/profiles.json
 | 현장·연락 기록 | `interactions` 이번 행사 + 이 사람, 연락일 ≤ 기준일 (날짜 · 방법 · 메모 → 결과) |
 | 설문 응답 | `surveys` 이번 행사 + 이 사람, 응답일 ≤ 기준일: 듣고 싶은 주제(Q5)·도입 검토(Q6)·연락 희망(Q7) |
 | 참석 이력 | `participation` 참석 + 행사일 ≤ 기준일. "누적 행사 참석 n회 ›" → 참석 이력 창 |
-| 답한 방법 | CSV `article`(ID로 `contents`에서 제목·발행일) → 추천 글 「제목」, 없으면 사유(CSV `article_reason`). 담당자 연결 갈래(SALES·STAFF)는 이 줄에 "담당자 연결 · [부서 ▾] ☑ 요청함에 보내기"만 붙음 |
+| 답한 방법 | CSV `article`(ID로 `contents`에서 제목·발행일) → 추천 글 「제목」, 없으면 사유(CSV `article_reason`). 담당자 연결 갈래(SALES·STAFF)는 이 줄에 "담당자 연결 · [부서 ▾] ☑ 요청함에 보내기 · 회신 기한 [날짜]"만 붙음 |
 | 중요 이유 | 위 "중요 · 선택 승인" |
 | 수신 동의 | 미동의일 때만 "질문 관련 글 1편까지만" |
 | 경고 줄 (주황) | CSV `note`의 "검수 전 답변 포함"(본부장 확인 필요), `lint` |
 
-- 담당자 이름·연락 기한·연락 방식(CSV `assigned_staff`·`promise_due`·`contact_mode`)은 화면에 보여 주지 않습니다 (API에도 내리지 않음). 기한은 요청함 값을 저장할 때 `request_due`(DB)에만 들어갑니다. 부서는 `backend/config/org.json` 5개(마케팅·영업·교육·기술지원·경영지원, `org.department_names()`)입니다. 예전에 저장된 이름(마케팅팀·콘텐츠팀→마케팅, 영업팀→영업, 개발팀→기술지원)은 읽을 때 `org.current_department`(merged_from)로 새 이름으로 바꿔 보여 주고 DB 값은 그대로 둡니다.
+- 담당자 이름·연락 기한·연락 방식(CSV `assigned_staff`·`promise_due`·`contact_mode`)은 화면에 보여 주지 않습니다 (API에도 내리지 않음, `promise_due`는 회신 기한에도 쓰지 않음). 부서는 `backend/config/org.json` 5개(마케팅·영업·교육·기술지원·경영지원, `org.department_names()`)입니다. 예전에 저장된 이름(마케팅팀·콘텐츠팀→마케팅, 영업팀→영업, 개발팀→기술지원)은 읽을 때 `org.current_department`(merged_from)로 새 이름으로 바꿔 보여 주고 DB 값은 그대로 둡니다.
 - 요청함 기본값 (`personal_mail._request_default`): SALES → 영업 ☑, STAFF → 사전 질문(없으면 메일에 쓴 질문 문장)을 문의 처리 추천 부서 규칙(`backend/inquiry/rules.py recommend_department`, org.json `handles`)으로 맞춘 부서 ☑ (못 찾으면 기본 부서 마케팅), 글 안내·관심 글 추천 → 마케팅 ☐.
+- **회신 기한** 날짜 칸(비울 수 있음, 기준일 이전 날짜는 못 고름): 비워 두면 흐린 글씨 "발송일 + 3영업일". 고르면 `request_due`에 저장.
+
+### 부서 요청 만들기 (요청함 연결)
+
+- 맞춤 메일이 **발송될 때** 그 사람이 담당자 연결 갈래(SALES·STAFF)이고 [요청함에 보내기]가 켜져 있으면 `department_requests`에 요청 1건을 만듭니다 (`personal_mail._create_request`).
+  - 지금 발송: 발송 저장과 같은 트랜잭션. 예약 발송: 예약 시각이 지난 뒤 처음 읽을 때(`sync_personal_requests`, `GET /personal-mail`·`/personal-mail/{id}`·`/department-requests`·`/department-replies`·`/dashboard`), `requested_at` = 예약 시각.
+  - 발송 전·예약 후 취소·발송 제외·[요청함에 보내기] 끔·기존 발송 기록 행사(E01·E02·E04)는 만들지 않습니다. 발송 뒤에 부서·회신 기한을 바꿔도 이미 만든 요청은 그대로입니다.
+- 값: `case_id` = `PM-<행사ID>-<이메일>` (다시 발송해도 같고, 이미 있으면 다시 만들지 않음), `origin` '맞춤 메일', `department` = 고른 부서, `requester` = "마케팅 · 현재 사용자", `unread` 1, 확인중.
+  - `due_date` = `request_due`가 발송일 이후(같은 날 포함)면 그 값, 비었거나 더 이르면 발송일 + 3영업일 (주말·`org.json` holidays 제외).
+  - `ask` = "맞춤 메일에서 담당자 연결을 안내했어요. 연락 부탁드려요." + 사전 질문이 있으면 다음 줄에 "남긴 질문: …".
+- 요청함·모아보기 고객 요약 (`personal_mail.request_subjects`): 이름·직함·회사(★ 대표·임원)·행사·사전 질문·설문 응답·현장·연락 기록, 문의 원문 자리에는 **보낸 맞춤 메일**(제목 + 본문). 요청함 회신·이관은 문의 건과 같습니다.
+- 모아보기 맞춤 메일 카드: [맞춤 메일 보기 ›] → `/follow-up/personal-mail?event=행사ID&person=이메일` (그 사람이 선택됨). 모든 활성 요청이 회신 완료면 [확인 완료] (처리 방식·결과 상관없이, `POST /department-replies/{case_id}/confirm` → `closure_kind` `confirmed`), 끝난 뱃지 "확인 완료 MM.DD". 반영 필요 숫자·정렬·홈 숫자는 문의 건과 같은 규칙.
 
 ### 답변 방식 (화면 이름, CSV `branch` 값은 그대로)
 
@@ -131,8 +143,8 @@ DB에 있으면 DB, DB 표를 읽지 못할 때만 `data/processed/profiles.json
 | `PUT /personal-mail/{id}/exclusions` | `{excludedEmails[]}` | 상세 (대상 편집 창 [적용]) |
 | `PUT /personal-mail/{id}/recipients/{email}/draft` | `{subject, body}` | 상세 |
 | `POST /personal-mail/{id}/recipients/{email}/restore` | — | 상세 |
-| `PUT /personal-mail/{id}/recipients/{email}/request` | `{send, dept, due?}` | 상세 |
-| `POST /personal-mail/{id}/send` | `{mode: "now"\|"scheduled", scheduledAt?: "YYYY-MM-DD HH:MM"}` | 상세 + `result{mode, count, remaining, at, warnings}`. 보낼 메일 0건이면 400 |
+| `PUT /personal-mail/{id}/recipients/{email}/request` | `{send, dept, due?}` | 상세. dept 는 org.json 부서, due(회신 기한)가 기준일보다 이르면 400 |
+| `POST /personal-mail/{id}/send` | `{mode: "now"\|"scheduled", scheduledAt?: "YYYY-MM-DD HH:MM"}` | 상세 + `result{mode, count, remaining, at, warnings}`. 보낼 메일 0건이면 400. 지금 발송이면 담당자 연결 부서 요청도 만듦 |
 | `POST /personal-mail/{id}/cancel` | — | 상세 + `result.canceled`. 예약이 없으면 409 |
 
 쓰기 API는 행사 전·참석 명단 없음·기존 발송 기록 행사에서 409, CSV 파일이 없으면 503입니다.
@@ -158,13 +170,12 @@ DB에 있으면 DB, DB 표를 읽지 못할 때만 `data/processed/profiles.json
 
 `.env`의 `DEMO_TODAY`로 기준일을 바꿉니다. 처음 상태로 돌릴 때는 `python backend/db/reset_demo.py`.
 
-- **9/17**: 처음 열면 실무자 AI 교육 설명회(E05, 기한 9/15 지남). E01·E02·E04는 기존 발송 기록으로 발송 완료, E03은 검토 대기(기한 지남) → [처리할 행사 2건 ›]. 여성 개발자 커뮤니티 밋업(E06)은 행사 전.
+- **9/17**: 처음 열면 실무자 AI 교육 설명회(E05, 기한 9/21). E01·E02·E04는 기존 발송 기록으로 발송 완료, E03은 검토 대기(기한 지남) → [처리할 행사 2건 ›]. 여성 개발자 커뮤니티 밋업(E06)은 행사 전.
   중요 칩 → 근거 확인 → [승인 후 다음] → 본문을 고쳐 "재승인 필요" 확인 → [초안 복원] → 전체 선택 → [선택 승인] → [지금 발송] (남은 검토 대기 수 확인창) → 발송 이력.
-- **9/25**: E06이 작성 대기. 감사 메일에서 E06 참석 명단을 업로드하면 맞춤 메일에 받는 사람 16명이 생기고, 홈 일정에 9/29 맞춤 메일 발송 기한이 생깁니다.
+- **9/25**: E06이 작성 대기. 감사 메일에서 E06 참석 명단을 업로드하면 맞춤 메일에 받는 사람 16명이 생기고, 홈 일정에 10/5 맞춤 메일 발송 기한이 생깁니다.
 
 ## 남은 일·가정
 
-- 부서별 요청함 화면 연결 (지금은 요청함 값만 DB에 저장)
 - 질문 유형 Q01~Q08 짝짓기(`QUESTION_TOPIC`)는 팀 확인 전 초안
 - 공휴일은 `org.json` `deadline.holidays`에 넣어야 빠짐 (지금은 빈 목록)
 - 기존 발송 기록(E01·E02·E04)은 원본에 맞춤 메일 발송 칸이 없어 둔 시연용 가정

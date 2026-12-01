@@ -78,6 +78,8 @@ export function PersonalMailPage() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const requestedEventId = searchParams.get("event") ?? "";
+  /** ?person=이메일 (부서 회신 모아보기 [맞춤 메일 보기 ›]): 그 행사에서 처음 고를 사람 */
+  const requestedPerson = searchParams.get("person") ?? "";
   const [list, setList] = useState<Load<PersonalMailSummary[]>>({ status: "loading" });
   const [details, setDetails] = useState<Record<string, Load<PersonalMailDetail>>>({});
   const [today, setToday] = useState<string | null>(null);
@@ -183,7 +185,7 @@ export function PersonalMailPage() {
     && (branchFilter === "all" || !!branchFilters.find((item) => item.id === branchFilter)?.match(person.branch))
     && (topicFilter === "all" || (topicFilter === "none" ? !person.questionTopic : person.questionTopic === topicFilter))
     && (!q || [person.name, person.company, person.evidence.question].some((value) => (value ?? "").toLowerCase().includes(q))));
-  const selectedEmail = selected[event.eventId];
+  const selectedEmail = selected[event.eventId] ?? (event.eventId === requestedEventId ? requestedPerson : undefined);
   const current = visible.find((person) => person.email === selectedEmail) ?? visible[0] ?? null;
   const index = current ? visible.indexOf(current) : -1;
   const key = (email: string) => `${event.eventId}:${email}`;
@@ -392,7 +394,7 @@ export function PersonalMailPage() {
 
         {!current.validEmail && <div className="info-banner"><AlertTriangle size={16} /><span>이메일 형식이 맞지 않아 이 메일은 보낼 수 없어요.</span></div>}
 
-        <Evidence person={current} departments={detail.departments} busy={busy} onHistory={() => setHistoryPerson(current)} onRequest={(body) => run("mail", () => savePersonalMailRequest(event.eventId, current.email, body))} />
+        <Evidence person={current} departments={detail.departments} today={today ?? ""} busy={busy} onHistory={() => setHistoryPerson(current)} onRequest={(body) => run("mail", () => savePersonalMailRequest(event.eventId, current.email, body))} />
         {current.warnings.length > 0 && <ul className="personal-warnings">{current.warnings.map((line) => <li key={line}><AlertTriangle size={14} aria-hidden="true" />{line}</li>)}</ul>}
 
         <div className="personal-compose">
@@ -509,7 +511,7 @@ function EventHead({ event, stage, overdue, rows, todoCount, filter, onFilter, l
 }
 
 /** 이 메일의 근거: 값이 있는 줄만 보여 준다 */
-function Evidence({ person, departments, busy, onHistory, onRequest }: { person: PersonalRecipient; departments: string[]; busy: boolean; onHistory: () => void; onRequest: (body: { send: boolean; dept: string; due?: string | null }) => void }) {
+function Evidence({ person, departments, today, busy, onHistory, onRequest }: { person: PersonalRecipient; departments: string[]; today: string; busy: boolean; onHistory: () => void; onRequest: (body: { send: boolean; dept: string; due?: string | null }) => void }) {
   const e = person.evidence;
   const survey = e.survey && [e.survey.topic && `듣고 싶은 주제 ${e.survey.topic}`, e.survey.adoption && `도입 검토 ${e.survey.adoption}`, e.survey.contactWish && `연락 희망 ${e.survey.contactWish}`].filter(Boolean).join(" · ");
   const rows: { label: string; value: React.ReactNode }[] = [];
@@ -517,11 +519,13 @@ function Evidence({ person, departments, busy, onHistory, onRequest }: { person:
   if (e.contacts?.length) rows.push({ label: "현장·연락 기록", value: <ul className="personal-evidence-list">{e.contacts.map((c, i) => <li key={`${c.date}-${i}`}>{c.date ? `${md(c.date)} ` : ""}{c.method ? `${c.method} · ` : ""}{c.memo}{c.result ? ` → ${c.result}` : ""}</li>)}</ul> });
   if (survey) rows.push({ label: "설문 응답", value: survey });
   if (e.attendCount) rows.push({ label: "참석 이력", value: <button className="text-button" type="button" onClick={onHistory}>누적 행사 참석 {e.attendCount}회 ›</button> });
-  // 담당자 연결: 이름·기한·연락 방식은 보여 주지 않고 부서·요청함만 (기한은 DB request_due 에만 저장)
+  // 담당자 연결: 담당자 이름·연락 방식은 보여 주지 않고 부서·요청함·회신 기한만. 메일이 발송되면 요청함에 요청이 만들어짐
+  // 회신 기한을 비우면 발송일 + 3영업일 (고른 날이 발송일보다 이르면 그것도 발송일 + 3영업일, backend personal_mail.request_due)
   const request = e.staff ? <div className="personal-request">
     <span>담당자 연결 ·</span>
     <select className="select-sm" value={person.request.dept} disabled={busy} onChange={(ev) => onRequest({ ...person.request, dept: ev.target.value })} aria-label="요청할 부서">{departments.map((dept) => <option key={dept} value={dept}>{dept}</option>)}</select>
     <label className="personal-request-check"><input type="checkbox" checked={person.request.send} disabled={busy} onChange={(ev) => onRequest({ ...person.request, send: ev.target.checked })} /> 요청함에 보내기</label>
+    <span className="personal-request-due">회신 기한<DatePicker value={person.request.due ?? ""} onChange={(due) => onRequest({ ...person.request, due: due || null })} min={today || undefined} placeholder="발송일 + 3영업일" ariaLabel="회신 기한" /></span>
   </div> : null;
   if (e.article) rows.push({ label: "답한 방법", value: <>추천 글 「{e.article.title}」{e.article.publishedDate ? <small className="personal-evidence-sub"> {md(e.article.publishedDate)} 발행</small> : null}{request}</> });
   else if (e.staff || e.articleReason) rows.push({ label: "답한 방법", value: <>{request ?? "추천 글 없음"}{e.articleReason && <small className="personal-evidence-sub personal-evidence-reason">{e.articleReason}</small>}</> });

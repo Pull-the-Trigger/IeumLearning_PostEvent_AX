@@ -218,9 +218,10 @@ E03·E06의 `No`(순번) 열은 무시합니다.
 - **inquiry_messages** — 문의별 주고받은 내용. 그 고객에게 이전에 보낸 메일 + 받은 문의 + 중간 답변·답변.
   - 열: `message_id`, `inquiry_id`, `direction`(`in` 받음 / `out` 보냄), `kind`(`thanks_mail` 감사 메일 / `custom_mail` 맞춤 메일 / `newsletter` 뉴스레터 / `inquiry` 고객 문의 / `interim` 중간 답변 / `answer` 답변), `subject`, `body`, `sent_at`(`YYYY-MM-DD HH:MM`), `attachments`(JSON), `created_at`
   - 실제 메일은 보내지 않습니다. 중간 답변·답변은 '보냄' 기록만 남깁니다 (발송 시뮬레이션).
-- **department_requests** — 부서 확인 요청. 문의 답변의 [부서 확인 요청]과 맞춤 메일의 [부서 ▾] 요청함에 보내기가 같이 씁니다.
-  - 열: `request_id`(`Q001`…), `inquiry_id` 또는 `case_id`(맞춤 메일 건), `origin`(문의 답변 / 맞춤 메일), `requester`, `department`, `ask`(요청 사항), `due_date`(회신 기한), `requested_at`, `status`(`checking` 확인중 / `replied` 회신 완료 / `transferred` 이관됨), `unread`(1 = 요청함에서 안 열어 봄), `reply_mode`(`marketing` 마케팅 팀에 회신 / `direct` 고객에게 직접 연락), `reply_text`, `contacted_at`, `contact_result`(안내 완료 / 추가 진행 예정 / 연락 안 닿음), `sales_lead`(영업 문의로 집계), `contact_memo`, `replied_at`, `transferred_to`·`transferred_from`·`transfer_reason`, `closure_kind`(`reflected` 답변에 반영 / `direct` 답변 완료), `closed_at`, `created_at`, `updated_at`
-  - 지금은 만들기·읽기만 씁니다. 회신·이관·반영 칸은 부서별 요청함·모아보기를 연결하는 다음 단계에서 씁니다.
+- **department_requests** — 부서 확인 요청. 문의 답변의 [부서 확인 요청]과 맞춤 메일 발송(담당자 연결 + [부서 ▾] 요청함에 보내기)이 같이 씁니다.
+  - 열: `request_id`(`Q001`…), `inquiry_id` 또는 `case_id`(맞춤 메일 건, `PM-<행사ID>-<이메일>` 고정 — 다시 발송해도 같아서 한 사람·행사에 한 건), `origin`(문의 답변 / 맞춤 메일), `requester`, `department`, `ask`(요청 사항), `due_date`(회신 기한), `requested_at`, `status`(`checking` 확인중 / `replied` 회신 완료 / `transferred` 이관됨), `unread`(1 = 요청함에서 안 열어 봄), `reply_mode`(`marketing` 마케팅 팀에 회신 / `direct` 고객에게 직접 연락), `reply_text`, `contacted_at`, `contact_result`(안내 완료 / 추가 진행 예정 / 연락 안 닿음), `sales_lead`(영업 문의로 집계), `contact_memo`, `replied_at`, `transferred_to`·`transferred_from`·`transfer_reason`, `closure_kind`(`reflected` 답변에 반영 / `direct` 답변 완료 / `confirmed` 확인 완료 — 맞춤 메일 건), `closed_at`, `created_at`, `updated_at`
+  - 맞춤 메일 건: 메일이 발송될 때 만들고(`backend/app/personal_mail.py`, 규칙은 [personal-mail.md](personal-mail.md) "부서 요청 만들기"), `due_date` = `personal_mail_drafts.request_due`가 발송일 이후면 그 값, 아니면 발송일 + 3영업일. 모든 활성 요청이 회신 완료면 모아보기 [확인 완료]로 `confirmed`.
+  - `confirmed`는 나중에 더한 값이라, 예전 DB는 서버 시작 때 `event_data.ensure_schema`가 이 표를 한 번 다시 만듭니다 (행은 그대로).
 
 - **실행 순서**: `build_profile.py` → `build_thanks.py` → `load.py` (명령은 [backend/README.md](../backend/README.md))
   - `load.py`는 실행할 때마다 schema.sql 적용 → 표 비우기 → CSV 다시 넣기를 한 번에 처리합니다. 중간에 실패하면 전부 되돌려 DB는 실행 전 상태 그대로 남습니다.

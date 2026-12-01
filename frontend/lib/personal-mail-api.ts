@@ -49,6 +49,7 @@ export type PersonalRecipient = {
   status: PersonalRecipientStatus; approved: boolean; approvalInvalid: boolean; excluded: boolean; edited: boolean; approvedBy?: string | null;
   subject: string; body: string; sentenceSource: "template" | "ai";
   evidence: PersonalEvidence; warnings: string[];
+  /** 요청함 연결. dept = backend/config/org.json 부서, due = 회신 기한 (null 이면 발송일 + 3영업일). 메일이 발송되면 부서 요청이 만들어짐 */
   request: { send: boolean; dept: string; due?: string | null };
   validEmail: boolean;
 };

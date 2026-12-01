@@ -17,6 +17,11 @@
   REQ-A16 팀 결정으로 3 → 7영업일로 변경). 홈(/dashboard)도 같은 함수.
 중요 = CSV approval '한 통씩 승인' (approvalType individual. 대표·임원 직함, 설문 연락 희망 — backend/pre_question/plan_followups.py 가 정함).
   화면 승인은 중요 여부와 상관없이 [승인 후 다음](한 명) / [선택 승인](고른 사람) / [승인 취소 n건](승인 완료 전체 해제).
+부서 요청 (요청함 연결): 담당자 연결 갈래(SALES·STAFF)이고 [요청함에 보내기]가 켜진 사람의 메일이 발송되면
+  department_requests 에 요청 1건 (origin '맞춤 메일', case_id 'PM-<행사>-<이메일>' 고정, 이미 있으면 안 만듦).
+  지금 발송 = 발송 트랜잭션 안에서, 예약 발송 = 예약 시각이 지난 뒤 처음 읽을 때 sync_personal_requests (requested_at = 예약 시각).
+  회신 기한 = request_due 가 발송일 이후면 그 값, 아니면 발송일 + 3영업일 (주말·org.json holidays 제외).
+  발송 전·예약 취소·발송 제외·기존 발송 기록 행사는 만들지 않음. 요청함·모아보기의 고객 요약은 request_subjects.
 기존 발송 기록: personal_mail_config.json record_sent 의 행사는 발송 기한 날짜가 기준일 이하이면 받는 사람 모두 발송 완료로 봄
   (감사 메일 events.thanks_mail_sent 처럼 읽을 때 판정, DB 에 쓰지 않음. 원본에 맞춤 메일 발송 칸이 없어 시연용 가정)
 """
@@ -24,7 +29,7 @@ import csv
 import json
 import re
 import sqlite3
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -32,6 +37,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from backend.app import mail_approvals as ma
+from backend.app.inquiries import _context as inquiry_context, _next_id
 from backend.app.thanks import load_uploads
 from backend.app.users import current_user_name
 from backend.config import org
@@ -425,6 +431,138 @@ def _detail(con, event_id):
     return out
 
 
+# ---- 부서 요청 (요청함 연결) ----
+
+STAFF_BRANCHES = ("SALES", "STAFF")
+REQUEST_ASK = "맞춤 메일에서 담당자 연결을 안내했어요. 연락 부탁드려요."
+REQUEST_REPLY_BUSINESS_DAYS = 3   # 회신 기한 기본값 = 발송일 + 3영업일
+CASE_PREFIX = "PM-"
+
+
+def case_id(event_id, email):
+    """맞춤 메일 부서 요청의 고정 case_id (그 사람·행사로 정해짐, 다시 발송해도 같음)."""
+    return f"{CASE_PREFIX}{event_id}-{email}"
+
+
+def _split_case_id(cid):
+    """case_id → (event_id, email). 맞춤 메일 case_id 가 아니면 None."""
+    if not cid or not cid.startswith(CASE_PREFIX) or "-" not in cid[len(CASE_PREFIX):]:
+        return None
+    event_id, email = cid[len(CASE_PREFIX):].split("-", 1)
+    return event_id, email
+
+
+def _question(p, m):
+    """사전 질문 (참석 명단) → 없으면 메일에 쓴 질문 문장 (CSV pre_question)."""
+    return ((p or {}).get("pre_question") or m.get("pre_question") or "").strip()
+
+
+def request_due(saved, sent_day):
+    """회신 기한: 저장한 날짜가 발송일 이후(같은 날 포함)면 그 값, 아니면 발송일 + 3영업일."""
+    try:
+        if saved and date.fromisoformat(saved) >= sent_day:
+            return saved
+    except ValueError:
+        pass
+    return inquiry_rules.add_business_days(sent_day, REQUEST_REPLY_BUSINESS_DAYS).isoformat()
+
+
+def _create_request(con, event_id, email, m, p, st, sent_at):
+    """발송된 메일 → 부서 요청 1건 (담당자 연결 갈래 + 요청함에 보내기 켜짐 + 아직 없음일 때만). 트랜잭션은 부르는 쪽."""
+    if m.get("branch") not in STAFF_BRANCHES:
+        return False
+    question = _question(p, m)
+    req = _request(st, m["branch"], question)
+    cid = case_id(event_id, email)
+    if not req["send"] or con.execute("SELECT 1 FROM department_requests WHERE case_id = ? LIMIT 1", [cid]).fetchone():
+        return False
+    ask = REQUEST_ASK + (f"\n남긴 질문: {question}" if question else "")
+    at = ma.now_str()
+    con.execute(
+        "INSERT INTO department_requests (request_id, case_id, origin, requester, department, ask, due_date, requested_at,"
+        " status, unread, created_at, updated_at) VALUES (?, ?, '맞춤 메일', ?, ?, ?, ?, ?, 'checking', 1, ?, ?)",
+        [_next_id(con, "department_requests", "request_id", "Q"), cid, f"마케팅 · {current_user_name()}".rstrip(" ·"),
+         req["dept"], ask, request_due(req["due"], date.fromisoformat(sent_at[:10])), sent_at, at, at])
+    return True
+
+
+def sync_personal_requests(con):
+    """예약 시각이 지나 발송 완료가 된 메일의 부서 요청을 만듦 (읽을 때 판정하는 예약 발송과 같은 방식).
+    부르는 곳: GET /personal-mail(·/{id}), /department-requests, /department-replies(·/{id}), /dashboard.
+    con 은 자동 커밋 연결 (ma.open_db · inquiries._open). 초안 CSV·표가 없으면 조용히 건너뜀. 만든 개수를 돌려줌."""
+    now = ma.now_str()
+    try:
+        rows = [dict(r) for r in con.execute(
+            "SELECT * FROM personal_mail_drafts WHERE sent_at IS NULL AND scheduled_at IS NOT NULL AND scheduled_at <= ?"
+            " AND excluded = 0", [now])]
+        existing = {r[0] for r in con.execute("SELECT case_id FROM department_requests WHERE case_id LIKE ?", [CASE_PREFIX + "%"])}
+    except sqlite3.OperationalError:
+        return 0
+    rows = [r for r in rows if case_id(r["event_id"], r["email"]) not in existing]
+    if not rows:
+        return 0
+    try:
+        csv_mails = load_csv_mails()
+    except HTTPException:
+        return 0
+    t, attended = today(), _attended(con)
+    events = {ev["event_id"]: ev for ev in _events(con)}
+    made = 0
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        for r in rows:
+            ev, m = events.get(r["event_id"]), csv_mails.get((r["event_id"], r["email"]))
+            p = attended.get(r["event_id"], {}).get(r["email"])
+            if not ev or not m or p is None or _record_day(ev, t):
+                continue
+            made += _create_request(con, r["event_id"], r["email"], m, p, r, r["scheduled_at"])
+        con.execute("COMMIT")
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+    return made
+
+
+def _contact_line(c):
+    """현장·연락 기록 한 줄: '09.10 현장 · 메모 → 결과'."""
+    day = f"{c['contact_date'][5:7]}.{c['contact_date'][8:10]}" if c["contact_date"] else ""
+    text = " ".join(x for x in [day, " · ".join(v for v in [c["method"], c["memo"]] if v)] if x)
+    return text + (f" → {c['result']}" if c["result"] else "")
+
+
+def request_subjects(con, case_ids):
+    """맞춤 메일 부서 요청의 고객 요약 {case_id: subject} (요청함·모아보기, frontend CaseSubject 모양).
+    문의 원문 자리에는 보낸 맞춤 메일 (bodyLabel '보낸 맞춤 메일', body = 제목 + 본문)."""
+    keys = {cid: k for cid in set(case_ids) if (k := _split_case_id(cid))}
+    if not keys:
+        return {}
+    try:
+        csv_mails = load_csv_mails()
+    except HTTPException:
+        csv_mails = {}
+    t, now = today(), ma.now_str()
+    ctx, attended, states = inquiry_context(con), _attended(con), _states(con)
+    out = {}
+    for cid, (event_id, email) in keys.items():
+        p, m, st = attended.get(event_id, {}).get(email) or {}, csv_mails.get((event_id, email)), states.get((event_id, email)) or {}
+        s = person_state(m, st, now) if m else None
+        found = _evidence_db(con, event_id, email, t)
+        contacts = found[0] if found else []
+        consent = ctx["consent"].get(email) or p.get("consent")
+        subject = {
+            "id": cid, "name": p.get("name") or (m or {}).get("name") or email, "title": p.get("title") or (m or {}).get("title") or "",
+            "company": p.get("company") or (m or {}).get("company") or "", "email": email,
+            "consent": None if consent not in ("Y", "N") else consent == "Y",
+            "eventId": event_id, "eventName": ctx["events"].get(event_id),
+            "preQuestion": _question(p, m or {}) or None, "surveyAnswer": ctx["survey"].get((event_id, email)) or None,
+            "contactLog": [_contact_line(c) for c in contacts] or None, "channel": "맞춤 메일", "sentContacts": ["맞춤 메일"],
+            "bodyLabel": "보낸 맞춤 메일", "body": f"{s['subject']}\n\n{s['body']}" if s else "—",
+            "sentAt": (st.get("sent_at") or st.get("scheduled_at") or "")[:10] or None,
+        }
+        out[cid] = {k: v for k, v in subject.items() if v is not None}
+    return out
+
+
 # ---- 쓰기 ----
 
 def _open():
@@ -522,6 +660,7 @@ class SendBody(BaseModel):
 def personal_mail_list():
     con = _open()
     try:
+        sync_personal_requests(con)
         return event_summaries(con)
     finally:
         con.close()
@@ -531,6 +670,7 @@ def personal_mail_list():
 def personal_mail_detail(event_id: str):
     con = _open()
     try:
+        sync_personal_requests(con)
         return _detail(con, event_id)
     finally:
         con.close()
@@ -664,7 +804,7 @@ def personal_mail_restore(event_id: str, email: str):
 
 @router.put("/personal-mail/{event_id}/recipients/{email}/request")
 def personal_mail_request(event_id: str, email: str, body: RequestBody):
-    """요청함 연결 값 저장 (부서 요청함 화면은 아직 없음, DB 저장만)."""
+    """요청함 연결 값 저장. 실제 부서 요청은 그 메일이 발송될 때 만듦 (_create_request). due 는 회신 기한 (비우면 발송일 + 3영업일)."""
     def fn(con, ev, mails, states, now):
         e, _ = _person(mails, email)
         names = org.department_names()
@@ -672,6 +812,8 @@ def personal_mail_request(event_id: str, email: str, body: RequestBody):
             raise HTTPException(400, f"부서는 {', '.join(names)} 중 하나예요.")
         if body.due and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", body.due):
             raise HTTPException(400, "기한은 'YYYY-MM-DD' 형식으로 보내 주세요.")
+        if body.due and body.due < today().isoformat():
+            raise HTTPException(400, "회신 기한은 기준일 이후로 골라 주세요.")
         _upsert(con, event_id, e, now, request_send=int(body.send), request_dept=body.dept, request_due=body.due or None)
         return None
     return _write(event_id, fn)
@@ -708,11 +850,14 @@ def personal_mail_send(event_id: str, body: SendBody):
                 ready.append(e)
         if not ready:
             raise HTTPException(400, "승인된 메일이 없어요. 메일을 승인한 뒤 다시 눌러 주세요.")
+        people = {} if sched else _attended(con, event_id).get(event_id, {})
         for e in ready:
             if sched:
                 _upsert(con, event_id, e, now, status="scheduled", scheduled_at=sched, sent_at=None)
             else:
                 _upsert(con, event_id, e, now, status="sent", sent_at=now, scheduled_at=None)
+                # 지금 발송 → 담당자 연결이면 부서 요청 (발송 전 저장값 기준)
+                _create_request(con, event_id, e, mails[e], people.get(e), states.get((event_id, e)), now)
         warnings = []
         send_by = _send_by(ev)
         if sched and send_by and sched[:16] > send_by:

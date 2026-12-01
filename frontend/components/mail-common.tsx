@@ -98,10 +98,11 @@ function formatDateValue(date: Date) {
 
 /** 날짜 선택. 다른 화면도 쓰므로 기본 모양(× 지우기, ▣ 표시)은 그대로 두고, 감사 메일 승인 바만 clearable={false}·calendarIcon 을 씀 */
 /** max(YYYY-MM-DD)를 넘기면 그 뒤 날짜는 고를 수 없음 (안 넘기면 제한 없음) */
-export function DatePicker({ value, onChange, clearable = true, calendarIcon = false, ariaLabel, max }: { value: string; onChange: (value: string) => void; clearable?: boolean; calendarIcon?: boolean; ariaLabel?: string; max?: string }) {
+/** min·max: 고를 수 있는 날짜 범위 (YYYY-MM-DD, 밖은 비활성). placeholder: 값이 없을 때 흐린 글씨 */
+export function DatePicker({ value, onChange, clearable = true, calendarIcon = false, ariaLabel, max, min, placeholder }: { value: string; onChange: (value: string) => void; clearable?: boolean; calendarIcon?: boolean; ariaLabel?: string; max?: string; min?: string; placeholder?: string }) {
   const [open, setOpen] = useState(false);
-  // 값이 없으면 max 가 있는 달부터 보여 줌 (max 없으면 지금 달)
-  const [viewDate, setViewDate] = useState(() => parseLocalDate(value || max || ""));
+  // 값이 없으면 max(없으면 min)가 있는 달부터 보여 줌 (둘 다 없으면 지금 달)
+  const [viewDate, setViewDate] = useState(() => parseLocalDate(value || max || min || ""));
   const selectedDate = parseLocalDate(value);
   const firstDay = new Date(viewDate.getFullYear(), viewDate.getMonth(), 1).getDay();
   const daysInMonth = new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 0).getDate();
@@ -110,6 +111,7 @@ export function DatePicker({ value, onChange, clearable = true, calendarIcon = f
     onChange(formatDateValue(new Date(viewDate.getFullYear(), viewDate.getMonth(), day)));
     setOpen(false);
   };
+  const outOfRange = (date: string) => (!!max && date > max) || (!!min && date < min);
   const triggerRef = useRef<HTMLButtonElement>(null);
   // 펼친 달력은 Esc 로 닫는다. 창(모달) 안이면 창은 그대로 두도록 preventDefault (DESIGN_RULES 6-5)
   useEffect(() => {
@@ -124,7 +126,7 @@ export function DatePicker({ value, onChange, clearable = true, calendarIcon = f
     return () => document.removeEventListener("keydown", onKey, true);
   }, [open]);
 
-  return <div className="date-picker"><button ref={triggerRef} className="date-picker-trigger" type="button" onClick={() => { setViewDate(parseLocalDate(value || max || "")); setOpen((current) => !current); }} aria-haspopup="dialog" aria-expanded={open} aria-label={ariaLabel ? `${ariaLabel}: ${value || "선택 안 함"}` : undefined}><span>{value}</span><span aria-hidden="true">{calendarIcon ? <CalendarDays size={16} /> : "▣"}</span></button>{clearable && value && <button className="date-picker-clear" type="button" onClick={(event) => { event.stopPropagation(); onChange(""); setOpen(false); }} aria-label="날짜 초기화">×</button>}{open && <div className="date-picker-popover" role="dialog" aria-label="발송 예정일 선택"><div className="calendar-header"><button className="icon-button" type="button" onClick={() => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() - 1, 1))} aria-label="이전 달"><ChevronLeft size={15} /></button><strong>{viewDate.getFullYear()}년 {viewDate.getMonth() + 1}월</strong><button className="icon-button" type="button" onClick={() => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 1))} aria-label="다음 달"><ChevronRight size={15} /></button></div><div className="calendar-weekdays">{["일", "월", "화", "수", "목", "금", "토"].map((day) => <span key={day}>{day}</span>)}</div><div className="calendar-grid">{cells.map((day, index) => day ? <button className={selectedDate.getFullYear() === viewDate.getFullYear() && selectedDate.getMonth() === viewDate.getMonth() && selectedDate.getDate() === day ? "selected" : ""} key={day} type="button" disabled={max ? formatDateValue(new Date(viewDate.getFullYear(), viewDate.getMonth(), day)) > max : false} onClick={() => selectDate(day)}>{day}</button> : <span key={`empty-${index}`} />)}</div></div>}</div>;
+  return <div className="date-picker"><button ref={triggerRef} className="date-picker-trigger" type="button" onClick={() => { setViewDate(parseLocalDate(value || max || min || "")); setOpen((current) => !current); }} aria-haspopup="dialog" aria-expanded={open} aria-label={ariaLabel ? `${ariaLabel}: ${value || "선택 안 함"}` : undefined}><span className={value ? undefined : "date-picker-placeholder"}>{value || placeholder}</span><span aria-hidden="true">{calendarIcon ? <CalendarDays size={16} /> : "▣"}</span></button>{clearable && value && <button className="date-picker-clear" type="button" onClick={(event) => { event.stopPropagation(); onChange(""); setOpen(false); }} aria-label="날짜 초기화">×</button>}{open && <div className="date-picker-popover" role="dialog" aria-label="발송 예정일 선택"><div className="calendar-header"><button className="icon-button" type="button" onClick={() => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() - 1, 1))} aria-label="이전 달"><ChevronLeft size={15} /></button><strong>{viewDate.getFullYear()}년 {viewDate.getMonth() + 1}월</strong><button className="icon-button" type="button" onClick={() => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 1))} aria-label="다음 달"><ChevronRight size={15} /></button></div><div className="calendar-weekdays">{["일", "월", "화", "수", "목", "금", "토"].map((day) => <span key={day}>{day}</span>)}</div><div className="calendar-grid">{cells.map((day, index) => day ? <button className={value && selectedDate.getFullYear() === viewDate.getFullYear() && selectedDate.getMonth() === viewDate.getMonth() && selectedDate.getDate() === day ? "selected" : ""} key={day} type="button" disabled={outOfRange(formatDateValue(new Date(viewDate.getFullYear(), viewDate.getMonth(), day)))} onClick={() => selectDate(day)}>{day}</button> : <span key={`empty-${index}`} />)}</div></div>}</div>;
 }
 
 const TIME_FIRST = 6 * 60, TIME_LAST = 22 * 60, TIME_STEP = 30;   // 발송 시간 목록: 오전 6:00 ~ 오후 10:00, 30분 단위

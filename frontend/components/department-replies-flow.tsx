@@ -29,6 +29,8 @@ type RepliesFlow = {
   /** [답변에 반영] / [답변 완료](모두 고객에게 직접 연락) */
   reflectCase: (caseId: string) => Promise<boolean>;
   closeCase: (caseId: string) => Promise<boolean>;
+  /** [확인 완료] 맞춤 메일 건 (API 모드만) */
+  confirmCase: (caseId: string) => Promise<boolean>;
 };
 
 const RepliesFlowContext = createContext<RepliesFlow | null>(null);
@@ -101,6 +103,7 @@ export function RepliesFlowProvider({ children }: { children: React.ReactNode })
         today: data.today, cases: [...data.cases].sort(api.compareReplyCases),
         reflectCase: (id) => run(id, () => reflectInquiry(id)),
         closeCase: (id) => run(id, () => closeInquiryDirect(id)),
+        confirmCase: (id) => run(id, () => api.confirmDepartmentReply(id)),
       };
     }
     return {
@@ -108,6 +111,7 @@ export function RepliesFlowProvider({ children }: { children: React.ReactNode })
       today: sample.today, cases: sampleCases,
       reflectCase: async (id) => { sample.reflectCase(id); return true; },
       closeCase: async (id) => { sample.closeCase(id); return true; },
+      confirmCase: async () => false,
     };
   }, [mode, loadError, reload, busy, actionError, data, run, sample, sampleCases]);
 

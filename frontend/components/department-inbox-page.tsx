@@ -121,7 +121,7 @@ function RequestDetail({ request, subject }: { request: DepartmentRequest; subje
       <div className="card-heading"><h2>요청 내용</h2></div>
       {request.transferredFrom && <p className="inquiry-note inquiry-transfer-note">{request.transferredFrom}에서 이관 · {request.transferReason}</p>}
       <p className="inquiry-ask">{request.ask}</p>
-      {subject && <div className="inquiry-original"><span>고객 문의 원문</span><p>{subject.body}</p></div>}
+      {subject && <div className="inquiry-original"><span>{subject.bodyLabel ?? "고객 문의 원문"}</span><p>{subject.body}</p></div>}
       {interimSentAt && <p className="inquiry-note">마케팅 팀이 고객에게 {md(interimSentAt)} 중간 답변을 보냈어요</p>}
     </div>
 
