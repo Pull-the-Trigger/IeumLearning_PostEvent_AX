@@ -773,6 +773,7 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .newsletter-calendar-grid span { color: var(--muted); font-size: 10px; text-align: center; }
 .newsletter-calendar-grid button { min-height: 28px; color: var(--text); background: transparent; border: 0; border-radius: 5px; font-size: 11px; }
 .newsletter-calendar-grid button:hover, .newsletter-calendar-grid button.selected { color: var(--heading); background: var(--active); }
+.newsletter-calendar-grid button:disabled, .newsletter-calendar-grid button:disabled:hover { color: var(--icon-muted); background: transparent; cursor: not-allowed; }
 .newsletter-content-toolbar .newsletter-date-field { flex: 0 1 140px; }
 .personal-content-page { min-width: 0; }
 .personal-content-page .inquiry-count-boxes { margin-bottom: 16px; }
@@ -825,10 +826,10 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .personal-content-schedule-backdrop { z-index: 1300; }
 .personal-content-schedule-modal { width: min(600px, calc(100vw - 32px)); }
 .personal-content-schedule-modal .newsletter-schedule-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
-.personal-content-schedule-modal .newsletter-calendar-grid button:disabled { color: var(--icon-muted); background: transparent; cursor: not-allowed; }
 .personal-content-schedule-modal .newsletter-schedule-grid { margin-bottom: 16px; }
 .send-confirm-modal.personal-content-schedule-modal > .personal-content-schedule-notice { color: var(--danger); }
 .personal-content-notice { flex: 0 0 auto; margin: 0; padding: 8px 22px; color: var(--warning); background: var(--warning-bg); font-size: 13px; }
+.personal-content-notice.is-done { color: var(--pending); background: var(--pending-bg); }
 .personal-content-draft-modal { width: min(1240px, 92vw); height: min(95vh, 920px); }
 .personal-content-draft-grid { display: grid; min-height: 0; flex: 1; grid-template-columns: minmax(270px, .8fr) minmax(0, 1.2fr); gap: 20px; overflow: hidden; padding: 12px 22px; }
 .personal-content-evidence-panel, .personal-content-compose { min-width: 0; overflow-y: auto; }

@@ -155,7 +155,7 @@ function RecommendationModal({ publication, recommendations, drafts, onClose, on
   const [selected, setSelected] = useState<string[]>([]);
   const [showExcluded, setShowExcluded] = useState(false);
   const [showNext, setShowNext] = useState(false);
-  const [skipNotice, setSkipNotice] = useState("");
+  const [createNotice, setCreateNotice] = useState<{ text: string; skipped: boolean } | null>(null);
   const eligible = recommendations.filter(isThisRound);
   const nextRound = recommendations.filter(isNextRound);
   const isHandoff = (item: Recommendation) => item.type === "R03" && Boolean(item.excludedReason?.startsWith("영업 담당 전달"));
@@ -164,8 +164,13 @@ function RecommendationModal({ publication, recommendations, drafts, onClose, on
   const selectedItems = eligible.filter((item) => selected.includes(item.id));
   // 전체 선택·선택 해제는 지금 보이는 목록 기준
   const visibleIds = filtered.filter((item) => !item.excludedReason).map((item) => item.id);
-  const changeSelected = (next: (current: string[]) => string[]) => { setSkipNotice(""); setSelected(next); };
-  const generate = () => { const skipped = onBulkGenerate(selectedItems); setSkipNotice(skipped ? `${selectedItems.length}명 중 ${skipped}명은 이미 발송(예정)이라 건너뛰었어요` : ""); };
+  const changeSelected = (next: (current: string[]) => string[]) => { setCreateNotice(null); setSelected(next); };
+  const generate = () => {
+    const total = selectedItems.length;
+    const skipped = onBulkGenerate(selectedItems);
+    const text = !skipped ? `${total}명 메일을 만들었어요` : skipped === total ? `${total}명 모두 이미 발송(예정)이라 건너뛰었어요` : `${total}명 중 ${skipped}명은 이미 발송(예정)이라 건너뛰고, ${total - skipped}명 메일을 만들었어요`;
+    setCreateNotice({ text, skipped: skipped > 0 });
+  };
   const selectVisible = () => changeSelected((current) => [...current, ...visibleIds.filter((id) => !current.includes(id))]);
   const clearVisible = () => changeSelected((current) => current.filter((id) => !visibleIds.includes(id)));
   const reasonCount = (code: RecommendationType) => code === "R03" ? recommendations.filter(isHandoff).length : eligible.filter((item) => item.type === code).length;
@@ -187,13 +192,13 @@ function RecommendationModal({ publication, recommendations, drafts, onClose, on
           <td><strong>{item.customer.name}</strong><small>{item.customer.company || "미등록"} · {item.customer.title || "미등록"}</small></td>
           <td><StatusText tone="pending">{reasonName(item.type)}</StatusText>{item.excludedReason?.startsWith("영업 담당 전달") ? <small>영업 담당 전달</small> : item.primary && item.otherPublicationTitles?.length ? <small>이번 회차 추천</small> : null}</td>
           <td className="personal-content-evidence" title={evidence}>{evidence}</td>
-          <td><StatusText tone={statusTones[itemStatus]}>{statusLabels[itemStatus]}</StatusText></td>
+          <td>{drafts[item.id]?.excluded && itemStatus !== "sent" && itemStatus !== "scheduled" ? <StatusText tone="muted">발송 제외</StatusText> : <StatusText tone={statusTones[itemStatus]}>{statusLabels[itemStatus]}</StatusText>}</td>
           <td className="personal-content-chevron" aria-hidden="true">{item.excludedReason ? "" : "›"}</td>
         </tr>;
       })}</tbody>
     </table>{!filtered.length && <EmptyState message="조건에 맞는 추천 참가자가 없습니다." />}</div>
     <div className="personal-content-excluded">{nextRound.length > 0 && <><button type="button" className="text-button" onClick={() => setShowNext((current) => !current)}>다음 회차 후보 {nextRound.length}명 {showNext ? "닫기" : "보기"}</button>{showNext && <span>2주에 1편만 보내므로 이번 회차에는 다른 글을 받는 분들입니다. 이 글을 보낼 차례가 되면 그때 초안을 만듭니다 — {nextRound.map((item) => `${item.customer.name}${item.customer.title ? ` ${item.customer.title}` : ""}`).join(" · ")}</span>}</>}<button type="button" className="text-button" onClick={() => setShowExcluded((current) => !current)}>제외 참가자 {excluded.length}명 {showExcluded ? "닫기" : "보기"}</button>{showExcluded && <span>{excluded.map((item) => `${item.customer.name}: ${item.excludedReason}`).join(" · ")}</span>}</div>
-    {skipNotice && <p className="personal-content-notice" role="status">{skipNotice}</p>}
+    {createNotice && <p className={`personal-content-notice ${createNotice.skipped ? "" : "is-done"}`} role="status">{createNotice.text}</p>}
     <div className="modal-footer"><div><button type="button" className="secondary-button" disabled={!visibleIds.length} onClick={selectVisible}>전체 선택</button><button type="button" className="text-button" disabled={!visibleIds.some((id) => selected.includes(id))} onClick={clearVisible}>선택 해제</button><span>추천 {eligible.length}명 중 <strong>{selectedItems.length}명</strong> 선택</span></div><div><button type="button" className="secondary-button" onClick={onClose}>닫기</button><button type="button" className="primary-button" disabled={!selected.length} onClick={generate}>선택한 {selectedItems.length}명 메일 만들기</button></div></div>
   </div></div>, document.body);
 }
@@ -209,7 +214,8 @@ function ContentDraftModal({ publication, recommendation, recommendations, draft
   const [notice, setNotice] = useState("");
   // 검토 완료·발송·예약은 누르는 즉시 저장 (저장 안 한 제목·본문 수정도 함께). 창은 열어 둠
   const persist = (patch: Partial<ContentMailDraft>) => { const next = { ...local, ...patch }; setLocal(next); onChange(next); setNotice(""); };
-  const review = () => persist({ reviewed: true, status: "review" });
+  // 예약해 둔 메일(scheduledAt 있음)을 고친 뒤 다시 검토하면 예약 유지. 그사이 다른 글이 발송·예약됐으면(2주에 1편) 검토 완료만
+  const review = () => persist({ reviewed: true, status: local.scheduledAt && !local.excluded && !blockedBy ? "scheduled" : "review" });
   const schedule = (scheduledAt: string) => { setScheduling(false); persist({ scheduledAt, reviewed: true, status: "scheduled" }); };
   // 발송 시각은 기준일 날짜 + 실제 시각. 기준일을 모르면 브라우저 날짜로 남기지 않고 발송하지 않음
   const sendNow = () => { if (!today) return setNotice(today === null ? "기준일을 불러오는 중이에요. 잠시 뒤 다시 눌러 주세요." : "기준일을 불러오지 못해 지금은 발송할 수 없어요."); persist({ status: "sent", sentAt: nowOn(today) }); };
@@ -241,13 +247,13 @@ function ContentDraftModal({ publication, recommendation, recommendations, draft
         <label>발신자<input value={local.sender} readOnly={disabled} onChange={(event) => change({ sender: event.target.value })} /></label>
         <label>받는 사람<input value={`${recommendation.customer.name} <${recommendation.customer.email}>`} readOnly /></label>
         <label>메일 제목<input value={local.subject} readOnly={disabled} onChange={(event) => change({ subject: event.target.value })} /></label>
-        <div className="personal-content-body-head"><label htmlFor="personal-content-body">메일 본문</label><button type="button" className="secondary-button" disabled={disabled} onClick={() => setLocal(createContentDraft(recommendation, publication))}><RefreshCw size={14} /> 재작성</button></div>
+        <div className="personal-content-body-head"><label htmlFor="personal-content-body">메일 본문</label><button type="button" className="secondary-button" disabled={disabled} onClick={() => setLocal((current) => ({ ...createContentDraft(recommendation, publication), scheduledAt: current.scheduledAt, excluded: current.excluded }))}><RefreshCw size={14} /> 재작성</button></div>
         <div className={`personal-content-editable ${disabled ? "is-locked" : ""}`}><textarea id="personal-content-body" value={local.body} readOnly={disabled} onChange={(event) => change({ body: event.target.value })} />{!disabled && <span className="personal-content-editable-hint" aria-hidden="true"><Pencil size={14} /></span>}</div>
       </section>
     </div>
     {notice && <p className="personal-content-notice" role="alert">{notice}</p>}
     <div className="modal-footer">
-      <button type="button" className="secondary-button" disabled={disabled} onClick={() => { onChange({ excluded: true, reviewed: false, status: "draft" }); onClose(); }}>발송 제외</button>
+      <button type="button" className="secondary-button" disabled={disabled} onClick={() => { onChange({ excluded: true, reviewed: false, status: "draft", scheduledAt: undefined }); onClose(); }}>발송 제외</button>
       <div><button type="button" className="secondary-button" onClick={onClose}>취소</button><button type="button" className="secondary-button" onClick={save}>저장</button><button type="button" className={primary === "review" ? "primary-button" : "secondary-button"} disabled={disabled || local.status === "scheduled"} onClick={review}><Check size={14} /> 검토 완료</button><button type="button" className="secondary-button" disabled={disabled || !local.reviewed || Boolean(blockedBy)} onClick={() => setScheduling(true)}>예약 발송</button><button type="button" className={primary === "send" ? "primary-button" : "secondary-button"} disabled={disabled || !local.reviewed || Boolean(blockedBy)} onClick={sendNow}><Send size={14} /> 지금 발송</button></div>
     </div>
     {scheduling && <ScheduleDialog today={today} initial={local.scheduledAt} onClose={() => setScheduling(false)} onConfirm={schedule} />}
