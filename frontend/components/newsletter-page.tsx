@@ -3,6 +3,7 @@
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CalendarCheck, ChevronLeft, ChevronRight, GripVertical, Plus, RotateCcw, Search, Send, Trash2, X } from "lucide-react";
+import { Toast } from "@/components/toast";
 import { EmptyState } from "@/components/empty-state";
 import { StatusText } from "@/components/status-text";
 import { PageHeader } from "@/components/page-header";
@@ -112,7 +113,7 @@ export function NewsletterPage() {
     <NewsletterList records={records} counts={counts} visible={visible} filtered={filtered} query={query} filter={filter} from={from} to={to} page={page} pageSize={pageSize} setQuery={(value) => { setQuery(value); setPage(1); }} setFilter={(value) => { setFilter(value); setPage(1); }} setFrom={(value) => { setFrom(value); setPage(1); }} setTo={(value) => { setTo(value); setPage(1); }} setPage={setPage} setPageSize={(value) => { setPageSize(value); setPage(1); }} onReset={() => { setQuery(""); setFilter("all"); setFrom(""); setTo(""); setPage(1); }} onOpen={open} onDelete={setDeleteTarget} />
     {selected && <NewsletterWizardModal record={selected} onChange={update} onClose={closeWizard} />}
     {preview && createPortal(<MailPreviewModal record={preview} selectedContents={resolveContents(preview)} header={<SentPreviewHeader record={preview} />} emptyMessage={preview.historical && !preview.copyBlocks?.length ? "지난 발송 문안이라 콘텐츠별 소개글이 없어요." : undefined} onClose={() => setPreviewId(null)} />, document.body)}
-    {notice && <div className="newsletter-toast" role="status">{notice}<button type="button" onClick={() => setNotice("")}><X size={14} /></button></div>}
+    {notice && <Toast message={notice} onClose={() => setNotice("")} />}
     {deleteTarget && <DeleteDraftConfirm record={deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={deleteDraft} />}
   </div>;
 }
