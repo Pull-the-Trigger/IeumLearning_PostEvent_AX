@@ -203,8 +203,10 @@ export function EventPerformancePage() {
   return <div className="mail-page event-performance-page">
     {header}
     <section className="mail-card event-performance-head">
-      <EventPicker options={options} selected={event} onSelect={setEventId} />
-      <p className="event-performance-head-meta">개최 {md(event.eventDate)} · 신청 {event.appliedCount}명 · 참석 {event.attendedCount}명</p>
+      <div className="event-performance-head-row">
+        <EventPicker options={options} selected={event} onSelect={setEventId} />
+        <p className="event-performance-head-meta">개최 <b>{md(event.eventDate)}</b> · 신청 <b>{event.appliedCount}명</b> · 참석 <b>{event.attendedCount}명</b></p>
+      </div>
       <div className="event-performance-metric-grid">{metrics.map((metric) => <MetricCard key={metric.label} metric={metric} />)}</div>
     </section>
     <section className="mail-section event-performance-analysis-section"><div className="mail-section-heading"><div><h2>행사 성과 분석</h2><p>현재 연결된 행사 데이터만 사용하여 지표를 계산합니다.</p></div></div><div className="event-performance-analysis-grid">

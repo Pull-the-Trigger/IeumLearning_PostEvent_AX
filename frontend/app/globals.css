@@ -857,8 +857,11 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 
 /* 행사 머리 카드: [행사 이름 ▾] + 개최·신청·참석 한 줄 + 지표 5칸 (숫자는 기본 글자색, 색은 상태 배지에만) */
 .event-performance-head { display: grid; gap: 12px; }
-.event-performance-head .personal-event-head { justify-self: start; max-width: 100%; }
-.event-performance-head-meta { margin: 0; color: var(--muted); font-size: 13px; }
+/* [행사 이름 ▾] 오른쪽 같은 줄에 개최·신청·참석. 좁으면 메타 줄이 통째로 버튼 아래로 (글자 중간에서 안 끊김) */
+.event-performance-page .event-performance-head-row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.event-performance-page .event-performance-head-row .personal-event-head { min-width: 0; max-width: 100%; }
+.event-performance-page .event-performance-head-meta { margin: 0; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.event-performance-page .event-performance-head-meta b { color: var(--text); font-size: 14px; font-weight: 700; }
 .event-performance-metric-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-top: 4px; }
 .event-performance-metric-card .empty-state { padding: 4px 0 0; }
 .event-performance-metric-card { display: flex; min-height: 112px; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px 12px; text-align: center; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); }
