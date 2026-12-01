@@ -61,7 +61,7 @@ function RepliesScreen() {
 
   const header = <PageHeader href="/requests/replies" badge={flow.mode === "sample" ? "예시 데이터" : undefined} actions={<>
     {flow.loadError && <span className="inquiry-load-error" title={`백엔드 연결 실패: ${flow.loadError}`}><StatusText tone="danger">데이터를 불러오지 못했습니다</StatusText><button type="button" className="text-button" onClick={flow.reload}>다시 시도하기</button></span>}
-    <button type="button" className="primary-button" disabled={flow.mode === "loading"} onClick={() => setRegisterOpen(true)}><Plus size={15} /> 문의 등록</button>
+    <button type="button" className="secondary-button" disabled={flow.mode === "loading"} onClick={() => setRegisterOpen(true)}><Plus size={15} /> 문의 등록</button>
   </>} />;
   if (flow.mode === "loading") return <div className="mail-page inquiry-page inquiry-replies-page">{header}<section className="mail-card"><p className="inquiry-note">불러오는 중…</p></section></div>;
 
