@@ -6,6 +6,7 @@
 00 파일의 감사 메일 발송일은 events.thanks_mail_date · thanks_mail_sent 에 저장합니다 (load.py 와 같은 칸).
 """
 import io
+import logging
 import re
 from datetime import date
 from typing import Optional
@@ -13,6 +14,7 @@ from typing import Optional
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
+from backend.app import auto_analysis
 from backend.app import mail_approvals as ma
 from backend.app import uploads as up
 from backend.db import event_data as ed
@@ -20,6 +22,7 @@ from backend.db.conn import today
 from backend.thanks_mail import build_thanks as bt
 
 bp = ed.bp
+log = logging.getLogger(__name__)
 router = APIRouter()
 
 ID_RE = re.compile(r"E\d{2,}")
@@ -82,6 +85,14 @@ def _excluded_warning(event_id):
     return f"{event_id} 는 테스트 행사 번호라 참석 명단 업로드와 감사 메일에서 빠져요."
 
 
+def _refresh_mails():
+    """행사가 바뀌면 맞춤 메일 초안도 다시 맞춤 (백그라운드, 실패해도 행사 저장은 그대로)."""
+    try:
+        auto_analysis.schedule_custom_mails()
+    except Exception:
+        log.exception("맞춤 메일 초안 만들기 시작 실패")
+
+
 @router.post("/events")
 def create_event(body: EventBody):
     sent = body.model_dump(exclude_unset=True)
@@ -101,6 +112,7 @@ def create_event(body: EventBody):
             return eid, ed.upsert_event(con, row, today(), ma.now_str())
 
         eid, kind = up._transaction(con, work)
+        _refresh_mails()
         warnings = [_excluded_warning(eid)] if eid in excluded_ids() else []
         return {"eventId": eid, "created": kind == "new", "warnings": warnings}
     finally:
@@ -187,6 +199,8 @@ def events_file_save(file: UploadFile = File(...)):
                 ed.upsert_event(con, r, t, now)
             return preview
 
-        return up._transaction(con, work)
+        saved = up._transaction(con, work)
+        _refresh_mails()
+        return saved
     finally:
         con.close()

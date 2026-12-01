@@ -45,15 +45,17 @@ DB_PATH=data/processed/new.db uvicorn backend.app.main:app
 - 이미 데이터가 있는 DB에는 실행을 거부합니다. 임시 파일에 만든 뒤 옮기므로 실패하면 아무것도 남지 않습니다.
 - 후속 연락 기록은 행사·명단보다 먼저 들어갈 수 있게 원본 행사 ID(`interactions.source_event_id`)·이름·회사를 저장합니다. 행사 등록·참석 명단 업로드 때 `event_id`와 `email`을 채웁니다 (연결 규칙은 `load.py`와 같음: (행사, 이름, 회사)가 같은 참가자가 1명일 때만).
 - 세팅값 폴더 이전 계획(아직 안 옮김): 원본 중 세팅값(03·04, 지난 호의 근거인 05)만 `data/seed/`로 옮기고 `SEED_DIR` 기본값을 `data/seed`로 바꿉니다. `build_profile.py`·`load.py` 경로를 정리하는 단계에서 같이 합니다.
-- 맞춤 메일·맞춤 콘텐츠는 아직 CSV·`custom_mails.csv`를 읽으므로 이 DB의 데이터를 반영하지 않습니다.
+- 맞춤 메일·맞춤 콘텐츠는 이 DB의 데이터를 읽습니다. 참석 명단·설문·발행 글·후속 연락 기록·행사를 올리면(화면 업로드·행사 등록) 서버가 백그라운드로 맞춤 메일 초안을 맞춥니다 (`backend/custom_mail/generate.py`, 작업 상태는 `analysis_jobs` kind `custom_mails`).
+  새로 생긴 사람·입력이 바뀐 사람만 다시 만들고(AI 문장도 그 사람들만), 승인·예약·발송·제외·직접 편집한 메일은 그대로 둡니다. 같은 파일을 다시 올리면 AI 를 부르지 않습니다. 키가 없으면 기본 문장입니다.
+  지금 DB 에서 한 번 맞추기: `python -m backend.custom_mail.generate --db data/processed/ieum.db`. 예전 `out/custom_mails.csv` 를 한 번 옮기기: `python -m backend.custom_mail.store --db <DB> --import-csv out/custom_mails.csv` (표가 비어 있을 때만).
 
-### API 서버 (데이터 관리·감사 메일 승인·개인 맞춤 메일·개인 맞춤 콘텐츠 화면용): `backend/app/` ← `data/processed/ieum.db`, `out/custom_mails.csv`
+### API 서버 (데이터 관리·감사 메일 승인·개인 맞춤 메일·개인 맞춤 콘텐츠 화면용): `backend/app/` ← `data/processed/ieum.db`
 
 > **현재 로그인·접근 제한 없음. 로컬 개발·시연용이며 서버 배포 전 인증 필요.**
 
 ```bash
 python backend/db/load.py              # DB가 없거나 CSV가 바뀌었으면 먼저
-python backend/custom_mail/build_mails.py  # /personal-mail 용 맞춤 메일 초안 (out/custom_mails.csv, 옵션 없이)
+python -m backend.custom_mail.generate --db data/processed/ieum.db  # /personal-mail 용 맞춤 메일 초안 (custom_mail_rows 표. 업로드하면 서버가 알아서 맞추므로 보통 필요 없음)
 python -m backend.newsletter_keywords --db data/processed/ieum.db --build-simple  # 뉴스레터 키워드 후보 (LLM 안 씀, 표는 처음 조회할 때도 만들어지지만 후보는 이 명령으로 채움)
 uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지: /docs)
 ```
@@ -91,7 +93,7 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 | `GET /thanks/{event_id}/survey-sync` | 설문 응답 시트 연결 상태(시뮬레이션): `connected`, `sheetUrl`, `connectedAt`, `lastSyncedAt`, `lastNewCount`, `responseCount`(기준일까지), `source: "simulation"` |
 | `POST /thanks/{event_id}/survey-sync` | 본문 `{connected, sheetUrl?}`. 연결이면 `sheetUrl` 필수(http/https, 공백·`@` 없음) |
 | `POST /thanks/{event_id}/survey-sync/pull` | 동기화(화면의 [동기화] 버튼): 원본 `data/raw/02_만족도설문_문항과응답.xlsx`에서 그 행사·응답일 ≤ 기준일 중 아직 없는 응답만 추가 → 초안 맞춤. 응답 `newResponses`, `linkedAttendees`(새 응답 중 그 행사 참석자 이메일), `surveyAskRemoved`, `invalidatedCount`, `draftsFrozen`, `lastSyncedAt`, `responseCount`, `status`. 연결 안 됨·행사 전 409 |
-| `/personal-mail` | 맞춤 메일 화면 (`backend/app/personal_mail.py`). 받는 사람 = DB 참석 명단 ⋈ `out/custom_mails.csv`, 상태 = `personal_mail_drafts`. `GET /personal-mail`(행사 요약) · `GET /personal-mail/{id}`(받는 사람·초안·근거·이력) · 승인 · 선택 승인 · 승인 취소 · 제외 · 편집 · 초안 복원 · 요청함 연결 · 지금/예약 발송 · 예약 취소. 경로·입출력은 [docs/personal-mail.md](../docs/personal-mail.md) |
+| `/personal-mail` | 맞춤 메일 화면 (`backend/app/personal_mail.py`). 받는 사람 = DB 참석 명단 ⋈ `custom_mail_rows`(맞춤 메일 초안), 상태 = `personal_mail_drafts`. `GET /personal-mail`(행사 요약) · `GET /personal-mail/{id}`(받는 사람·초안·근거·이력) · 승인 · 선택 승인 · 승인 취소 · 제외 · 편집 · 초안 복원 · 요청함 연결 · 지금/예약 발송 · 예약 취소. 경로·입출력은 [docs/personal-mail.md](../docs/personal-mail.md) |
 | `/personal-content` | 개인 맞춤 콘텐츠 화면: 발행 글마다 추천 고객. R01 질문·R04 교류·R02 관심 주제·R06 불참 신청자 후기는 마케팅 발송, R03 도입 검토는 영업 담당 전달, R05 직무는 글 고를 때만. 수신 동의자만, 맞춤 메일에서 보낸 글 제외, 2주에 1편은 화면에서 보낼 때 막음 (`backend/app/personal_content.py`) |
 | `/personal-content/drafts` | 맞춤 콘텐츠 메일 초안 저장 (`backend/app/personal_content_drafts.py`, `content_mail_drafts` 표). `GET`(전체 초안 `items`) · `PUT /{recommendationId}`(ContentMailDraft 한 건) · `PUT`(본문 `{drafts: []}`, 일괄 생성용, 한 트랜잭션. `?legacy=true`는 브라우저에 남은 초안 옮기기: DB에 없는 것만 넣고 발송·예약 시각 유지). `updatedAt`과 `sentAt`(발송 완료로 바뀔 때)은 서버가 기준일 + 실제 시각으로 정함. 기준일 이전 예약 422, 발송 완료를 다른 상태로 되돌리면 409 |
 | `/newsletters` | 뉴스레터 저장 (`backend/app/newsletters.py`, `newsletters` 표). `GET /newsletters`(목록 요약, record 제외) · `GET /newsletters/{id}`(NewsletterRecord 통째) · `POST /newsletters`(빈 초안, 본문 `{record}`를 주면 그 초안. 같은 id 409) · `PUT /newsletters/{id}`(record 통째 저장, 지난 호·발송 완료 409) · `DELETE /newsletters/{id}`(작성 대기 초안만, 아니면 409). `createdAt`·`updatedAt`은 기준일, `sentAt`·`reviewRequestedAt`은 저장할 때 서버가 기준일 + 실제 시각으로 정함(화면이 보낸 값은 무시). 만든 지 하루가 지난 빈 초안은 `GET /newsletters` 때 지움, `recipient_count`는 저장할 때 `/newsletter/audience/preview`와 같은 함수로 계산(지난 호 NULL). 지난 호(5·6월호)는 서버 시작 때 넣음 |
@@ -171,6 +173,7 @@ python backend/pre_question/plan_followups.py [--out out/followup_plan]
 ```
 
 ### 4. 맞춤 메일 + 영업 전달: `backend/custom_mail/` → `out/custom_mails.csv`, `out/sales_handoff.csv`
+> 아래는 파일(`data/processed/*.csv`)로 만드는 원본 실행입니다 (`out/sales_handoff.csv` 는 여기서만 만들어짐). 화면에서 쓰는 초안은 `generate.py` 가 같은 규칙(`build_mails.py`)으로 DB 에서 만들어 `custom_mail_rows` 에 저장합니다.
 ```bash
 python backend/custom_mail/build_mails.py                   # 메일 보내는 날까지 발행된 글만 사용 (실제 상황)
 python backend/custom_mail/build_mails.py --as-of today     # 지금 있는 글 전부 사용 (다음 행사 시연용)

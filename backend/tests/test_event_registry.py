@@ -9,6 +9,8 @@ from unittest import mock
 import pandas as pd
 from fastapi import HTTPException, UploadFile
 
+from backend.app import auto_analysis
+from backend.custom_mail import generate
 from backend.app import event_registry as reg
 from backend.db.conn import connect
 from backend.db.event_data import SCHEMA_PATH, ensure_schema
@@ -31,6 +33,10 @@ class EventRegistryTest(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"DB_PATH": str(Path(folder.name) / "test.db"), "DEMO_TODAY": "2026-09-17"})
         env.start()
         self.addCleanup(env.stop)
+        ai = mock.patch.object(generate, "ai_available", return_value=False)   # 업로드 뒤 맞춤 메일 초안에 실제 AI 를 부르지 않음
+        ai.start()
+        self.addCleanup(ai.stop)
+        self.addCleanup(auto_analysis.wait_idle)
         con = connect()
         con.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
         ensure_schema(con)

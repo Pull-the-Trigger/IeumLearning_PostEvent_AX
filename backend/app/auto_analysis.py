@@ -3,6 +3,8 @@
 업로드 저장이 커밋된 뒤에 부릅니다. 분석이 실패해도 업로드는 저장된 채로 두고 결과에 "자동 분석 실패: …" 한 줄만 남깁니다.
 - 사전 질문 분류(규칙, question_analysis): 빠르므로 요청 안에서 바로 실행
 - 뉴스레터 키워드 후보 다시 만들기(AI 없음, newsletter_keyword_simple): 백그라운드. 돌고 있는 동안 온 요청은 끝난 뒤 한 번으로 합침
+- 맞춤 메일 초안 만들기(backend/custom_mail/generate.py): 백그라운드, 같은 방식. 새로 생기거나 입력이 바뀐 사람만 AI 문장을 만들고
+  승인·예약·발송·제외·직접 편집한 메일은 그대로 둠
 - 설문 희망 주제 분석(AI, survey_analysis): 화면에서 눌렀을 때만, 그 행사만 백그라운드
 백그라운드 작업 상태는 analysis_jobs 표에 남깁니다. 서버가 다시 시작되면 남은 running 은 failed 가 됩니다.
 """
@@ -13,6 +15,7 @@ import uuid
 
 from fastapi import APIRouter, HTTPException
 
+from backend.custom_mail import generate
 from backend.db.conn import connect, db_path, now, read_env
 from backend.newsletter_keyword_simple import build as build_keywords
 from backend.question_analysis import run as questions
@@ -23,7 +26,7 @@ log = logging.getLogger(__name__)
 NO_KEY_MESSAGE = "AI 분석을 쓰려면 OpenAI 키가 필요해요"
 
 _lock = threading.Lock()
-_keyword_workers = {}   # DB 경로 → 도는 중에 새 요청이 왔는지
+_keyword_workers = {}   # (DB 경로, 작업 종류) → 도는 중에 새 요청이 왔는지
 _threads = set()
 
 
@@ -84,38 +87,47 @@ def fail_stale_jobs():
         con.close()
 
 
-# ---- 뉴스레터 키워드 후보 ----
+# ---- 백그라운드 작업 (키워드 후보 · 맞춤 메일 초안) ----
 
-def _keyword_worker(path, job_id):
+def _worker(path, kind, job_id, build, summarize):
     while True:
         try:
             try:
-                result = build_keywords(path)
-                _finish_job(path, job_id, "completed", {"activeCount": result["active_count"]})
+                result = build(path)
+                _finish_job(path, job_id, "completed", summarize(result))
             except Exception as e:
-                log.exception("뉴스레터 키워드 후보 만들기 실패")
+                log.exception("백그라운드 작업 실패: %s", kind)
                 _finish_job(path, job_id, "failed", error=str(e)[:500])
             with _lock:
-                if not _keyword_workers[path]:
-                    del _keyword_workers[path]
+                if not _keyword_workers[(path, kind)]:
+                    del _keyword_workers[(path, kind)]
                     return
-                _keyword_workers[path] = False
-                job_id = _start_job(path, "keywords")
+                _keyword_workers[(path, kind)] = False
+                job_id = _start_job(path, kind)
         except Exception:
             with _lock:
-                _keyword_workers.pop(path, None)
+                _keyword_workers.pop((path, kind), None)
             raise
 
 
-def schedule_keywords():
+def _schedule(kind, build, summarize):
     path = str(db_path())
     with _lock:
-        if path in _keyword_workers:
-            _keyword_workers[path] = True
+        if (path, kind) in _keyword_workers:
+            _keyword_workers[(path, kind)] = True
             return
-        job_id = _start_job(path, "keywords")
-        _keyword_workers[path] = False
-        _spawn(_keyword_worker, path, job_id)
+        job_id = _start_job(path, kind)
+        _keyword_workers[(path, kind)] = False
+        _spawn(_worker, path, kind, job_id, build, summarize)
+
+
+def schedule_keywords():
+    _schedule("keywords", lambda path: build_keywords(path), lambda result: {"activeCount": result["active_count"]})
+
+
+def schedule_custom_mails():
+    """업로드·등록 뒤 맞춤 메일 초안을 DB 기준으로 맞춤 (돌고 있으면 끝난 뒤 한 번 더)."""
+    _schedule("custom_mails", lambda path: generate.run(path), lambda result: result)
 
 
 # ---- 업로드 뒤 ----
@@ -129,16 +141,20 @@ def _question_line(event_id):
     return f"사전 질문 {total - unclassified}건 분류함{tail}."
 
 
-def after_save(questions_event_id=None):
+def after_save(questions_event_id=None, keywords=True):
     """업로드 저장 뒤 자동 분석. 예외를 밖으로 내지 않음. {"lines": [...], "failed": bool}."""
     steps = [lambda: _question_line(questions_event_id)] if questions_event_id else []
 
-    def keywords():
+    def keyword_candidates():
         schedule_keywords()
         return "뉴스레터 키워드 후보를 다시 만드는 중이에요."
 
+    def custom_mails():
+        schedule_custom_mails()
+        return "맞춤 메일 초안을 만드는 중이에요."
+
     lines, failed = [], False
-    for step in [*steps, keywords]:
+    for step in [*steps, *([keyword_candidates] if keywords else []), custom_mails]:
         try:
             lines.append(step())
         except Exception as e:

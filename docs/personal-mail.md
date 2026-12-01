@@ -1,7 +1,7 @@
 # 맞춤 메일 화면 (`/follow-up/personal-mail`)
 
 담당: 나혜 · 행사 뒤 질문·설문 응답이 있는 참가자에게 보낼 맞춤 메일을 확인하고 승인·발송(시뮬레이션)합니다.
-초안 문장은 소민 님 `backend/custom_mail`이 만든 `out/custom_mails.csv`를 그대로 씁니다 (초안 규칙은 [custom-mail.md](custom-mail.md)).
+초안 문장은 소민 님 `backend/custom_mail` 규칙(`build_mails.py`)으로 DB 기준으로 만들어 둔 `custom_mail_rows` 표를 그대로 씁니다 (초안 규칙은 [custom-mail.md](custom-mail.md)).
 CSV는 옵션 없이 `python backend/custom_mail/build_mails.py`로 만듭니다. `--include-drafts`는 검수 전 답변을 미리 보는 용도(시연·발송용 아님)입니다.
 
 ## 하는 일
@@ -14,7 +14,7 @@ CSV는 옵션 없이 `python backend/custom_mail/build_mails.py`로 만듭니다
 
 | 구분 | 곳 | 내용 |
 |---|---|---|
-| 초안 | `out/custom_mails.csv` | 제목·본문·답변 방식(`branch`)·승인 방식(`approval`)·추천 글·담당자·약속 날짜·경고. 이 화면은 고치지 않음 |
+| 초안 | `custom_mail_rows` 표 (`backend/custom_mail/generate.py`) | 제목·본문·답변 방식(`branch`)·승인 방식(`approval`)·추천 글·담당자·약속 날짜·경고. 이 화면은 고치지 않음 |
 | 받는 사람 | DB `participation` (`attended='Y'`) + `event_uploads` | 감사 메일에서 업로드한 참석 명단 |
 | 근거 | DB `participation`·`interactions`·`surveys`·`contents` | 아래 "근거 데이터" |
 | 상태 | DB `personal_mail_drafts` (새 표) | 승인·제외·직접 고친 제목/본문·요청함 연결·예약·발송 |
@@ -182,4 +182,4 @@ DB에 있으면 DB, DB 표를 읽지 못할 때만 `data/processed/profiles.json
 
 ## 알려진 한계
 
-- **근거 상자와 본문이 어긋날 수 있음**: 근거 상자의 설문 응답은 DB(`surveys`)에서 그때그때 읽지만, 메일 본문은 `out/custom_mails.csv`(만들 때의 설문 응답 기준)에서 읽습니다. 설문 시트 동기화·재업로드로 새 설문 응답이 들어오면 근거 상자에는 보이는데 본문에는 반영되지 않습니다. → 다음 작업(바뀐 사람만 초안 다시 만들기)에서 해결합니다.
+- **근거 상자와 본문이 어긋날 수 있음**: 근거 상자의 설문 응답은 DB(`surveys`)에서 그때그때 읽지만, 메일 본문은 `custom_mail_rows`(만들 때의 설문 응답 기준)에서 읽습니다. 업로드·설문 가져오기 뒤에는 서버가 백그라운드로 바뀐 사람의 초안만 다시 만들기 때문에 잠깐(AI 문장을 만드는 동안) 어긋날 수 있습니다. 승인·예약·발송·제외·직접 편집한 메일은 다시 만들지 않으므로 입력이 바뀌어도 문장이 그대로입니다.

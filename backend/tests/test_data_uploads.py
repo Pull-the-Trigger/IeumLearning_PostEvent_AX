@@ -9,6 +9,7 @@ from unittest import mock
 import pandas as pd
 from fastapi import HTTPException, UploadFile
 
+from backend.custom_mail import generate
 from backend.app import auto_analysis
 from backend.app import data_uploads as du
 from backend.db.conn import connect
@@ -34,6 +35,9 @@ class DataUploadTest(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"DB_PATH": str(Path(folder.name) / "test.db"), "DEMO_TODAY": "2026-09-17"})
         env.start()
         self.addCleanup(env.stop)
+        ai = mock.patch.object(generate, "ai_available", return_value=False)   # 업로드 뒤 맞춤 메일 초안에 실제 AI 를 부르지 않음
+        ai.start()
+        self.addCleanup(ai.stop)
         self.addCleanup(auto_analysis.wait_idle)  # 발행 글 저장 뒤 키워드 후보를 백그라운드로 만듦
         con = connect()
         con.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))

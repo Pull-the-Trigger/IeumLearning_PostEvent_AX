@@ -663,7 +663,7 @@ CREATE INDEX IF NOT EXISTS idx_content_mail_drafts_email ON content_mail_drafts 
 -- 백그라운드 분석 작업 상태 (backend/app/auto_analysis.py). load.py 는 이 표를 비우지 않음, 외래 키 없음
 CREATE TABLE IF NOT EXISTS analysis_jobs (
     job_id          TEXT PRIMARY KEY,
-    kind            TEXT NOT NULL CHECK (kind IN ('keywords', 'survey_ai')),  -- 키워드 후보 / 설문 AI 분석
+    kind            TEXT NOT NULL CHECK (kind IN ('keywords', 'survey_ai', 'custom_mails')),  -- 키워드 후보 / 설문 AI 분석 / 맞춤 메일 초안
     event_id        TEXT,                                                     -- survey_ai 만
     status          TEXT NOT NULL CHECK (status IN ('running', 'completed', 'failed')),
     requested_count INTEGER NOT NULL DEFAULT 0,

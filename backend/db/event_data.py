@@ -430,6 +430,26 @@ def _widen_closure_kind(con):
         raise
 
 
+def _widen_analysis_jobs(con):
+    """analysis_jobs.kind CHECK 에 'custom_mails'(맞춤 메일 초안 만들기)가 없으면 표를 한 번 다시 만듦 (행은 그대로)."""
+    sql = con.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'analysis_jobs'").fetchone()
+    if sql is None or "'custom_mails'" in sql[0]:
+        return
+    create = next(s for s in analysis_schema_statements() if "CREATE TABLE IF NOT EXISTS analysis_jobs (" in s)
+    cols = ", ".join(r[1] for r in con.execute("PRAGMA table_info(analysis_jobs)"))
+    con.commit()
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        con.execute(create.replace("IF NOT EXISTS analysis_jobs", "analysis_jobs_new", 1))
+        con.execute(f"INSERT INTO analysis_jobs_new ({cols}) SELECT {cols} FROM analysis_jobs")
+        con.execute("DROP TABLE analysis_jobs")
+        con.execute("ALTER TABLE analysis_jobs_new RENAME TO analysis_jobs")
+        con.execute("COMMIT")
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+
+
 def _review_all_direct(con):
     """규칙 변경(모든 부서 회신이면 처리 방식 상관없이 검토 대기) 전 데이터 맞추기: 활성 요청이 전부 회신 완료 +
     모두 직접 연락(메일 답변 필요 없음) + 아직 안 끝냄인데 부서 확인중에 남은 문의 → 검토 대기. department 만 보므로 여러 번 불러도 됨."""
@@ -456,6 +476,7 @@ def ensure_schema(con):
     if "events" in tables:
         for statement in analysis_schema_statements():
             con.execute(statement)
+        _widen_analysis_jobs(con)
         from backend.app.newsletters import seed_history
         seed_history(con)
     if "interactions" in tables:

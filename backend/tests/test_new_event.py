@@ -8,6 +8,7 @@ from unittest import mock
 
 from fastapi import HTTPException
 
+from backend.custom_mail import generate
 from backend.app import auto_analysis, event_registry, personal_mail, thanks, uploads
 from backend.db import event_data as ed
 from backend.db.conn import connect, now, today
@@ -21,6 +22,9 @@ class NewEventTest(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"DB_PATH": str(Path(folder.name) / "test.db"), "DEMO_TODAY": "2026-09-17"})
         env.start()
         self.addCleanup(env.stop)
+        ai = mock.patch.object(generate, "ai_available", return_value=False)   # 업로드 뒤 맞춤 메일 초안에 실제 AI 를 부르지 않음
+        ai.start()
+        self.addCleanup(ai.stop)
         self.addCleanup(auto_analysis.wait_idle)
         con = connect()
         con.executescript(ed.SCHEMA_PATH.read_text(encoding="utf-8"))

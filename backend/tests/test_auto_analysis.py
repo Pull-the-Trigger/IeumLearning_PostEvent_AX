@@ -11,6 +11,7 @@ from unittest import mock
 import pandas as pd
 from fastapi import HTTPException, UploadFile
 
+from backend.custom_mail import generate
 from backend.app import auto_analysis as auto
 from backend.db.conn import connect
 from backend.db.event_data import SCHEMA_PATH, ensure_schema
@@ -40,6 +41,9 @@ class Base(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"DB_PATH": str(Path(folder.name) / "test.db"), "DEMO_TODAY": "2026-09-17"})
         env.start()
         self.addCleanup(env.stop)
+        ai = mock.patch.object(generate, "ai_available", return_value=False)   # 업로드 뒤 맞춤 메일 초안에 실제 AI 를 부르지 않음
+        ai.start()
+        self.addCleanup(ai.stop)
         self.addCleanup(auto.wait_idle)
         con = connect()
         con.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
@@ -75,7 +79,9 @@ class UploadTest(Base):
         self.assertEqual(saved["autoAnalysis"]["lines"][0], "사전 질문 1건 분류함 (분류 못 함 1건).")
         self.assertFalse(saved["autoAnalysis"]["failed"])
         self.assertEqual(self.rows("SELECT COUNT(*) FROM question_analysis_items"), [(2,)])
-        self.assertEqual(self.rows("SELECT kind, status FROM analysis_jobs"), [("keywords", "completed")])
+        self.assertEqual(saved["autoAnalysis"]["lines"][1:], ["뉴스레터 키워드 후보를 다시 만드는 중이에요.", "맞춤 메일 초안을 만드는 중이에요."])
+        self.assertEqual(self.rows("SELECT kind, status FROM analysis_jobs ORDER BY rowid"),
+                         [("keywords", "completed"), ("custom_mails", "completed")])
         self.assertGreater(self.rows("SELECT COUNT(*) FROM newsletter_keyword_candidates")[0][0], 0)
 
     def test_upload_stays_saved_when_analysis_fails(self):
@@ -96,6 +102,28 @@ class UploadTest(Base):
             questions.analyze(event_id="E08")
         self.assertIn(("failed", "classification failed"), self.rows("SELECT status, error FROM question_analysis_runs"))
 
+    def test_upload_stays_saved_when_custom_mail_generation_fails(self):
+        with mock.patch.object(generate, "run", side_effect=RuntimeError("boom")):
+            saved = self.upload()
+            auto.wait_idle()
+        self.assertFalse(saved["autoAnalysis"]["failed"])
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM participation"), [(2,)])
+        self.assertEqual(self.rows("SELECT status, error FROM analysis_jobs WHERE kind = 'custom_mails'"), [("failed", "boom")])
+
+    def test_old_analysis_jobs_table_accepts_custom_mails(self):
+        con = connect()
+        con.execute("DROP TABLE analysis_jobs")
+        con.execute("CREATE TABLE analysis_jobs (job_id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('keywords', 'survey_ai')),"
+                    " event_id TEXT, status TEXT NOT NULL, requested_count INTEGER NOT NULL DEFAULT 0, result_json TEXT, error TEXT,"
+                    " started_at TEXT NOT NULL, completed_at TEXT)")
+        con.execute("INSERT INTO analysis_jobs (job_id, kind, status, started_at) VALUES ('j1', 'keywords', 'completed', 'x')")
+        con.commit()
+        ensure_schema(con)
+        con.execute("INSERT INTO analysis_jobs (job_id, kind, status, started_at) VALUES ('j2', 'custom_mails', 'running', 'x')")
+        self.assertEqual([tuple(r) for r in con.execute("SELECT job_id, kind FROM analysis_jobs ORDER BY job_id")],
+                         [("j1", "keywords"), ("j2", "custom_mails")])
+        con.close()
+
     def test_keyword_requests_while_running_are_merged(self):
         release, calls = threading.Event(), []
 
@@ -110,7 +138,7 @@ class UploadTest(Base):
             release.set()
             auto.wait_idle()
         self.assertEqual(len(calls), 2)
-        self.assertEqual(self.rows("SELECT status FROM analysis_jobs"), [("completed",), ("completed",)])
+        self.assertEqual(self.rows("SELECT status FROM analysis_jobs WHERE kind = 'keywords'"), [("completed",), ("completed",)])
 
 
 class SurveyAnalysisTest(Base):

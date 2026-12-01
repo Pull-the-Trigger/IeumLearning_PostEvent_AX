@@ -8,8 +8,9 @@ AI 는 필요한 사람에게만 부릅니다.
   질문 사전에 없는 질문의 AI 분류·글 고르기 결과는 custom_mail_ai_cache 에 두고 다시 씀
 키가 없으면 build_mails 처럼 기본 문장입니다. 나중에 키를 넣어도 입력이 같으면 다시 만들지 않습니다.
 
-손댄 메일은 문장을 바꾸거나 지우지 않습니다 (frozen): 승인·예약·발송·제외·직접 편집,
-그리고 기존 발송 기록으로 발송 완료인 행사의 이미 있는 초안. 요청함 설정만 바꾼 메일은 손대지 않은 것으로 봅니다.
+손댄 메일은 문장을 바꾸거나 지우지 않습니다 (frozen): personal_mail_drafts 에 승인·예약·발송·제외·직접 편집이 기록된 메일.
+요청함 설정만 바꾼 메일은 손대지 않은 것으로 봅니다. '기존 발송 기록' 행사(event_mail_settings.personal_mail_record_sent)는
+실제로 보낸 문장이 DB 에 없는 시연용 가정이라 따로 동결하지 않고, 입력이 바뀌면 다른 행사처럼 다시 만듭니다.
 """
 import argparse
 import contextlib
@@ -23,7 +24,7 @@ from pathlib import Path
 
 from backend.custom_mail import store
 from backend.db import live_inputs
-from backend.db.conn import ROOT, connect, db_path, now, read_env, today
+from backend.db.conn import ROOT, connect, db_path, now, read_env
 from backend.db.event_data import ensure_schema
 
 INPUT_TABLES = ("events", "participation", "surveys", "interactions", "contents")
@@ -164,18 +165,13 @@ class _Build:
         return (row["branch"], self.writer.title_group(row["title"]), row["pre_question"], row["article"].split(" ")[0])
 
 
-def _frozen_keys(con, stored):
+def _frozen_keys(con):
     """다시 만들거나 지우면 안 되는 (event_id, email)."""
-    from backend.app import personal_mail as pm
-
     frozen = set()
     for r in con.execute("SELECT * FROM personal_mail_drafts"):
         if (r["status"] != "review" or r["sent_at"] or r["scheduled_at"] or r["approved"] or r["excluded"]
                 or r["subject_edited"] is not None or r["body_edited"] is not None):
             frozen.add((r["event_id"], r["email"]))
-    t = today()
-    done = {ev["event_id"] for ev in pm._events(con) if pm._record_day(con, ev, t)}
-    frozen |= {key for key in stored if key[0] in done}
     return frozen
 
 
@@ -206,7 +202,7 @@ def _run(path, folder, adopt_only):
         ensure_schema(con)
         attended = _write_inputs(con, folder)
         cache = {(r["kind"], r["key"]): json.loads(r["value_json"]) for r in con.execute("SELECT * FROM custom_mail_ai_cache")}
-        stored, frozen = _stored(con), _frozen_keys(con, _stored(con))
+        stored, frozen = _stored(con), _frozen_keys(con)
         topics = {r["content_id"]: r["topic"] for r in live_inputs.rows(con, "contents")}
     finally:
         con.close()
@@ -236,7 +232,7 @@ def _run(path, folder, adopt_only):
                 con.execute("INSERT OR REPLACE INTO custom_mail_ai_cache (kind, key, value_json, created_at)"
                             " VALUES (?, ?, ?, ?)", [kind, key, json.dumps(value, ensure_ascii=False), stamp])
             stored = _stored(con)
-            frozen = _frozen_keys(con, stored)   # 만드는 동안 승인·편집했을 수 있어 다시 확인
+            frozen = _frozen_keys(con)   # 만드는 동안 승인·편집했을 수 있어 다시 확인
             for key, digest in digests.items():
                 old = stored.get(key)
                 if old is not None and old[1] is None:

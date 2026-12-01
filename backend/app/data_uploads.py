@@ -144,4 +144,5 @@ def interactions_preview(file: UploadFile = File(...)):
 
 @router.post("/interactions/upload")
 def interactions_save(file: UploadFile = File(...)):
-    return _run_save(_analyze_interactions, ed.upsert_interactions, file)
+    saved = _run_save(_analyze_interactions, ed.upsert_interactions, file)
+    return {**saved, "autoAnalysis": auto_analysis.after_save(keywords=False)}
