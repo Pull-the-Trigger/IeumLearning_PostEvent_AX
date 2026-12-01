@@ -544,8 +544,8 @@ CREATE TABLE IF NOT EXISTS inquiries (
     draft_attachments      TEXT NOT NULL DEFAULT '[]',                      -- JSON [{id, name, size}] (파일 이름·크기만, 실제 업로드 없음)
     status                 TEXT NOT NULL DEFAULT 'answer_pending'
                            CHECK (status IN ('answer_pending', 'review', 'department', 'answered', 'no_reply')),
-                           -- 답변 대기 / 검토 대기 / 부서 확인중 / 답변 완료 / 답변 불필요
-    revision_note          TEXT,                                            -- 수정 요청 메모 (검토 요청하면 지움)
+                           -- 미확인 / 검토 대기 / 부서 확인중 / 답변 완료 / 답변 불필요
+    revision_note          TEXT,                                            -- 안 씀 (revision_at 도). 예전 DB 와 맞추려고 남김
     revision_at            TEXT,
     interim_sent_at        TEXT,                                            -- 중간 답변 보낸 시각 (한 번만)
     answered_at            TEXT,                                            -- 승인 후 발송 시각 (발송 시뮬레이션)

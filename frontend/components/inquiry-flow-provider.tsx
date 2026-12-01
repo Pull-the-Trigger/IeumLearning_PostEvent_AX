@@ -34,10 +34,8 @@ type Flow = {
   closeCase: (caseId: string) => void;
   markNoReply: (inquiryId: string) => void;
   saveDraft: (inquiryId: string, text: string, attachments: Attachment[]) => void;
-  /** [검토 요청] 답변 대기 → 검토 대기 (수정 요청 메모는 지움) */
+  /** [검토 요청] 미확인 → 검토 대기 */
   requestReview: (inquiryId: string, text: string, attachments: Attachment[]) => void;
-  /** [수정 요청] 검토 대기 → 답변 대기 + 메모 */
-  requestRevision: (inquiryId: string, note: string) => void;
   sendAnswer: (inquiryId: string, text: string, attachments: Attachment[]) => void;
 };
 
@@ -116,7 +114,7 @@ export function InquiryFlowProvider({ children }: { children: React.ReactNode })
     reflectCase: (caseId) => {
       const caseRequests = requests.filter((item) => item.caseId === caseId);
       const notes = activeRequests(caseRequests).flatMap((item) => item.reply?.mode === "direct" ? [directNote(item.department, item.reply)] : []);
-      // 상태는 그대로 (검토 대기 / 답변 대기), 초안만 정식 답변으로
+      // 상태는 그대로 (검토 대기 / 미확인), 초안만 정식 답변으로
       patchInquiry(caseId, (item) => ({ ...item, draft: finalDraft(item, caseRequests), directNotes: notes.length ? notes : undefined }));
       setClosures((map) => ({ ...map, [caseId]: { kind: "reflected", at: INQUIRY_TODAY } }));
     },
@@ -131,11 +129,10 @@ export function InquiryFlowProvider({ children }: { children: React.ReactNode })
 
     saveDraft: (inquiryId, text, attachments) => patchInquiry(inquiryId, (item) => ({ ...item, draft: text, draftAttachments: attachments })),
 
-    requestReview: (inquiryId, text, attachments) => patchInquiry(inquiryId, (item) => ({ ...item, draft: text, draftAttachments: attachments, status: "review", revisionNote: undefined })),
+    requestReview: (inquiryId, text, attachments) => patchInquiry(inquiryId, (item) => ({ ...item, draft: text, draftAttachments: attachments, status: "review" })),
 
-    requestRevision: (inquiryId, note) => patchInquiry(inquiryId, (item) => ({ ...item, status: "answer_pending", revisionNote: { note: note.trim(), at: INQUIRY_TODAY } })),
 
-    sendAnswer: (inquiryId, text, attachments) => patchInquiry(inquiryId, (item) => ({ ...item, draft: text, draftAttachments: attachments, status: "answered", revisionNote: undefined, messages: [...item.messages, { id: `${item.id}-out-${item.messages.length}`, at: nowAt(), direction: "outbound", kind: "답변", subject: item.subject.startsWith("RE:") ? item.subject : `RE: ${item.subject}`, body: text, attachments: attachments.length ? attachments : undefined }] })),
+    sendAnswer: (inquiryId, text, attachments) => patchInquiry(inquiryId, (item) => ({ ...item, draft: text, draftAttachments: attachments, status: "answered", messages: [...item.messages, { id: `${item.id}-out-${item.messages.length}`, at: nowAt(), direction: "outbound", kind: "답변", subject: item.subject.startsWith("RE:") ? item.subject : `RE: ${item.subject}`, body: text, attachments: attachments.length ? attachments : undefined }] })),
   }), [inquiries, requests, closures, subjectOf, inquiryOf, requestsOf, patchInquiry]);
 
   return <FlowContext.Provider value={value}>{children}</FlowContext.Provider>;

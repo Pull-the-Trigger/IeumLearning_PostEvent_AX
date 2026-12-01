@@ -6,7 +6,7 @@
 - 분류 결과는 out/reply_results.json 만 읽는다 (backend/reply_classifier/classify_replies.py 결과). AI 를 다시 부르지 않는다.
 - 회신 원본(event_id·in_reply_to·제목·본문)은 data/test/test_replies.json. 원본 파일은 바꾸지 않는다.
 - 같은 회신은 두 번 안 들어간다 (inquiries.source_reply_id). 몇 번 돌려도 된다.
-- 받은 날짜: 기준일(today()) 이전, 그 회신이 답하는 메일이 나간 뒤. 답변 대기 건은 기한 지남·답변 늦음·기한 전이
+- 받은 날짜: 기준일(today()) 이전, 그 회신이 답하는 메일이 나간 뒤. 미확인 건은 기한 지남·답변 늦음·기한 전이
   골고루 나오게 돌려 가며 배정한다 (회신 ID 로 정해서 다시 돌려도 같은 값).
 - 답하는 메일이 기준일까지 안 나갔으면(예: 기준일 뒤 행사) 건너뛴다. 기준일을 바꿔 다시 돌리면 그때 들어간다.
 - 쓰는 DB: backend.db.conn.connect() (DB_PATH). 설정: backend/inquiry/import_config.json
@@ -269,13 +269,13 @@ def run(results_path=DEFAULT_RESULTS, replies_path=DEFAULT_REPLIES, dry_run=Fals
     for rid, evid, channel, mail_day, received, category, status, bucket, source in added:
         badge = label[bucket] if status == "answer_pending" else "-"
         log(f"  + {rid} {evid} {channel:5} 메일 {mail_day.isoformat()[5:]} → 받음 {received[5:]}  "
-            f"{category:6} {'답변 대기' if status == 'answer_pending' else '답변 불필요'}  {badge}  ({source})")
+            f"{category:6} {'미확인' if status == 'answer_pending' else '답변 불필요'}  {badge}  ({source})")
     for rid, why in skipped:
         log(f"  - {rid} 건너뜀: {why}")
     pending = [a for a in added if a[6] == "answer_pending"]
-    log(f"추가 {len(added)}건 (답변 대기 {len(pending)} · 답변 불필요 {len(added) - len(pending)}), 건너뜀 {len(skipped)}건")
+    log(f"추가 {len(added)}건 (미확인 {len(pending)} · 답변 불필요 {len(added) - len(pending)}), 건너뜀 {len(skipped)}건")
     if pending:
-        log("답변 대기 기한: " + ", ".join(f"{label[b]} {sum(a[7] == b for a in pending)}" for b in BUCKETS))
+        log("미확인 기한: " + ", ".join(f"{label[b]} {sum(a[7] == b for a in pending)}" for b in BUCKETS))
     return added, skipped
 
 

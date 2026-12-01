@@ -43,8 +43,8 @@ export const SIGNATURE = "이음러닝 마케팅본부장 드림";
 // ---------------------------------------------------------------------------
 
 export type InquiryStatus = "answer_pending" | "review" | "department" | "answered" | "no_reply";
-export const INQUIRY_STATUS_ORDER: InquiryStatus[] = ["answer_pending", "review", "department", "answered", "no_reply"];
-export const INQUIRY_STATUS_LABEL: Record<InquiryStatus, string> = { answer_pending: "답변 대기", review: "검토 대기", department: "부서 확인중", answered: "답변 완료", no_reply: "답변 불필요" };
+export const INQUIRY_STATUS_ORDER: InquiryStatus[] = ["answer_pending", "department", "review", "answered", "no_reply"];
+export const INQUIRY_STATUS_LABEL: Record<InquiryStatus, string> = { answer_pending: "미확인", review: "검토 대기", department: "부서 확인중", answered: "답변 완료", no_reply: "답변 불필요" };
 export const INQUIRY_STATUS_TONE: Record<InquiryStatus, StatusTone> = { answer_pending: "warning", review: "pending", department: "muted", answered: "complete", no_reply: "muted" };
 
 export const INQUIRY_CATEGORIES = ["영업 문의", "자료 요청", "사실 확인", "담당자 확인", "수신 거부", "자동 회신", "감사 인사"] as const;
@@ -91,8 +91,6 @@ export type Inquiry = CaseSubject & {
   /** 답변 초안 (검토 대기면 정식 초안) */
   draft: string;
   draftAttachments: Attachment[];
-  /** 검토 대기에서 [수정 요청]한 메모. 다시 [검토 요청]하면 지움 */
-  revisionNote?: { note: string; at: string };
   /** 부서가 고객에게 직접 연락한 결과 — 정식 초안 아래 참고로 보여 줌 */
   directNotes?: string[];
   interimSentAt?: string;

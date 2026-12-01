@@ -27,7 +27,7 @@
   링크는 /follow-up/thank-you?event=행사ID (여러 행사면 발송 기한이 가장 이른 행사)
 
 문의 처리 (문의 답변·모아보기·요청함 화면과 같은 규칙 함수, 읽기만)
-  inquiryReplies     답변 대기 + 검토 대기 문의 수. 그중 접수 + 7영업일 기한 지남(backend/inquiry/rules.py deadline_of)이
+  inquiryReplies     미확인 + 검토 대기 문의 수. 그중 접수 + 7영업일 기한 지남(backend/inquiry/rules.py deadline_of)이
                      하나라도 있으면 danger, 있으면 pending, 0이면 complete
   departmentReplies  모아보기 '반영 필요' 카드 수 (backend/app/department_replies.py _cases 의 status == reflect).
                      기한과 상관없이 pending / complete

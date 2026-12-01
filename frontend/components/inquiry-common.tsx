@@ -169,7 +169,7 @@ export function CheckDropdown<T extends string>({ label, options, selected, onCh
 
 // ---- 숫자 박스: 흰 박스 4개 ----
 
-export type CountBoxItem = { label: string; count: number; tone?: "default" | "pending" | "complete" | "danger"; newDot?: boolean };
+export type CountBoxItem = { label: string; count: number; tone?: "default" | "warning" | "pending" | "complete" | "danger" | "muted"; newDot?: boolean };
 export function CountBoxes({ items }: { items: CountBoxItem[] }) {
   return <div className="inquiry-count-boxes">{items.map((item) => <div key={item.label} className={`inquiry-count-box tone-${item.tone ?? "default"} ${item.count === 0 ? "is-zero" : ""}`}>
     <span>{item.newDot && <NewDot />}{item.label}</span>

@@ -82,7 +82,7 @@ python -m backend.inquiry.import_replies --dry-run  # 저장하지 않고 결과
 - 쓰는 DB: `DB_PATH`(없으면 `data/processed/ieum.db`). 설정: `backend/inquiry/import_config.json`.
 - **같은 회신은 두 번 안 들어갑니다** (`source_reply_id`). 여러 번 돌려도 됩니다. 이미 들어간 문의는 바꾸지 않습니다.
 - 고객은 `customers`에서 이메일로 찾습니다. 없는 주소는 건너뜁니다.
-- 처음 상태: 자동 회신·감사 인사·수신 거부 → 답변 불필요, 나머지 → 답변 대기.
+- 처음 상태: 자동 회신·감사 인사·수신 거부 → 답변 불필요, 나머지 → 미확인.
 - 추천 부서: 영업 문의 → 영업. 담당자 확인·사실 확인은 본문을 `org.json` 부서 `handles` 낱말과 맞춰 봄 (예: 참석 확인서 → 교육). 나머지·못 찾으면 마케팅.
 - 확인 항목: 승인 방식(답변하는 분류만) · 담당자 확인 필요 · 분류기 flags.
 
@@ -93,7 +93,7 @@ python -m backend.inquiry.import_replies --dry-run  # 저장하지 않고 결과
   - 감사 메일: `events.thanks_mail_date` (기준일 이하)
   - 맞춤 메일: 화면에서 보낸 기록(`personal_mail_drafts`), 없으면 기존 발송 기록 행사(`backend/app/personal_mail_config.json` `record_sent`)의 발송 기한 날짜
   - 뉴스레터: DB에 발송 기록이 없어 `import_config.json` `newsletter_sent_dates`(시연용 가정, 2주 간격)
-- 답변 대기 건은 회신 ID 순서로 **기한 지남 → 답변 늦음 → 기한 전**을 돌려 가며 배정합니다 (기한 규칙은 `org.json` `deadline`). 날짜·시각은 회신 ID로 정해서 다시 돌려도 같습니다.
+- 미확인 건은 회신 ID 순서로 **기한 지남 → 답변 늦음 → 기한 전**을 돌려 가며 배정합니다 (기한 규칙은 `org.json` `deadline`). 날짜·시각은 회신 ID로 정해서 다시 돌려도 같습니다.
 - 답하는 메일이 기준일까지 안 나간 회신(기준일 09.17이면 E06 행사 R09·R14·R25)은 건너뜁니다. 기준일을 바꿔 다시 돌리면 그때 들어갑니다.
 - 자동 회신 본문의 복귀 날짜("11월 28일까지 휴가", "until Dec 3")는 받은 날 + 3영업일로 바꿔 넣습니다. 원본 테스트 파일은 그대로입니다.
 
