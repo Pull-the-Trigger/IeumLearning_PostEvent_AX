@@ -605,3 +605,19 @@ CREATE TABLE IF NOT EXISTS department_requests (
     CHECK (inquiry_id IS NOT NULL OR case_id IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS idx_department_requests_inquiry ON department_requests (inquiry_id);
+
+-- 뉴스레터 (backend/app/newsletters.py). record_json = 화면의 NewsletterRecord 통째, 나머지 칸은 목록용.
+-- load.py 는 이 표를 비우지 않습니다. 지난 호는 서버 시작 때 넣고(INSERT OR IGNORE) 날짜·인원이 NULL 입니다.
+CREATE TABLE IF NOT EXISTS newsletters (
+    id              TEXT PRIMARY KEY,
+    title           TEXT NOT NULL DEFAULT '',
+    issue           TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL CHECK (status IN ('draft', 'review', 'scheduled', 'sent')),
+    historical      INTEGER NOT NULL DEFAULT 0 CHECK (historical IN (0, 1)),
+    recipient_count INTEGER,          -- 저장할 때 audience 로 계산
+    scheduled_at    TEXT,             -- 'YYYY-MM-DD HH:MM'
+    sent_at         TEXT,
+    created_at      TEXT,             -- 기준일 today()
+    updated_at      TEXT,
+    record_json     TEXT NOT NULL
+);
