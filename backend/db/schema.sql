@@ -393,7 +393,7 @@ CREATE TABLE IF NOT EXISTS sales_candidates (
     past_contacts_raw TEXT,
     sent_article_raw TEXT,
     sales_triggers_raw TEXT NOT NULL,
-    prerequisite_status TEXT NOT NULL CHECK (prerequisite_status IN ('waiting','reviewable','hold')) DEFAULT 'waiting',
+    prerequisite_status TEXT NOT NULL CHECK (prerequisite_status IN ('waiting','reviewable','hold')) DEFAULT 'waiting',   -- 저장 값은 읽지 않음: 맞춤 메일 발송 여부로 읽을 때 계산 (backend/app/sales.py, personal_mail.mail_stages)
     handoff_status TEXT NOT NULL CHECK (handoff_status IN ('review_pending','transferred','excluded')) DEFAULT 'review_pending',
     contact_status TEXT NOT NULL CHECK (contact_status IN ('not_applicable','reply_pending','contact_pending','contact_completed')) DEFAULT 'not_applicable',
     current_assignee TEXT,
