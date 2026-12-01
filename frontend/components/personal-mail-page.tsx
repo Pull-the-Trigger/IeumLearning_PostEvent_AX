@@ -525,7 +525,7 @@ function Evidence({ person, departments, today, busy, onHistory, onRequest }: { 
     <span>담당자 연결 ·</span>
     <select className="select-sm" value={person.request.dept} disabled={busy} onChange={(ev) => onRequest({ ...person.request, dept: ev.target.value })} aria-label="요청할 부서">{departments.map((dept) => <option key={dept} value={dept}>{dept}</option>)}</select>
     <label className="personal-request-check"><input type="checkbox" checked={person.request.send} disabled={busy} onChange={(ev) => onRequest({ ...person.request, send: ev.target.checked })} /> 요청함에 보내기</label>
-    <span className="personal-request-due">회신 기한<DatePicker value={person.request.due ?? ""} onChange={(due) => onRequest({ ...person.request, due: due || null })} min={today || undefined} placeholder="발송일 + 3영업일" ariaLabel="회신 기한" /></span>
+    <span className="personal-request-due"><span className="personal-request-sep" aria-hidden="true">·</span>회신 기한<DatePicker value={person.request.due ?? ""} onChange={(due) => onRequest({ ...person.request, due: due || null })} min={today || undefined} placeholder="발송일 + 3영업일" ariaLabel="회신 기한" /></span>
   </div> : null;
   if (e.article) rows.push({ label: "답한 방법", value: <>추천 글 「{e.article.title}」{e.article.publishedDate ? <small className="personal-evidence-sub"> {md(e.article.publishedDate)} 발행</small> : null}{request}</> });
   else if (e.staff || e.articleReason) rows.push({ label: "답한 방법", value: <>{request ?? "추천 글 없음"}{e.articleReason && <small className="personal-evidence-sub personal-evidence-reason">{e.articleReason}</small>}</> });

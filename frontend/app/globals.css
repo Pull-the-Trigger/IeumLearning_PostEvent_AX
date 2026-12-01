@@ -554,6 +554,8 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .personal-mail-page .personal-request select { width: auto; min-width: 120px; }
 .personal-mail-page .personal-request-due { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-size: 13px; }
 .personal-mail-page .personal-request-due .date-picker { width: 150px; }
+/* 체크와 회신 기한 사이 점: 앞 "담당자 연결 ·"과 같은 색·간격(점 뒤 8px). 회신 기한 묶음 안에 있어 줄바꿈 때 뒤 항목과 같이 넘어감 */
+.personal-mail-page .personal-request-sep { margin-right: 2px; color: inherit; font-size: 14px; }
 .personal-mail-page .personal-warnings { display: grid; gap: 6px; margin: 0; padding: 12px 16px; color: var(--warning); background: var(--warning-bg); border-radius: var(--radius); list-style: none; font-size: 13px; }
 .personal-mail-page .personal-warnings li { display: flex; align-items: center; gap: 6px; }
 .personal-mail-page .personal-compose { display: flex; flex-direction: column; gap: 12px; }
