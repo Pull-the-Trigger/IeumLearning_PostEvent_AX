@@ -4,7 +4,7 @@
 - 사전 질문 분류(규칙, question_analysis): 빠르므로 요청 안에서 바로 실행
 - 뉴스레터 키워드 후보 다시 만들기(AI 없음, newsletter_keyword_simple): 백그라운드. 돌고 있는 동안 온 요청은 끝난 뒤 한 번으로 합침
 - 맞춤 메일 초안 만들기(backend/custom_mail/generate.py): 백그라운드, 같은 방식. 새로 생기거나 입력이 바뀐 사람만 AI 문장을 만들고
-  승인·예약·발송·제외·직접 편집한 메일은 그대로 둠
+  승인·예약·발송·제외·직접 편집한 메일은 그대로 둠. 같은 작업이 영업 후보(sales_candidates)도 맞춤 (AI 없음, 실패해도 메일 결과는 그대로)
 - 설문 희망 주제 분석(AI, survey_analysis): 화면에서 눌렀을 때만, 그 행사만 백그라운드
 백그라운드 작업 상태는 analysis_jobs 표에 남깁니다. 서버가 다시 시작되면 남은 running 은 failed 가 됩니다.
 """

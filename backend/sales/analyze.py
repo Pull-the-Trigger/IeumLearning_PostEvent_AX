@@ -183,7 +183,9 @@ def link_source_records(con: sqlite3.Connection) -> dict[str, int]:
                 """UPDATE sales_candidate_evidence
                       SET source_record_key=NULL, source_payload_json=NULL,
                           source_response_hash=NULL, updated_at=?
-                    WHERE evidence_id=?""",
+                    WHERE evidence_id=?
+                      AND (source_record_key IS NOT NULL OR source_payload_json IS NOT NULL
+                           OR source_response_hash IS NOT NULL)""",
                 (now().isoformat(timespec="seconds"), row["evidence_id"]),
             )
             continue
@@ -192,8 +194,11 @@ def link_source_records(con: sqlite3.Connection) -> dict[str, int]:
             """UPDATE sales_candidate_evidence
                   SET source_record_key=?, source_payload_json=?,
                       source_response_hash=?, updated_at=?
-                WHERE evidence_id=?""",
-            (source_key, payload_json, source_hash, now().isoformat(timespec="seconds"), row["evidence_id"]),
+                WHERE evidence_id=?
+                  AND (source_record_key IS NOT ? OR source_payload_json IS NOT ?
+                       OR source_response_hash IS NOT ?)""",
+            (source_key, payload_json, source_hash, now().isoformat(timespec="seconds"), row["evidence_id"],
+             source_key, payload_json, source_hash),
         )
         counts["linked"] += 1
     return dict(counts)

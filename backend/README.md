@@ -105,7 +105,7 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 - 참석 명단·설문 파일·설문 가져오기(새 응답이 있을 때)·발행 글 저장 → 뉴스레터 키워드 후보 다시 만들기(`--build-simple`과 같은 것, 백그라운드. 도는 중에 온 요청은 끝난 뒤 한 번으로 합침)
 - 저장 응답의 `autoAnalysis` `{lines, failed}`에 결과 한 줄씩. 분석이 실패해도 업로드는 저장된 채이고 "자동 분석 실패: …" 한 줄
 - 백그라운드 작업 상태는 `analysis_jobs` 표. 서버를 다시 시작하면 남은 `running`은 `failed`
-- 후속 연락 기록(04)·행사(00) 업로드는 자동 분석을 돌리지 않음. 맞춤 메일·맞춤 콘텐츠·영업 후보는 아직 연결 안 됨
+- 참석 명단·설문·발행 글·후속 연락 기록·행사 등록 뒤 맞춤 메일 초안도 백그라운드로 맞춤 (`analysis_jobs` kind `custom_mails`, `generate.py`). 같은 작업이 영업 후보(`sales_candidates`)도 event_id 기준으로 맞춤: 새 후보 추가, 근거 갱신, 더는 영업이 아닌 후보 중 손대지 않은 것만 삭제 (AI 없음). 영업 수요 분류(S01~S06)는 자동으로 안 돌림
 
 감사 메일 상태 규칙 (`backend/app/thanks.py` `event_status`, 행사 단위, `/thanks`와 `/dashboard`가 같은 함수를 씀):
 - `draft` 초안 없음 / `review` 초안은 있고 유효한 승인 없음 / `scheduled` 예약 시각 전 / `sent` 지금 발송했거나 예약 시각이 지남 (`mail_approvals.py` `event_state`)
@@ -173,7 +173,7 @@ python backend/pre_question/plan_followups.py [--out out/followup_plan]
 ```
 
 ### 4. 맞춤 메일 + 영업 전달: `backend/custom_mail/` → `out/custom_mails.csv`, `out/sales_handoff.csv`
-> 아래는 파일(`data/processed/*.csv`)로 만드는 원본 실행입니다 (`out/sales_handoff.csv` 는 여기서만 만들어짐). 화면에서 쓰는 초안은 `generate.py` 가 같은 규칙(`build_mails.py`)으로 DB 에서 만들어 `custom_mail_rows` 에 저장합니다.
+> 아래는 파일(`data/processed/*.csv`)로 만드는 원본 실행입니다 (`out/sales_handoff.csv` 는 여기서만 만들어짐). 화면에서 쓰는 초안은 `generate.py` 가 같은 규칙(`build_mails.py`)으로 DB 에서 만들어 `custom_mail_rows` 에 저장하고, 같은 실행에서 나온 영업 전달 행으로 `sales_candidates` 도 맞춥니다 (`python -m backend.sales.load` 는 CSV 로 한 번 넣는 용도).
 ```bash
 python backend/custom_mail/build_mails.py                   # 메일 보내는 날까지 발행된 글만 사용 (실제 상황)
 python backend/custom_mail/build_mails.py --as-of today     # 지금 있는 글 전부 사용 (다음 행사 시연용)

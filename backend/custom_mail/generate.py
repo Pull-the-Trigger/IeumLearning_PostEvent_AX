@@ -8,6 +8,9 @@ AI 는 필요한 사람에게만 부릅니다.
   질문 사전에 없는 질문의 AI 분류·글 고르기 결과는 custom_mail_ai_cache 에 두고 다시 씀
 키가 없으면 build_mails 처럼 기본 문장입니다. 나중에 키를 넣어도 입력이 같으면 다시 만들지 않습니다.
 
+같은 실행에서 나온 영업 전달 행(sales_handoff)으로 영업 후보도 맞춥니다 (backend/sales/load.py sync_rows, AI 없음).
+메일 초안은 저장됐는데 영업 후보 맞춤이 실패해도 메일 결과는 그대로이고 결과의 sales 에 error 만 남습니다.
+
 손댄 메일은 문장을 바꾸거나 지우지 않습니다 (frozen): personal_mail_drafts 에 승인·예약·발송·제외·직접 편집이 기록된 메일.
 요청함 설정만 바꾼 메일은 손대지 않은 것으로 봅니다. '기존 발송 기록' 행사(event_mail_settings.personal_mail_record_sent)는
 실제로 보낸 문장이 DB 에 없는 시연용 가정이라 따로 동결하지 않고, 입력이 바뀌면 다른 행사처럼 다시 만듭니다.
@@ -17,6 +20,7 @@ import contextlib
 import csv
 import hashlib
 import json
+import logging
 import sys
 import tempfile
 import threading
@@ -30,6 +34,7 @@ from backend.db.event_data import ensure_schema
 INPUT_TABLES = ("events", "participation", "surveys", "interactions", "contents")
 AI_FAILED = "template (AI 실패"   # mail_writer 가 실패했을 때 남기는 sentence_source
 _lock = threading.Lock()          # 아래에서 모듈 값을 잠시 바꾸므로 한 번에 하나만
+log = logging.getLogger(__name__)
 
 
 def ai_available():
@@ -92,6 +97,7 @@ class _Build:
         self.bm, self.plan, self.writer, self.classify = _modules()
         self.folder, self.cache, self.ai = folder, cache, ai
         self.new_cache, self.failed_questions, self.calls = {}, set(), 0
+        self.rows, self.handoff = [], []   # 마지막 실행의 맞춤 메일 행·영업 전달 행
 
     def _remember(self, kind, key, value):
         self.cache[(kind, key)] = self.new_cache[(kind, key)] = value
@@ -159,7 +165,14 @@ class _Build:
                       (self.writer, "lines_for", self._lines(self.writer.lines_for, wanted)), *no_key):
             self.bm.main()
         with open(out / "custom_mails.csv", encoding="utf-8-sig", newline="") as f:
-            return list(csv.DictReader(f))
+            self.rows = list(csv.DictReader(f))
+        handoff = out / "sales_handoff.csv"
+        if handoff.exists():
+            with open(handoff, encoding="utf-8-sig", newline="") as f:
+                self.handoff = list(csv.DictReader(f))
+        else:
+            self.handoff = []
+        return self.rows
 
     def sentence_key(self, row):
         return (row["branch"], self.writer.title_group(row["title"]), row["pre_question"], row["article"].split(" ")[0])
@@ -248,7 +261,35 @@ def _run(path, folder, adopt_only):
                     out["removed"] += 1
     finally:
         con.close()
+    if not adopt_only:
+        out["sales"] = _sync_sales(path, build)
     return out
+
+
+def _sync_sales(path, build):
+    """영업 전달 행 → 영업 후보 (event_id 기준). 실패해도 예외를 밖으로 내지 않고 {"error": …}."""
+    try:
+        from backend.sales import analyze as sales_analyze, load as sales_load
+        mails = [r for r in build.rows if r.get("branch") == "SALES"]
+        if len(mails) != len(build.handoff):
+            return {"error": f"영업 전달 행 {len(build.handoff)}건과 영업 갈래 메일 {len(mails)}건이 맞지 않아 영업 후보를 건드리지 않았어요."}
+        rows = []
+        for mail, handoff in zip(mails, build.handoff):
+            if store.norm_email(mail["email"]) != store.norm_email(handoff["email"]) or mail["event_name"] != handoff["event"]:
+                return {"error": "영업 전달 행과 메일 행의 순서가 달라 영업 후보를 건드리지 않았어요."}
+            rows.append({**handoff, "event_id": mail["event_id"]})
+        con = connect(path)
+        try:
+            with con:
+                con.execute("BEGIN IMMEDIATE")
+                result = sales_load.sync_rows(con, rows)
+                sales_analyze.link_source_records(con)
+        finally:
+            con.close()
+        return result
+    except Exception as e:
+        log.exception("영업 후보 맞춤 실패")
+        return {"error": str(e)[:300]}
 
 
 def main(argv=None):
