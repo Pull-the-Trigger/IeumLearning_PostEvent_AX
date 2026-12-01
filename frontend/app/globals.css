@@ -1404,8 +1404,6 @@ a.event-performance-followup-row:hover { background: var(--bg-subtle); }
 .event-performance-status-bar .status-excluded, .event-performance-chart-legend i.status-excluded { background: var(--icon-muted); }
 .event-performance-status-bar .status-hold, .event-performance-chart-legend i.status-hold { background: var(--status-muted); }
 .event-performance-status-bar .status-unknown, .event-performance-chart-legend i.status-unknown { background: var(--border); }
-.event-performance-detail-selector { display: grid; min-width: 240px; gap: 5px; color: var(--muted); font-size: 11px; }
-.event-performance-detail-selector select { width: 100%; }
 .event-performance-detail-analysis-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .event-performance-detail-block { min-width: 0; }
 .event-performance-detail-block h2 { margin: 0; color: var(--heading); font-size: 14px; }
@@ -1418,7 +1416,7 @@ a.event-performance-followup-row:hover { background: var(--bg-subtle); }
 .sales-analysis-summary b { margin-left: 4px; color: var(--heading); }
 .sales-performance-candidate-list { grid-column: 1 / -1; }
 @media (max-width: 900px) { .event-performance-detail-analysis-grid { grid-template-columns: 1fr; }.event-performance-sales-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 600px) { .event-performance-sales-metrics { grid-template-columns: 1fr; }.event-performance-detail-selector { width: 100%; }.event-performance-detail-analysis-grid { gap: 12px; } }
+@media (max-width: 600px) { .event-performance-sales-metrics { grid-template-columns: 1fr; }.event-performance-detail-analysis-grid { gap: 12px; } }
 .event-performance-report-block { grid-column: 1 / -1; }
 .sales-report-target-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
 .sales-report-target-card { display: grid; gap: 6px; padding: 16px; color: var(--muted); background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 8px; text-align: center; }

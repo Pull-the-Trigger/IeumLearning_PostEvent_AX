@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, X } from "lucide-react";
 import { createPortal } from "react-dom";
@@ -157,6 +158,11 @@ function toPerformanceEvent(data: PerformanceResponse): PerformanceEvent {
 
 
 export function EventPerformancePage() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  // 처음 행사는 주소의 ?event= (영업 성과 상세에서 돌아올 때 보던 행사), 행사를 바꾸면 주소도 바꿈 (감사 메일·맞춤 메일과 같은 방식)
+  const requestedEventId = useRef(searchParams.get("event") ?? "");  // 처음 한 번만 읽음 (그 뒤엔 화면이 주소를 바꿈)
   const [eventId, setEventId] = useState("");
   const [detailModal, setDetailModal] = useState<DetailModal>(null);
   const [actualEvents, setActualEvents] = useState<EventOption[]>([]);
@@ -166,14 +172,14 @@ export function EventPerformancePage() {
   // API를 불러오지 못하면(error) 예시 데이터(initialThankYouEvents·sample*)로 보여 주고 "예시 데이터" 배지를 붙인다
   const [apiState, setApiState] = useState<"loading" | "ready" | "empty" | "error">("loading");
   const fallback = apiState === "error";
-  // 처음 행사: /events 목록의 첫 행사 (E07 테스트 행사 제외)
+  // 처음 행사: 주소의 ?event= 가 목록(E07 테스트 행사 제외)에 있으면 그 행사, 아니면 첫 행사
   useEffect(() => {
     let cancelled = false;
     apiGet<EventOption[]>("/events").then((events) => {
       if (cancelled) return;
       const visible = events.filter((item) => !item.eventId.toUpperCase().includes("E07"));
       setActualEvents(visible);
-      if (visible.length) setEventId(visible[0].eventId); else setApiState("empty");
+      if (visible.length) setEventId((visible.find((item) => item.eventId === requestedEventId.current) ?? visible[0]).eventId); else setApiState("empty");
     }).catch(() => { if (!cancelled) { setApiState("error"); setEventId(FALLBACK_EVENT_ID); } });
     return () => { cancelled = true; };
   }, []);
@@ -192,6 +198,10 @@ export function EventPerformancePage() {
     });
     return () => { cancelled = true; setSalesPerformance(null); };
   }, [eventId, fallback]);
+  function selectEvent(id: string) {
+    setEventId(id);
+    router.replace(`${pathname}?event=${encodeURIComponent(id)}`, { scroll: false });
+  }
   const sampleEvent = initialThankYouEvents.find((item) => item.id === eventId) ?? initialThankYouEvents[0];
   const event: PerformanceEvent | null = fallback ? sampleEvent : actualEvent;
   const options: EventChoice[] = fallback ? initialThankYouEvents.map((item) => ({ eventId: item.id, eventName: item.name, eventDate: item.eventDate })) : actualEvents;
@@ -204,7 +214,7 @@ export function EventPerformancePage() {
     {header}
     <section className="mail-card event-performance-head">
       <div className="event-performance-head-row">
-        <EventPicker options={options} selected={event} onSelect={setEventId} />
+        <EventPicker options={options} selected={event} onSelect={selectEvent} />
         <p className="event-performance-head-meta">개최 <b>{md(event.eventDate)}</b> · 신청 <b>{event.appliedCount}명</b> · 참석 <b>{event.attendedCount}명</b></p>
       </div>
       <div className="event-performance-metric-grid">{metrics.map((metric) => <MetricCard key={metric.label} metric={metric} />)}</div>

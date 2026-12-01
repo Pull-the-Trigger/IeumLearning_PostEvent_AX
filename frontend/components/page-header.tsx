@@ -17,6 +17,8 @@ type PageHeaderProps = {
   trail?: PageTrailItem[];
   /** trail 이 있을 때 메뉴 이름을 눌렀을 때의 동작 (목록으로 돌아가기). 없으면 href 링크 */
   onMenuClick?: () => void;
+  /** trail 이 있을 때 메뉴 이름 링크 주소를 href 대신 이 값으로 (예: 보던 행사 ?event=E02) */
+  menuHref?: string;
   /** h1 을 메뉴 이름 대신 이 값으로 (하위 화면용) */
   title?: string;
 };
@@ -28,12 +30,12 @@ function Crumb({ label, onClick, href, current }: { label: string; onClick?: () 
   return <span>{label}</span>;
 }
 
-export function PageHeader({ href, description, actions, badge, trail = [], onMenuClick, title }: PageHeaderProps) {
+export function PageHeader({ href, description, actions, badge, trail = [], onMenuClick, menuHref, title }: PageHeaderProps) {
   const menuLabel = getNavigationLabel(href);
   const group = getNavigationGroupByHref(href);
   const crumbs: { label: string; onClick?: () => void; href?: string }[] = [{ label: "홈", href: "/" }];
   if (group && group.kind !== "single") crumbs.push({ label: group.label });
-  crumbs.push({ label: menuLabel, onClick: trail.length ? onMenuClick : undefined, href: trail.length && !onMenuClick ? href : undefined });
+  crumbs.push({ label: menuLabel, onClick: trail.length ? onMenuClick : undefined, href: trail.length && !onMenuClick ? menuHref ?? href : undefined });
   crumbs.push(...trail);
   const hasSide = Boolean(badge || actions);
   return <header className="page-head">
