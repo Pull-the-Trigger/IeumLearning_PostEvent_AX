@@ -199,7 +199,7 @@ export function CustomerEvidence({ subject, compact }: { subject: CaseSubject; c
 }
 
 // ---- 첨부파일 (예시 단계: 실제 업로드 없이 고른 파일의 이름·크기만 상태에 둠) ----
-// 파일 고르기 방식은 뉴스레터 첨부(components/newsletter-page.tsx AttachmentBox)와 같음: 숨긴 file input + 같은 이름·크기 중복 제외
+// 파일 고르기 방식: 숨긴 file input + 같은 이름·크기 중복 제외
 
 function fileSize(size?: number) {
   if (!size) return "";
