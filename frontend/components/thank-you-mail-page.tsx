@@ -14,7 +14,7 @@ import { MailContentPreview } from "@/components/thank-you-mail-preview";
 import { SurveySyncBox, type SyncNotice } from "@/components/survey-sync-box";
 import { MailSettingsForm, type SettingsDraft } from "@/components/thank-you-settings-tab";
 import { useModalClose } from "@/lib/use-modal-close";
-import { useMetricFlash, DatePicker, EventList, LoadError, Metric, NoticeBanner, RecipientEditorDialog, STAGE_LABEL, STAGE_TONE, SendConfirmationDialog, TimeSelect, daysBetween, errorMessage, koDateTime, md, mdTime, shortTime, type EventRow, type Load, type MailStage, type Schedule, type StageFilter } from "@/components/mail-common";
+import { useMetricFlash, DatePicker, EventList, LoadError, Metric, NoticeBanner, RecipientEditorDialog, STAGE_LABEL, STAGE_TONE, SendConfirmationDialog, TimeSelect, errorMessage, koDateTime, md, mdTime, shortTime, type EventRow, type Load, type MailStage, type Schedule, type StageFilter } from "@/components/mail-common";
 
 /** 다른 화면(부서 요청·문의 답변·데이터 관리)이 이 파일에서 가져다 쓰던 날짜 선택. 위치만 mail-common 으로 옮김 */
 export { DatePicker };
@@ -438,7 +438,6 @@ export function ThankYouMailPage() {
   const lockBand = isScheduled && event.scheduledAt
     ? `${koDateTime(event.scheduledAt)}에 ${serverFinalCount}명에게 발송돼요. 문안이나 대상을 고치려면 승인을 취소하세요.`
     : isSent ? "발송된 메일은 고칠 수 없어요." : null;
-  const personalMailDays = event.personalMailDeadline ? daysBetween(event.eventDate, event.personalMailDeadline) : null;
 
   const syncBox = <SurveySyncBox compact sync={syncLoad} status={event.status} busy={syncBusy} notice={syncNotices[event.eventId] ?? null} onConnect={connectSync} onDisconnect={disconnectSync} onPull={pullNow} onRetry={retrySync} onUploadFile={() => setUploadMode("survey")} />;
 
@@ -518,7 +517,7 @@ export function ThankYouMailPage() {
             <dl className="thank-you-bar-facts"><div><dt>발송 일시</dt><dd>{mdTime(event.sentAt)}</dd></div><div><dt>받는 사람</dt><dd>{serverFinalCount}명</dd></div></dl>
             <div className="thank-you-bar-actions"><button className="secondary-button" type="button" disabled><Send size={15} /> 지금 발송</button><button className="primary-button" type="button" disabled><CalendarCheck size={15} /> 예약 발송</button></div>
           </div>
-          {event.personalMailDeadline && <p className="thank-you-bar-next"><span>다음 할 일: 행사 후 {personalMailDays}일 안에 맞춤 메일 (기한 {md(event.personalMailDeadline)})</span><Link className="text-button" href="/follow-up/personal-mail">맞춤 메일로 이어가기 ›</Link></p>}
+          {event.personalMailDeadline && <p className="thank-you-bar-next"><span>다음 할 일: 참석자별 맞춤 메일 보내기</span><Link className="text-button" href="/follow-up/personal-mail">맞춤 메일로 이어가기 ›</Link></p>}
         </>}
       </section>
 
