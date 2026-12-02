@@ -461,7 +461,7 @@ export function ThankYouMailPage() {
         <p>{event.attendance.uploaded ? <>업로드한 명단에서 출석한 사람을 찾지 못했어요.<br />명단을 확인해 다시 업로드해 주세요.</> : <>명단을 업로드하면 받는 사람과<br />메일 초안이 자동으로 만들어져요.</>}</p>
         {overdue && event.sendBy && <p className="thank-you-danger-text">발송 기한({mdTime(event.sendBy)})이 지났어요.</p>}
         <button className="primary-button" type="button" onClick={() => setUploadMode("all")}><Upload size={15} /> 참석 명단 업로드</button>
-        <Link className="text-button" href="/data/people">여러 행사를 한꺼번에 업로드하려면 데이터 관리 › 참가자</Link>
+        <Link className="text-button" href="/data/people">여러 행사를 한꺼번에 업로드하려면 데이터 관리 › 참가자 데이터</Link>
         <StageSteps current={1} />
       </div>
     </section>;

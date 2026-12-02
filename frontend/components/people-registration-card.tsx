@@ -10,7 +10,6 @@ type PeopleRegistrationCardProps = {
   onSchema: (key: UploadSchemaKey) => void;
   onHistory: () => void;
   onFiles: (key: UploadSchemaKey, files: File[]) => void;
-  onParticipant: () => void;
   onInteraction: () => void;
 };
 
@@ -70,7 +69,6 @@ export function PeopleRegistrationCard({
   onSchema,
   onHistory,
   onFiles,
-  onParticipant,
   onInteraction,
 }: PeopleRegistrationCardProps) {
   const cards: CardDefinition[] = [
@@ -78,17 +76,11 @@ export function PeopleRegistrationCard({
       key: "participation",
       title: "참가자 명단",
       description: "행사별 참가자 명단 등록",
-      action: (
-        <button className="text-button" type="button" onClick={onParticipant}>
-          참가자 직접 등록
-        </button>
-      ),
     },
     {
       key: "surveys",
       title: "만족도 설문",
-      description: "외부 설문 응답 등록",
-      action: <small className="form-help">온라인 설문 응답 자동 수집</small>,
+      description: "설문 응답 파일(02)을 올려요. 기준일 뒤 응답은 넣지 않아요.",
     },
     {
       key: "interactions",
@@ -107,7 +99,7 @@ export function PeopleRegistrationCard({
       <div className="card-heading">
         <div>
           <span className="card-kicker">01</span>
-          <h2>고객 데이터 등록</h2>
+          <h2>참가자 데이터 등록</h2>
         </div>
         <div className="data-management-actions">
           <button className="secondary-button" type="button" onClick={onHistory}>

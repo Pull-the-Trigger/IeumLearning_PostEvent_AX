@@ -15,8 +15,8 @@ export const navigationGroups: NavigationGroup[] = [
   { id: "broadcast", label: "콘텐츠 발송", icon: Newspaper, kind: "task", taskGroupId: "broadcast", items: [{ label: "뉴스레터", href: "/broadcast/newsletter", icon: NotebookTabs }, { label: "맞춤 콘텐츠", href: "/broadcast/personal-content", icon: BookOpen }] },
   { id: "requests", label: "문의 처리", icon: MessagesSquare, kind: "task", taskGroupId: "requests", items: [{ label: "문의 답변", href: "/requests/replies", icon: MessageCircle }, { label: "부서별 요청함", href: "/requests/collaboration", icon: Inbox }, { label: "부서 회신 모아보기", href: "/requests/department-replies", icon: MessageSquareReply }] },
   { id: "sales", label: "성과", icon: TrendingUp, kind: "task", taskGroupId: "sales", items: [{ label: "행사 성과", href: "/sales/event-performance", icon: Presentation }] },
-  { id: "data", label: "데이터 관리", icon: Database, kind: "task", divider: true, items: [{ label: "행사", href: "/data/events", icon: CalendarDays }, { label: "참가자", href: "/data/people", icon: Users }, { label: "콘텐츠·자료", href: "/data/content", icon: FileText }] },
-  { id: "settings", label: "설정", icon: Settings, kind: "single", divider: true, items: [{ label: "설정", href: "/settings", icon: Settings }] },
+  { id: "data", label: "데이터 관리", icon: Database, kind: "task", divider: true, items: [{ label: "행사 데이터", href: "/data/events", icon: CalendarDays }, { label: "참가자 데이터", href: "/data/people", icon: Users }, { label: "콘텐츠 데이터", href: "/data/content", icon: FileText }] },
+  { id: "settings", label: "설정", icon: Settings, kind: "single", divider: true, items: [{ label: "설정", href: "/settings", icon: Settings, hidden: true }] },
 ];
 
 export function getNavigationGroup(id: TaskMenuGroupId) {

@@ -5,20 +5,20 @@ import type { SurveyResponse } from "@/lib/survey-data";
 export type DataManagementKind = "events" | "people" | "content";
 export type DataTab = "customers" | "participation" | "surveys" | "interactions";
 
-export type EventRow = { eventId: string; eventName: string; eventDate: string; eventType: string; appliedCount: number; attendedCount: number; thanksMailDate: string; surveyCount: number; note: string; thanksGoalDate: string; personalGoalDate: string; thanksGoalMode: "자동 산정" | "수동 변경"; personalGoalMode: "자동 산정" | "수동 변경"; personalMailStatus: string };
+export type EventRow = { eventId: string; eventName: string; eventDate: string; eventType: string; appliedCount: number; attendedCount: number; thanksMailDate: string; surveyCount: number; note: string; thanksGoalDate: string; personalGoalDate: string; personalMailStatus: string };
 export type CustomerRow = CustomerProfile & { industry: string; existingCustomer: string; firstEventId: string; lastEventId: string; appliedCount: number; attendedCount: number; interests: string };
 export type ParticipationRow = CustomerProfile & { eventId: string; eventName: string; preQuestion: string; note: string };
 export type SurveyRow = Omit<SurveyResponse, "surveyId" | "submittedAt"> & { eventName: string; responseDate: string; linkedState: string };
 export type InteractionRow = { id: string; eventId: string; eventName: string; name: string; company: string; email: string; contactDate: string; method: string; memo: string; result: string };
 export type ContentRow = { contentId: string; publishedDate: string; channel: string; title: string; topic: string; audience: string; url: string };
 
-type EventBase = Omit<EventRow, "thanksGoalDate" | "personalGoalDate" | "thanksGoalMode" | "personalGoalMode" | "personalMailStatus">;
+type EventBase = Omit<EventRow, "thanksGoalDate" | "personalGoalDate" | "personalMailStatus">;
 
 function addDays(value: string, days: number) { const date = new Date(`${value}T12:00:00`); date.setDate(date.getDate() + days); return date.toISOString().slice(0, 10); }
 function addBusinessDays(value: string, days: number) { const date = new Date(`${value}T12:00:00`); let remaining = days; while (remaining > 0) { date.setDate(date.getDate() + 1); if (date.getDay() !== 0 && date.getDay() !== 6) remaining -= 1; } return date.toISOString().slice(0, 10); }
-function withGoals(row: EventBase): EventRow { return { ...row, thanksGoalDate: addDays(row.eventDate, 1), personalGoalDate: addBusinessDays(row.eventDate, 3), thanksGoalMode: "자동 산정", personalGoalMode: "자동 산정", personalMailStatus: "미연동" }; }
+function withGoals(row: EventBase): EventRow { return { ...row, thanksGoalDate: addDays(row.eventDate, 1), personalGoalDate: addBusinessDays(row.eventDate, 3), personalMailStatus: "미연동" }; }
 
-export { addBusinessDays, addDays };
+export { addDays };
 
 export async function getEventRows(): Promise<EventRow[]> { return (await apiGet<EventBase[]>("/events")).map(withGoals); }
 export function getCustomerRows() { return apiGet<CustomerRow[]>("/customers"); }
@@ -35,4 +35,4 @@ export const uploadSchemas = {
   contents: { label: "발행 콘텐츠", files: ["03_발행글목록_2026년3분기.xlsx"], columns: [{ name: "번호", required: true, aliases: ["번호"] }, { name: "발행일", required: true, aliases: ["발행일"] }, { name: "채널", required: false, aliases: ["채널"] }, { name: "제목", required: true, aliases: ["제목"] }, { name: "주제", required: false, aliases: ["주제"] }, { name: "대상 독자", required: false, aliases: ["대상 독자"] }, { name: "링크", required: false, aliases: ["링크"] }] },
 } as const;
 
-export function getDataTitle(kind: DataManagementKind) { return kind === "events" ? "행사 정보" : kind === "people" ? "참가자 및 고객 정보" : "콘텐츠 및 자료"; }
+export function getDataTitle(kind: DataManagementKind) { return kind === "events" ? "행사 정보" : kind === "people" ? "참가자 정보" : "콘텐츠 및 자료"; }
