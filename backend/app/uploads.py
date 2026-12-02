@@ -342,7 +342,7 @@ def _connection(con, event_id):
     try:
         r = con.execute("SELECT * FROM survey_connections WHERE event_id = ?", [event_id]).fetchone()
     except Exception:
-        raise HTTPException(503, "survey_connections 표가 없어요. python backend/db/load.py 를 먼저 실행해 주세요.")
+        raise HTTPException(503, "survey_connections 표가 없어요. 빈 DB는 python -m backend.db.init --db <경로>, 기준본은 python -m backend.db.build_base --db <경로> 로 만들고, 시연 DB는 python backend/db/reset_demo.py 로 되돌려 주세요.")
     return dict(r) if r else None
 
 

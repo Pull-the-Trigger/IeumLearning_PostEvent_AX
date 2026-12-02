@@ -104,7 +104,7 @@ def query(sql, params=()):
     try:
         return [dict(r) for r in con.execute(sql, params)]
     except sqlite3.OperationalError as e:
-        raise HTTPException(503, f"DB를 읽지 못했습니다 ({e}). python backend/db/load.py 를 먼저 실행해 주세요.")
+        raise HTTPException(503, f"DB를 읽지 못했습니다 ({e}). 빈 DB는 python -m backend.db.init --db <경로>, 기준본은 python -m backend.db.build_base --db <경로> 로 만들고, 시연 DB는 python backend/db/reset_demo.py 로 되돌려 주세요.")
     finally:
         con.close()
 

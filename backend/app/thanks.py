@@ -415,7 +415,7 @@ def _save_and_rebuild(event_id, write, output):
             try:
                 write(con, now)
             except sqlite3.OperationalError as e:
-                raise HTTPException(503, f"설정 표를 쓰지 못했습니다 ({e}). python backend/db/load.py 를 먼저 실행해 주세요.")
+                raise HTTPException(503, f"설정 표를 쓰지 못했습니다 ({e}). 빈 DB는 python -m backend.db.init --db <경로>, 기준본은 python -m backend.db.build_base --db <경로> 로 만들고, 시연 DB는 python backend/db/reset_demo.py 로 되돌려 주세요.")
             # 명단이 업로드되지 않아 화면에서 무시하는 초안도 같이 다시 만들어 둠
             warnings = _rebuild(con, event, ma.load_rows(con, MAIL_TYPE, event_id))
             after = _status_of(con, event, now)
