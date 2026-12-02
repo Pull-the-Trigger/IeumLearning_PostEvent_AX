@@ -10,9 +10,10 @@ import { EventNameCell, PersonalMailCell, ThanksMailCell, attendanceText, eventN
 import { PageHeader } from "@/components/page-header";
 import { PeopleRegistrationCard } from "@/components/people-registration-card";
 import { DatePicker } from "@/components/thank-you-mail-page";
-import { getContentRows, getCustomerRows, getDataTitle, getEventRows, getInteractionRows, getParticipationRows, getSurveyRows, uploadSchemas, type CustomerRow, type DataManagementKind, type DataTab, type EventRow } from "@/lib/data-management-data";
-import { createEvent, getUploadHistory, type EventInput, type UploadHistoryItem, type UploadHistoryKind } from "@/lib/data-upload-api";
+import { getContentRows, getCustomerRows, getDataTitle, getEventRows, getInteractionRows, getParticipationRows, getSurveyRows, uploadSchemas, type ParticipationRow, type DataManagementKind, type DataTab, type EventRow } from "@/lib/data-management-data";
+import { createEvent, createInteraction, getUploadHistory, type EventInput, type InteractionInput, type UploadHistoryItem, type UploadHistoryKind } from "@/lib/data-upload-api";
 import { uploadJob, type UploadJob } from "@/lib/data-upload-jobs";
+import { getHealth } from "@/lib/dashboard-data";
 import { classifyRole } from "@/lib/personal-content-data";
 import { useModalClose } from "@/lib/use-modal-close";
 
@@ -70,7 +71,6 @@ export function DataManagementPageV2({ kind }: { kind: DataManagementKind }) {
   const [events, setEvents] = useState<EventRow[]>([]);
   const [assets, setAssets] = useState<AssetRow[]>([]);
   const [publications, setPublications] = useState<PublicationRow[]>([]);
-  const [manualInteractions, setManualInteractions] = useState<Record<string, unknown>[]>([]);
   const [manualParticipants, setManualParticipants] = useState<Record<string, unknown>[]>([]);
   const [uploads, setUploads] = useState<UploadResult[]>([]);
   const [schemaKey, setSchemaKey] = useState<UploadSchemaKey | null>(null);
@@ -99,7 +99,7 @@ export function DataManagementPageV2({ kind }: { kind: DataManagementKind }) {
   const primaryKey: RemoteKey | null = kind === "events" ? "events" : kind === "content" ? (contentTab === "assets" ? null : "contents") : tab;
 
   useEffect(() => {
-    const needed: RemoteKey[] = kind === "events" ? ["events"] : kind === "content" ? ["contents", "events"] : [tab, "events", ...(interactionModal ? ["customers" as const] : [])];
+    const needed: RemoteKey[] = kind === "events" ? ["events"] : kind === "content" ? ["contents", "events"] : [tab, "events"];
     for (const key of needed) {
       if (requested.current.has(key)) continue;
       requested.current.add(key);
@@ -114,18 +114,18 @@ export function DataManagementPageV2({ kind }: { kind: DataManagementKind }) {
         setRemote((cur) => ({ ...cur, [key]: { status: "error", rows: [] } }));
       });
     }
-  }, [kind, tab, interactionModal, reloadCount]);
+  }, [kind, tab, reloadCount]);
 
   /** 저장한 뒤 다시 불러오기 (지금 보이는 행은 새 응답이 올 때까지 그대로) */
   function reload(keys: RemoteKey[]) { keys.forEach((key) => requested.current.delete(key)); setReloadCount((count) => count + 1); }
   async function registerEvent(body: EventInput) { await createEvent(body); reload(["events"]); setEventModal(false); }
+  async function registerInteraction(body: InteractionInput) { await createInteraction(body); reload(["interactions", "participation", "customers"]); setInteractionModal(false); }
   function recordOutcome(job: UploadJob, outcome: UploadOutcome) {
     setUploads((current) => current.map((item) => item.file === job.file ? { ...item, outcome } : item));
     reload(job.reloads);
   }
 
   const loadStatus = primaryKey ? remote[primaryKey]?.status ?? "loading" : "ready";
-  const customers = (remote.customers?.rows ?? []) as unknown as CustomerRow[];
 
   const current = useMemo<{ rows: Record<string, unknown>[]; cols: Column[] }>(() => {
     if (kind === "events") return { rows: events as unknown as Record<string, unknown>[], cols: eventColumns };
@@ -135,8 +135,8 @@ export function DataManagementPageV2({ kind }: { kind: DataManagementKind }) {
     if (tab === "customers") return { rows: rows.map((row) => ({ ...row, role: classifyRole(String(row.title ?? "")), interests: row.interests || "미확인" })), cols: customerColumns };
     if (tab === "participation") return { rows: [...rows, ...manualParticipants].map((row) => ({ ...row, attended: row.attended === true || row.attended === "Y" ? "참석" : "불참" })), cols: participationColumns };
     if (tab === "surveys") return { rows, cols: surveyColumns };
-    return { rows: [...rows, ...manualInteractions], cols: interactionColumns };
-  }, [assets, contentTab, events, kind, manualInteractions, manualParticipants, publications, remote, tab]);
+    return { rows, cols: interactionColumns };
+  }, [assets, contentTab, events, kind, manualParticipants, publications, remote, tab]);
   const filtered = current.rows.filter((row) => searchRow(row, query, current.cols)).filter((row) => { const date = String(row.eventDate ?? row.publishedDate ?? row.responseDate ?? row.contactDate ?? row.registeredAt ?? ""); return (!from || date >= from) && (!to || date <= to); }).filter((row) => kind !== "events" || eventType === "all" || row.eventType === eventType).filter((row) => kind !== "content" || contentTab === "assets" || channel === "all" || row.channel === channel);
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
@@ -166,7 +166,7 @@ export function DataManagementPageV2({ kind }: { kind: DataManagementKind }) {
     {eventModal && <EventModal events={events} onClose={() => setEventModal(false)} onSave={registerEvent} />}
     {jobs[0] && <DataUploadDialog key={`${jobs[0].title}-${jobs[0].file.name}-${jobs[0].file.lastModified}`} title={jobs[0].title} fileName={jobs[0].file.name} prepare={jobs[0].prepare} events={jobs[0].needsEvent ? events : undefined} initialEventId={events.find((item) => item.eventId === jobs[0].file.name.normalize("NFC").match(/_(E\d+)_/)?.[1])?.eventId} onSaved={(outcome) => recordOutcome(jobs[0], outcome)} onClose={() => setJobs((current) => current.slice(1))} />}
     {SHOW_PARTICIPANT_FORM && participantModal && <ParticipantModal events={events} onClose={() => setParticipantModal(false)} onSave={(row) => { setManualParticipants((current) => [...current, row]); setParticipantModal(false); }} />}
-    {interactionModal && <InteractionModal events={events} customers={customers} onClose={() => setInteractionModal(false)} onSave={(row) => { setManualInteractions((current) => [...current, row]); setInteractionModal(false); }} />}
+    {interactionModal && <InteractionModal events={events} onClose={() => setInteractionModal(false)} onSave={registerInteraction} />}
     {publicationModal && <PublicationModal channels={channelOptions} onClose={() => setPublicationModal(false)} onSave={(row) => { setPublications((current) => [...current, row]); setPublicationModal(false); }} />}
     {assetModal && <AssetModal events={events} onClose={() => setAssetModal(false)} onSave={(asset) => { setAssets((current) => [...current, { ...asset, assetId: `A${String(current.length + 1).padStart(3, "0")}`, registeredAt: new Date().toISOString().slice(0, 10), source: "현재 세션" }]); setAssetModal(false); }} />}
   </div>;
@@ -202,7 +202,37 @@ function EventModal({ events, onClose, onSave }: { events: EventRow[]; onClose: 
 
 function ParticipantModal({ events, onClose, onSave }: { events: EventRow[]; onClose: () => void; onSave: (row: Record<string, unknown>) => void }) { const [eventId, setEventId] = useState(""); const [name, setName] = useState(""); const [company, setCompany] = useState(""); const [title, setTitle] = useState(""); const [email, setEmail] = useState(""); const [attended, setAttended] = useState("Y"); const [consent, setConsent] = useState("Y"); return <Modal title="참가자 직접 등록" onClose={onClose}><div className="data-form-body"><div className="data-form-grid"><Field label="행사 *"><select value={eventId} onChange={(event) => setEventId(event.target.value)}><option value="">선택하세요</option>{events.map((event) => <option key={event.eventId} value={event.eventId}>{event.eventId} · {event.eventName}</option>)}</select></Field><Field label="이름 *"><input value={name} onChange={(event) => setName(event.target.value)} /></Field><Field label="회사"><input value={company} onChange={(event) => setCompany(event.target.value)} /></Field><Field label="직함"><input value={title} onChange={(event) => setTitle(event.target.value)} /></Field><Field label="이메일 *"><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></Field><Field label="참석"><select value={attended} onChange={(event) => setAttended(event.target.value)}><option>Y</option><option>N</option></select></Field><Field label="마케팅 수신 동의"><select value={consent} onChange={(event) => setConsent(event.target.value)}><option>Y</option><option>N</option><option>UNKNOWN</option></select></Field></div><p className="form-help">직접 등록 기록은 현재 세션의 참가 기록 조회에만 반영됩니다.</p></div><Footer onClose={onClose} onSave={() => onSave({ eventId, eventName: events.find((event) => event.eventId === eventId)?.eventName ?? "", name: name.trim(), company: company.trim(), title: title.trim(), email: email.trim(), attended, consent, preQuestion: "", note: "" })} label="참가자 등록" disabled={!eventId || !name.trim() || !email.trim()} /></Modal>; }
 
-function InteractionModal({ events, customers, onClose, onSave }: { events: EventRow[]; customers: CustomerRow[]; onClose: () => void; onSave: (row: Record<string, unknown>) => void }) { const [eventId, setEventId] = useState(""); const [customer, setCustomer] = useState(""); const [date, setDate] = useState(new Date().toISOString().slice(0, 10)); const [method, setMethod] = useState("이메일"); const [memo, setMemo] = useState(""); const [result, setResult] = useState(""); const people = customers; const person = people.find((item) => `${item.name} · ${item.company}` === customer); return <Modal title="후속 연락 기록 직접 등록" onClose={onClose}><div className="data-form-body"><div className="data-form-grid"><Field label="관련 행사 *"><select value={eventId} onChange={(event) => setEventId(event.target.value)}><option value="">선택하세요</option>{events.map((event) => <option key={event.eventId} value={event.eventId}>{event.eventId} · {event.eventName}</option>)}</select></Field><Field label="참가자"><select value={customer} onChange={(event) => setCustomer(event.target.value)}><option value="">선택하세요</option>{people.slice(0, 20).map((item) => <option key={item.id}>{item.name} · {item.company}</option>)}</select></Field><Field label="연락일"><DatePicker value={date} onChange={setDate} /></Field><Field label="연락 방법"><select value={method} onChange={(event) => setMethod(event.target.value)}><option>전화</option><option>이메일</option><option>대면</option><option>메신저</option></select></Field><Field label="연락 내용 및 메모 *"><textarea value={memo} onChange={(event) => setMemo(event.target.value)} rows={6} /></Field><Field label="연락 결과"><input value={result} onChange={(event) => setResult(event.target.value)} /></Field></div><p className="form-help">직접 등록 기록은 현재 세션에서만 표시되며 원본 기록을 수정하지 않습니다.</p></div><Footer onClose={onClose} onSave={() => onSave({ id: `manual-${Date.now()}`, eventId, eventName: events.find((event) => event.eventId === eventId)?.eventName ?? "", name: person?.name ?? "", company: person?.company ?? "", email: person?.email ?? "", contactDate: date, method, memo: memo.trim(), result: result.trim(), source: "직접 등록" })} label="연락 기록 등록" disabled={!eventId || !memo.trim()} /></Modal>; }
+function InteractionModal({ events, onClose, onSave }: { events: EventRow[]; onClose: () => void; onSave: (body: InteractionInput) => Promise<void> }) {
+  const [eventId, setEventId] = useState("");
+  const [people, setPeople] = useState<{ status: "idle" } | { status: "loading" } | { status: "error" } | { status: "ready"; eventId: string; rows: ParticipationRow[] }>({ status: "idle" });
+  const [search, setSearch] = useState("");
+  const [email, setEmail] = useState("");
+  const [date, setDate] = useState("");
+  const [method, setMethod] = useState("이메일");
+  const [memo, setMemo] = useState("");
+  const [result, setResult] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  useEffect(() => { let stale = false; getHealth().then((health) => { if (!stale) setDate((current) => current || health.today); }).catch(() => undefined); return () => { stale = true; }; }, []);   // 연락일 기본값 = 서버 기준일
+  function chooseEvent(value: string) {
+    setEventId(value); setEmail(""); setSearch(""); setSaveError("");
+    if (!value) { setPeople({ status: "idle" }); return; }
+    setPeople({ status: "loading" });
+    getParticipationRows().then((rows) => setPeople({ status: "ready", eventId: value, rows: rows.filter((row) => row.eventId === value) })).catch(() => setPeople({ status: "error" }));
+  }
+  const list = people.status === "ready" && people.eventId === eventId ? people.rows : [];
+  const matches = list.filter((row) => !search.trim() || `${row.name} ${row.company}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const canSave = !!eventId && !!email && !!date && !!memo.trim() && !saving;
+  const save = async () => { if (!canSave) return; setSaving(true); setSaveError(""); try { await onSave({ eventId, email, contactDate: date, method, memo: memo.trim(), result: result.trim() || undefined }); } catch (error) { setSaveError(error instanceof Error ? error.message : String(error)); setSaving(false); } };
+  return <Modal title="후속 연락 기록 직접 등록" onClose={onClose}><div className="data-form-body"><div className="data-form-grid">
+    <Field label="관련 행사 *"><select value={eventId} onChange={(event) => chooseEvent(event.target.value)}><option value="">선택하세요</option>{events.map((event) => <option key={event.eventId} value={event.eventId}>{event.eventId} · {event.eventName}</option>)}</select></Field>
+    <Field label="참가자 *"><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={eventId ? "이름, 회사 검색" : "행사를 먼저 고르세요"} disabled={!eventId || people.status !== "ready"} /><select value={email} onChange={(event) => setEmail(event.target.value)} disabled={!eventId || people.status !== "ready"}><option value="">{people.status === "loading" ? "참가자 불러오는 중…" : people.status === "error" ? "참가자를 불러오지 못했어요" : `선택하세요 (${matches.length}명)`}</option>{matches.map((row) => <option key={row.email} value={row.email}>{row.name} · {row.company || "회사 없음"}</option>)}</select></Field>
+    <Field label="연락일 *"><DatePicker value={date} onChange={setDate} /></Field>
+    <Field label="연락 방법"><select value={method} onChange={(event) => setMethod(event.target.value)}><option>전화</option><option>이메일</option><option>대면</option><option>메신저</option></select></Field>
+    <Field label="연락 내용 및 메모 *"><textarea value={memo} onChange={(event) => setMemo(event.target.value)} rows={6} /></Field>
+    <Field label="연락 결과"><input value={result} onChange={(event) => setResult(event.target.value)} /></Field>
+  </div><p className="form-help">저장하면 연락 기록 목록과 맞춤 메일 근거에 반영돼요. 같은 행사·참가자·연락일·방법이면 메모와 결과를 고쳐 저장해요.</p>{saveError && <p className="form-error" role="alert">{saveError}</p>}</div><Footer onClose={onClose} onSave={save} label="연락 기록 등록" disabled={!canSave} /></Modal>;
+}
 
 function PublicationModal({ channels, onClose, onSave }: { channels: string[]; onClose: () => void; onSave: (row: PublicationRow) => void }) { const [title, setTitle] = useState(""); const [date, setDate] = useState(""); const [channel, setChannel] = useState(channels[0] ?? "블로그"); const [customChannel, setCustomChannel] = useState(""); const [topic, setTopic] = useState(""); const [audience, setAudience] = useState(""); const [url, setUrl] = useState(""); const finalChannel = channel === "__custom__" ? customChannel.trim() : channel; const customChannelIsDuplicate = channel === "__custom__" && channels.includes(finalChannel); const save = () => { if (!title.trim() || !date || !finalChannel || finalChannel === "직접 입력" || customChannelIsDuplicate) return; onSave({ contentId: `C${String(Date.now()).slice(-5)}`, title: title.trim(), publishedDate: date, channel: finalChannel, topic: topic.trim(), audience: audience.trim(), url: url.trim() }); }; return <Modal title="발행 콘텐츠 개별 등록" onClose={onClose}><div className="data-form-body"><div className="data-form-grid"><Field label="콘텐츠 제목 *"><input value={title} onChange={(event) => setTitle(event.target.value)} /></Field><Field label="발행일 *"><DatePicker value={date} onChange={setDate} /></Field><Field label="발행 채널 *"><select value={channel} onChange={(event) => setChannel(event.target.value)}><option value="">선택하세요</option>{channels.map((item) => <option key={item}>{item}</option>)}<option value="__custom__">직접 입력</option></select>{channel === "__custom__" && <input value={customChannel} onChange={(event) => setCustomChannel(event.target.value)} placeholder="새 발행 채널" />}</Field><Field label="주제"><input value={topic} onChange={(event) => setTopic(event.target.value)} /></Field><Field label="대상 독자"><input value={audience} onChange={(event) => setAudience(event.target.value)} /></Field><Field label="원문 URL"><input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://" /></Field></div><p className="form-help">직접 입력 채널은 앞뒤 공백을 제거하고 기존 채널과 중복되지 않아야 합니다.</p></div><Footer onClose={onClose} onSave={save} label="콘텐츠 등록" disabled={!title.trim() || !date || !finalChannel || finalChannel === "직접 입력" || customChannelIsDuplicate} /></Modal>; }
 

@@ -11,7 +11,10 @@
 import io
 from datetime import date
 
+from typing import Optional
+
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from pydantic import BaseModel
 
 from backend.app import auto_analysis
 from backend.app import mail_approvals as ma
@@ -216,3 +219,50 @@ def interactions_preview(file: UploadFile = File(...)):
 def interactions_save(file: UploadFile = File(...)):
     saved = _run_save(_analyze_interactions, ed.upsert_interactions, file, "interactions")
     return {**saved, "autoAnalysis": auto_analysis.after_save(keywords=False)}
+
+
+# ---- 후속 연락 기록 한 건 (화면에서 직접 등록) ----
+
+class InteractionBody(BaseModel):
+    eventId: str
+    email: str                       # 그 행사 참가자 (이름·회사는 명단에서 가져옴)
+    contactDate: str
+    method: Optional[str] = None
+    memo: str
+    result: Optional[str] = None
+
+
+@router.post("/interactions")
+def interaction_create(body: InteractionBody):
+    """04 업로드와 같은 표·같은 규칙(INTERACTION_KEY 가 같으면 메모·결과 갱신). 기준일 뒤 연락일은 받지 않음.
+    고른 참가자의 이메일을 그 기록에 연결해 둠 (동명이인이어도 이름·회사 매칭에 기대지 않음)."""
+    eid, email = body.eventId.strip(), ma.norm_email(body.email)
+    clean = lambda v: (v or "").strip() or None
+    memo, method, result, day = clean(body.memo), clean(body.method), clean(body.result), body.contactDate.strip()
+    t = today()
+    con = ma.open_db()
+    try:
+        def work():
+            if not con.execute("SELECT 1 FROM events WHERE event_id = ?", [eid]).fetchone():
+                raise HTTPException(400, f"등록되지 않은 행사예요 ({eid}).")
+            person = con.execute("SELECT name, company FROM participation WHERE event_id = ? AND email = ? AND is_test = 0",
+                                 [eid, email]).fetchone()
+            if person is None:
+                raise HTTPException(400, f"{eid} 참가자가 아니에요. 참가자 명단에 있는 사람을 골라 주세요.")
+            if not memo:
+                raise HTTPException(400, "연락 내용·메모를 적어 주세요.")
+            if not _is_date(day):
+                raise HTTPException(400, "연락일은 2026-07-09 처럼 적어 주세요.")
+            if day > t.isoformat():
+                raise HTTPException(400, f"연락일이 기준일({t.isoformat()}) 뒤예요.")
+            row = {"source_event_id": eid, "name": person["name"], "company": person["company"], "contact_date": day,
+                   "method": method, "memo": memo, "result": result}
+            saved = ed.upsert_interactions(con, [row])
+            interaction_id = saved["ids"][0]
+            con.execute("UPDATE interactions SET email = ? WHERE interaction_id = ? AND email IS NULL", [email, interaction_id])
+            return interaction_id, saved["new"] == 1
+
+        interaction_id, created = up._transaction(con, work)
+    finally:
+        con.close()
+    return {"id": interaction_id, "created": created, "autoAnalysis": auto_analysis.after_save(keywords=False)}

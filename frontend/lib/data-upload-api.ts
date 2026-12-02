@@ -31,6 +31,11 @@ export function saveContentsFile(file: File) { return apiPostForm<RecordsFilePre
 export function previewInteractionsFile(file: File) { return apiPostForm<InteractionsFilePreview>("/interactions/upload/preview", fileForm(file)); }
 export function saveInteractionsFile(file: File) { return apiPostForm<InteractionsFilePreview>("/interactions/upload", fileForm(file)); }
 
+/** 후속 연락 기록 한 건 (04 업로드와 같은 표·같은 규칙). email 은 그 행사 참가자 */
+export type InteractionInput = { eventId: string; email: string; contactDate: string; method?: string; memo: string; result?: string };
+export type InteractionCreateResult = { id: string; created: boolean; autoAnalysis: AutoAnalysis };
+export function createInteraction(body: InteractionInput) { return apiPost<InteractionCreateResult>("/interactions", body); }
+
 /** 등록 이력 (GET /data-uploads). 결과 글은 서버가 한글로 만든 것 */
 export type UploadHistoryKind = "events" | "attendance" | "survey" | "interactions" | "contents";
 export type UploadHistoryItem = { uploadId: string; kind: UploadHistoryKind; kindLabel: string; eventId: string | null; eventName: string | null; fileName: string | null; uploadedAt: string; result: string };
