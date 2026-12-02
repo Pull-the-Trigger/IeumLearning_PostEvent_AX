@@ -19,6 +19,7 @@ from typing import Optional
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
+from backend.app import auto_analysis
 from backend.app import mail_approvals as ma
 from backend.app import thanks as th
 from backend.db import event_data as ed
@@ -181,6 +182,7 @@ def attendance_save(event_id: str, file: UploadFile = File(...)):
             ed.replace_event_participation(con, event_id, rows)
             ed.update_event_counts(con, event_id)
             ed.refresh_survey_matched(con)
+            ed.link_interactions(con, event_id)   # 명단보다 먼저 들어온 후속 연락 기록 연결
             cur = con.execute("INSERT INTO event_uploads (event_id, kind, file_name, row_count, uploaded_at, source)"
                               " VALUES (?, 'attendance', ?, ?, ?, 'upload')", [event_id, fname, preview["rowCount"], now])
             return cur.lastrowid, ed.sync_thanks_drafts(con, event_id, t, now)
@@ -189,7 +191,7 @@ def attendance_save(event_id: str, file: UploadFile = File(...)):
         if drafts["frozen"]:
             preview["warnings"].append("감사 메일이 이미 발송된 행사라 명단만 저장하고 초안은 바꾸지 않았어요.")
         return {**preview, "uploadId": upload_id, "uploadedAt": now, "drafts": _drafts_out(drafts),
-                **_status(con, ev, now)}
+                **_status(con, ev, now), "autoAnalysis": auto_analysis.after_save(questions_event_id=event_id)}
     finally:
         con.close()
 
@@ -297,7 +299,8 @@ def survey_file_save(event_id: str, file: UploadFile = File(...)):
         preview, added, drafts = _transaction(con, work)
         return {**preview, "newResponses": len(added), "surveyAskRemoved": drafts["askRemoved"],
                 "invalidatedCount": drafts["invalidated"], "drafts": _drafts_out(drafts),
-                "responseCount": _response_count(con, event_id, t), **_status(con, ev, now)}
+                "responseCount": _response_count(con, event_id, t), **_status(con, ev, now),
+                "autoAnalysis": auto_analysis.after_save()}
     finally:
         con.close()
 
@@ -379,9 +382,10 @@ def survey_sync_pull(event_id: str):
             return stats, added, drafts
 
         stats, added, drafts = _transaction(con, work)
+        auto = auto_analysis.after_save() if added else {"lines": [], "failed": False}
         return {"eventId": event_id, "newResponses": len(added), "linkedAttendees": stats["linkedAttendees"],
                 "surveyAskRemoved": drafts["askRemoved"], "invalidatedCount": drafts["invalidated"],
                 "draftsFrozen": drafts["frozen"], "lastSyncedAt": now,
-                "responseCount": _response_count(con, event_id, t), **_status(con, ev, now)}
+                "responseCount": _response_count(con, event_id, t), **_status(con, ev, now), "autoAnalysis": auto}
     finally:
         con.close()

@@ -151,19 +151,25 @@ def _topic_id(question_code: str, name: str) -> str:
     return f"{question_code.lower()}-{_hash(_norm(name).lower())[:16]}"
 
 
-def analyze(db_path=None, event_ids: list[str] | None = None, dry_run: bool = False) -> dict[str, Any]:
-    con = connect(db_path)
-    ensure_schema(con)
-    responses = load_responses(con, event_ids)
-    meaningful_responses = [r for r in responses if r.text]
+def pending_responses(con, responses: list[Response]) -> list[Response]:
+    """아직 분석 안 된 응답: 기록이 없거나, 성공한 뒤 내용이 바뀌었거나, 실패·진행 중으로 남은 것."""
     pending = []
-    for r in meaningful_responses:
+    for r in responses:
         item = con.execute(
             "SELECT response_hash, successful_hash, status FROM survey_analysis_items WHERE response_key = ? AND question_code = ?",
             (r.response_key, r.question_code),
         ).fetchone()
         if not item or item[1] != r.response_hash or item[2] in ("failed", "pending"):
             pending.append(r)
+    return pending
+
+
+def analyze(db_path=None, event_ids: list[str] | None = None, dry_run: bool = False) -> dict[str, Any]:
+    con = connect(db_path)
+    ensure_schema(con)
+    responses = load_responses(con, event_ids)
+    meaningful_responses = [r for r in responses if r.text]
+    pending = pending_responses(con, meaningful_responses)
     model = read_env("OPENAI_MODEL") or DEFAULT_MODEL
     if dry_run:
         con.close()

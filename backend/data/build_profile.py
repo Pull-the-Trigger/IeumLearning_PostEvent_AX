@@ -180,11 +180,22 @@ def convert_value(v, kind, fname, row, col):
     return out
 
 
-def read_table(path, table, sheet=0):
-    fname = os.path.basename(path)
-    df = pd.read_excel(path, sheet_name=sheet, dtype=object)
-    mapping, _ = map_columns(df, table, fname)
-    return df[list(mapping)].rename(columns=mapping), fname
+def read_table(src, table, fname, sheet=0):
+    """표 파일 하나 → (표준 열만 남긴 DataFrame, {원본 열: 표준 열 또는 None}). src = 경로 또는 파일 객체."""
+    df = pd.read_excel(src, sheet_name=sheet, dtype=object)
+    mapping, steps = map_columns(df, table, fname)
+    columns = {col: field for col, (field, _) in steps.items()}
+    return df[list(mapping)].rename(columns=mapping), columns
+
+
+def clean_table(src, table, fname, fields):
+    """read_table + 값 정리. 파일에 없는 열은 빈 칸으로 채움."""
+    df, columns = read_table(src, table, fname)
+    df = df.apply(lambda s: s.map(clean))
+    for f in fields:
+        if f not in df.columns:
+            df[f] = None
+    return df, columns
 
 
 def to_int(v):
@@ -265,17 +276,26 @@ def load_participation(raw_dir):
     return pd.DataFrame(rows, columns=PARTICIPATION_COLS), steps_by_file, no_email
 
 
-def load_events(raw_dir):
-    path = glob.glob(os.path.join(raw_dir, "00_*.xlsx"))[0]
-    df, _ = read_table(path, "event")
-    df = df.apply(lambda s: s.map(clean))
+EVENT_FIELDS = ["event_id", "event_name", "event_date", "event_type", "applied_count", "attended_count",
+                "thanks_mail_date", "thanks_mail_sent", "survey_count", "note"]
+INTERACTION_FIELDS = ["event_id", "name", "company", "contact_date", "method", "memo", "result"]
+CONTENT_FIELDS = ["content_id", "published_date", "channel", "title", "topic", "audience", "url"]
+
+
+def parse_events_file(src, fname):
+    """00 행사목록 → (DataFrame, 열 변환). 감사 메일 발송일이 날짜면 thanks_mail_sent 'Y', 아니면 'N' + 날짜 비움."""
+    df, columns = clean_table(src, "event", fname, [f for f in EVENT_FIELDS if f != "thanks_mail_sent"])
     sent = df["thanks_mail_date"].fillna("").str.match(r"\d{4}-\d{2}-\d{2}")
     df["thanks_mail_sent"] = sent.map({True: "Y", False: "N"})
     df.loc[~sent, "thanks_mail_date"] = None
     for c in ("applied_count", "attended_count", "survey_count"):
         df[c] = df[c].map(to_int)
-    return df[["event_id", "event_name", "event_date", "event_type", "applied_count", "attended_count",
-               "thanks_mail_date", "thanks_mail_sent", "survey_count", "note"]]
+    return df[EVENT_FIELDS], columns
+
+
+def load_events(raw_dir):
+    path = glob.glob(os.path.join(raw_dir, "00_*.xlsx"))[0]
+    return parse_events_file(path, os.path.basename(path))[0]
 
 
 def load_surveys(raw_dir):
@@ -307,34 +327,64 @@ def parse_surveys_file(src, fname):
     return out
 
 
+def parse_interactions_file(src, fname):
+    """04 후속연락기록 → (DataFrame, 열 변환). 회사명은 정규화. 이메일은 match_participant 로 따로 찾음."""
+    df, columns = clean_table(src, "interaction", fname, INTERACTION_FIELDS)
+    df["company"] = df["company"].map(norm_company)
+    return df[INTERACTION_FIELDS], columns
+
+
+def participant_index(rows):
+    """참가자(dict 의 event_id·name·company·email) → {(행사, 이름, 회사): {이메일}}. 빈 칸이 있으면 뺌."""
+    index = {}
+    for r in rows:
+        key = (r["event_id"], r["name"], r["company"])
+        if r["email"] is None or None in key:
+            continue
+        index.setdefault(key, set()).add(r["email"])
+    return index
+
+
+def match_participant(index, event_id, name, company):
+    """연락 기록 → 참가자 이메일. (행사, 이름, 회사)가 같은 사람이 정확히 1명일 때만. (이메일 또는 None, 찾은 수)."""
+    found = index.get((event_id, name, company), set())
+    return (next(iter(found)) if len(found) == 1 else None), len(found)
+
+
 def load_interactions(raw_dir, part):
     path = glob.glob(os.path.join(raw_dir, "04_*.xlsx"))[0]
-    df, fname = read_table(path, "interaction")
-    df = df.apply(lambda s: s.map(clean))
-    df["company"] = df["company"].map(norm_company)
-    key = part.dropna(subset=["email"]).groupby(["event_id", "name", "company"])["email"].unique()
+    fname = os.path.basename(path)
+    df = parse_interactions_file(path, fname)[0].copy()
+    index = participant_index(records(part))
     emails = []
-    for i, r in df.iterrows():
-        found = key.get((r["event_id"], r["name"], r["company"]))
-        if found is None or len(found) == 0:
+    for i, r in enumerate(records(df)):
+        email, found = match_participant(index, r["event_id"], r["name"], r["company"])
+        if found == 0:
             err(fname, "참가자 명단에서 (행사, 이름, 회사)가 같은 사람을 찾지 못함", row=i + 2)
-            emails.append(None)
-        elif len(found) > 1:
-            err(fname, f"같은 (행사, 이름, 회사) 참가자가 {len(found)}명이라 연결하지 않음", row=i + 2)
-            emails.append(None)
-        else:
-            emails.append(found[0])
+        elif found > 1:
+            err(fname, f"같은 (행사, 이름, 회사) 참가자가 {found}명이라 연결하지 않음", row=i + 2)
+        emails.append(email)
     df["email"] = emails
     df.insert(0, "interaction_id", [f"I{i + 1:03d}" for i in range(len(df))])
-    return df[["interaction_id", "event_id", "name", "company", "contact_date", "method", "memo", "result", "email"]]
+    return df[["interaction_id", *INTERACTION_FIELDS, "email"]]
+
+
+def content_id(value):
+    """03 의 번호 → 'C001'. 숫자가 아니면 None."""
+    n = to_int(value)
+    return f"C{n:03d}" if n is not None else None
+
+
+def parse_contents_file(src, fname):
+    """03 발행글목록 → (DataFrame, 열 변환)."""
+    df, columns = clean_table(src, "content", fname, CONTENT_FIELDS)
+    df["content_id"] = df["content_id"].map(content_id)
+    return df[CONTENT_FIELDS], columns
 
 
 def load_contents(raw_dir):
     path = glob.glob(os.path.join(raw_dir, "03_*.xlsx"))[0]
-    df, _ = read_table(path, "content")
-    df = df.apply(lambda s: s.map(clean))
-    df["content_id"] = df["content_id"].map(lambda v: f"C{to_int(v):03d}")
-    return df[["content_id", "published_date", "channel", "title", "topic", "audience", "url"]]
+    return parse_contents_file(path, os.path.basename(path))[0]
 
 
 # ---------------------------------------------------------------- 통합

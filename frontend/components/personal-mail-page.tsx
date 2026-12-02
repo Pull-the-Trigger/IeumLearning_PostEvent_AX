@@ -16,7 +16,7 @@ import { StatusText } from "@/components/status-text";
 import { ConfirmDialog, useMetricFlash, DatePicker, EventList, LoadError, Metric, NoticeBanner, RecipientEditorDialog, STAGE_LABEL, STAGE_TONE, SendConfirmationDialog, TimeSelect, errorMessage, koDateTime, md, mdTime, type EventRow, type Load, type MailStage, type NoticeTone, type Schedule, type StageFilter } from "@/components/mail-common";
 import type { StatusTone } from "@/lib/dashboard-data";
 import { branchFilters, questionTypes, type BranchFilter } from "@/lib/personal-mail-data";
-import { approvePersonalMail, approvePersonalMailSelected, cancelPersonalMail, unapprovePersonalMail, unapprovePersonalMailAll, getPersonalMailDetail, getPersonalMailList, restorePersonalMailDraft, savePersonalMailDraft, savePersonalMailExclusions, savePersonalMailRequest, sendPersonalMail, setPersonalMailExcluded, type PersonalMailDetail, type PersonalMailSummary, type PersonalRecipient } from "@/lib/personal-mail-api";
+import { STALE_DRAFT_MESSAGE, approvePersonalMail, approvePersonalMailSelected, cancelPersonalMail, isStaleDraftError, unapprovePersonalMail, unapprovePersonalMailAll, getPersonalMailDetail, getPersonalMailList, restorePersonalMailDraft, savePersonalMailDraft, savePersonalMailExclusions, savePersonalMailRequest, sendPersonalMail, setPersonalMailExcluded, type PersonalMailDetail, type PersonalMailSummary, type PersonalRecipient } from "@/lib/personal-mail-api";
 import { getHealth, nextDay } from "@/lib/thanks-api";
 import { useModalClose } from "@/lib/use-modal-close";
 
@@ -216,10 +216,12 @@ export function PersonalMailPage() {
       const result = await call();
       applyDetail(id, result);
       const lines = done?.(result);
-      setNotice(lines ? { eventId: id, area, tone: result.result?.warnings?.length ? "warning" : "complete", lines: [...lines, ...(result.result?.warnings ?? [])] } : null);
+      const stale = result.result?.stale?.length ? [STALE_DRAFT_MESSAGE] : [];
+      setNotice(lines ? { eventId: id, area, tone: result.result?.warnings?.length || stale.length ? "warning" : "complete", lines: [...lines, ...(result.result?.warnings ?? []), ...stale] } : null);
       return result;
     } catch (error) {
-      setNotice({ eventId: id, area, tone: "danger", lines: [errorMessage(error)] });
+      // 그사이 업로드로 초안이 새로 만들어졌으면 처리하지 않고, 새 초안을 다시 불러와 보여 줌
+      setNotice(isStaleDraftError(error) ? { eventId: id, area, tone: "warning", lines: [STALE_DRAFT_MESSAGE] } : { eventId: id, area, tone: "danger", lines: [errorMessage(error)] });
       await loadDetail(id);
       return null;
     } finally {
@@ -230,7 +232,7 @@ export function PersonalMailPage() {
   async function approveAndNext() {
     if (!current) return;
     const email = current.email;
-    const result = await run("mail", () => approvePersonalMail(event!.eventId, email));
+    const result = await run("mail", () => approvePersonalMail(event!.eventId, email, current.version));
     if (!result) return;
     if (checkedEmails.has(email)) { const rest = new Set(checkedEmails); rest.delete(email); setCheckedEmails(rest); }
     // 같은 필터 목록에서 다음으로 승인할 사람 (없으면 그대로)
@@ -277,12 +279,14 @@ export function PersonalMailPage() {
 
   async function approveSelected() {
     const emails = checkedApprovable.map((person) => person.email);
-    const result = await run("bar", () => approvePersonalMailSelected(event!.eventId, emails), (d) => [`${d.result?.approved ?? 0}건을 승인했어요.`]);
+    const versions = Object.fromEntries(checkedApprovable.filter((person) => person.version).map((person) => [person.email, person.version as string]));
+    const result = await run("bar", () => approvePersonalMailSelected(event!.eventId, emails, versions), (d) => [`${d.result?.approved ?? 0}건을 승인했어요.`]);
     if (result) clearChecked();
   }
 
   async function send(mode: "now" | "scheduled") {
-    const result = await run("bar", () => sendPersonalMail(event!.eventId, mode === "scheduled" ? { mode, scheduledAt: `${schedule.date} ${schedule.time}` } : { mode }), (detail) => {
+    const versions = Object.fromEntries(recipients.filter((person) => person.approved && person.status === "review" && !person.excluded && person.version).map((person) => [person.email, person.version as string]));
+    const result = await run("bar", () => sendPersonalMail(event!.eventId, mode === "scheduled" ? { mode, scheduledAt: `${schedule.date} ${schedule.time}`, versions } : { mode, versions }), (detail) => {
       const r = detail.result;
       const head = mode === "now" ? `발송 처리했어요 · ${mdTime(r?.at)} · ${r?.count ?? 0}건 (실제 메일은 보내지 않고 상태만 기록)` : `예약 발송을 걸었어요 · ${mdTime(r?.at)} · ${r?.count ?? 0}건`;
       return r?.remaining ? [head, `승인 안 된 ${r.remaining}건은 남아 있어요.`] : [head];

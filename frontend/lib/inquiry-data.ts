@@ -269,7 +269,7 @@ const TODO_STAFF = ["부서 확인 요청 후 답변", "확인이 길어지면 �
 const TODO_UNSUB = ["수신 동의를 N으로 바꾸고 정기 발송에서 제외"];
 const TODO_OF: Record<keyof typeof CATEGORY_OF, string[]> = { SALES: TODO_SALES, MATERIAL: TODO_MATERIAL, FACT: TODO_FACT, STAFF: TODO_STAFF, UNSUBSCRIBE: TODO_UNSUB, AUTO_REPLY: ["답변 불필요 (다시 보내거나 연락하지 않음)"], THANKS_ONLY: ["답변 불필요"] };
 
-const DRAFT_SALES = "말씀하신 내용은 담당자가 확인해 12월 1일까지 직접 연락드리겠습니다.";
+const DRAFT_SALES = "말씀하신 내용은 담당자가 확인해 직접 연락드리겠습니다.";
 const DRAFT_MATERIAL = "요청하신 자료를 첨부해 드립니다.\n[자료 첨부/링크]";
 const DRAFT_FACT = "[확보된 정보로 답변 — 정보가 없으면 담당자 확인]";
 const DRAFT_STAFF = "문의하신 내용은 담당자가 확인한 뒤 따로 답변드리겠습니다.";

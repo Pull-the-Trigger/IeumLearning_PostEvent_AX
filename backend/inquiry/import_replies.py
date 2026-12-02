@@ -6,8 +6,9 @@
 - 분류 결과는 out/reply_results.json 만 읽는다 (backend/reply_classifier/classify_replies.py 결과). AI 를 다시 부르지 않는다.
 - 회신 원본(event_id·in_reply_to·제목·본문)은 data/test/test_replies.json. 원본 파일은 바꾸지 않는다.
 - 같은 회신은 두 번 안 들어간다 (inquiries.source_reply_id). 몇 번 돌려도 된다.
-- 받은 날짜: 기준일(today()) 이전, 그 회신이 답하는 메일이 나간 뒤. 미확인 건은 기한 지남·답변 늦음·기한 전이
-  골고루 나오게 돌려 가며 배정한다 (회신 ID 로 정해서 다시 돌려도 같은 값).
+- 받은 날짜: 회신 원본에 received_at("YYYY-MM-DD HH:MM")이 있으면 그 값을 쓴다 (기준일 뒤이거나 답하는 메일이
+  나가기 전이면 건너뜀). 없으면 기준일(today()) 이전, 그 회신이 답하는 메일이 나간 뒤로 정한다: 미확인 건은
+  기한 지남·답변 늦음·기한 전이 골고루 나오게 돌려 가며 배정한다 (회신 ID 로 정해서 다시 돌려도 같은 값).
 - 답하는 메일이 기준일까지 안 나갔으면(예: 기준일 뒤 행사) 건너뛴다. 기준일을 바꿔 다시 돌리면 그때 들어간다.
 - 쓰는 DB: backend.db.conn.connect() (DB_PATH). 설정: backend/inquiry/import_config.json
 """
@@ -16,7 +17,7 @@ import json
 import re
 import sys
 import zlib
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from backend.app import mail_approvals as ma
@@ -61,14 +62,14 @@ def thanks_sent_day(ev, t):
 
 
 def custom_sent_day(con, ev, email, t):
-    """맞춤 메일 발송일: 화면에서 보낸 기록(personal_mail_drafts) → 기존 발송 기록 행사(personal_mail_config.json)."""
+    """맞춤 메일 발송일: 화면에서 보낸 기록(personal_mail_drafts) → 기존 발송 기록 행사(event_mail_settings.personal_mail_record_sent)."""
     row = con.execute("SELECT status, sent_at, scheduled_at FROM personal_mail_drafts WHERE event_id = ? AND email = ?",
                       [ev["event_id"], email]).fetchone()
     if row and row["status"] in ("sent", "scheduled"):
         when = row["sent_at"] or row["scheduled_at"]
         if when and date.fromisoformat(when[:10]) <= t:
             return date.fromisoformat(when[:10])
-    if ev["event_id"] in pm.record_sent_events():
+    if ev["event_id"] in pm.record_sent_events(con):
         day = ma.personal_mail_deadline(ev["event_date"])
         if day and day <= t:
             return day
@@ -103,6 +104,24 @@ def candidate_days(start, t, window_days, dl):
             out[rules.deadline_of(day, t, rules=dl)].append(day)
         day += timedelta(days=1)
     return out
+
+
+def fixed_received(reply, mail_day, t, dl):
+    """회신 원본의 received_at → (받은 시각 문자열, 기한 칸, 건너뛰는 이유). 값이 없으면 (None, None, None).
+    기준일 뒤이거나 답하는 메일이 나간 날 이전이면 이유를 돌려준다."""
+    value = (reply.get("received_at") or "").strip()
+    if not value:
+        return None, None, None
+    try:
+        day = date.fromisoformat(value[:10])
+        datetime.strptime(value, "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None, None, f"received_at 형식이 틀림: {value} (YYYY-MM-DD HH:MM)"
+    if day > t:
+        return None, None, f"받은 날짜({day})가 기준일({t}) 뒤"
+    if day <= mail_day:
+        return None, None, f"받은 날짜({day})가 답하는 메일 발송일({mail_day}) 이전"
+    return value, rules.deadline_of(day, t, rules=dl), None
 
 
 def pick_received(reply_id, mail_day, t, cfg, dl, target):
@@ -183,13 +202,12 @@ def run(results_path=DEFAULT_RESULTS, replies_path=DEFAULT_REPLIES, dry_run=Fals
     cfg, dl, t = load_config(), rules.deadline_rules(), base_today()
     results = {r["reply_id"]: r for r in load_json(results_path)}
     replies = sorted(load_json(replies_path), key=lambda r: r["reply_id"])
-    try:
-        custom_rows = pm.load_csv_mails()
-    except Exception:  # 맞춤 메일 초안 파일이 없으면 본문 대신 한 줄 안내
-        custom_rows = {}
-
     con = connect()
     ensure_schema(con)
+    try:
+        custom_rows = pm.load_mails(con)
+    except Exception:  # 맞춤 메일 초안을 못 읽으면 본문 대신 한 줄 안내
+        custom_rows = {}
     con.isolation_level = None
     con.execute("BEGIN IMMEDIATE")
     added, skipped, rotation = [], [], 0
@@ -226,12 +244,17 @@ def run(results_path=DEFAULT_RESULTS, replies_path=DEFAULT_REPLIES, dry_run=Fals
             category = rules.CATEGORY_NAME.get(result["category"], "담당자 확인")
             status = "no_reply" if category in rules.NO_REPLY_CATEGORIES else "answer_pending"
             target = BUCKETS[rotation % len(BUCKETS)] if status == "answer_pending" else BUCKETS[_seed(rid) % len(BUCKETS)]
-            received, bucket = pick_received(rid, mail_day, t, cfg, dl, target)
-            if not received:
-                skipped.append((rid, f"메일 발송({mail_day}) 뒤·기준일 전 날짜가 없음"))
+            received, bucket, why = fixed_received(reply, mail_day, t, dl)
+            if why:
+                skipped.append((rid, why))
                 continue
-            if status == "answer_pending":
-                rotation += 1
+            if not received:   # 날짜가 정해져 있지 않으면 돌려 가며 배정
+                received, bucket = pick_received(rid, mail_day, t, cfg, dl, target)
+                if not received:
+                    skipped.append((rid, f"메일 발송({mail_day}) 뒤·기준일 전 날짜가 없음"))
+                    continue
+                if status == "answer_pending":
+                    rotation += 1
             received_day = date.fromisoformat(received[:10])
             body = reply.get("body") or ""
             if category == "자동 회신":

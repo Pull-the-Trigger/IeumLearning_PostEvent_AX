@@ -1,13 +1,11 @@
 """맞춤 메일 API (/personal-mail). 자세한 규칙은 docs/personal-mail.md.
 
-초안 문장은 backend/custom_mail/build_mails.py 가 만든 out/custom_mails.csv 를 그대로 씁니다 (이 파일에서 만들지 않음).
-    python backend/custom_mail/build_mails.py
-  (--include-drafts 는 검수 전 답변을 미리 보는 용도(시연·발송용 아님). 이 화면에 쓰는 CSV 는 옵션 없이 만든다)
+초안 문장은 backend/custom_mail/build_mails.py 규칙으로 만든 custom_mail_rows 표를 그대로 씁니다 (이 파일에서 만들지 않음).
 
-받는 사람: DB 참석 명단(participation attended='Y', 감사 메일에서 업로드) ⋈ CSV (행사 + 이메일, 갈래 THANKS_ONLY 제외)
+받는 사람: DB 참석 명단(participation attended='Y', 감사 메일에서 업로드) ⋈ 초안 (행사 + 이메일, 갈래 THANKS_ONLY 제외)
   행사 전(행사일 > 기준일)              phase 'before', 받는 사람 0명
-  참석 명단 업로드 기록 없음            status 'draft'(작성 대기), CSV 초안이 있어도 0명
-  명단엔 있는데 CSV에 없는 사람         목록에서 빼고 unmatchedCount 로 개수만
+  참석 명단 업로드 기록 없음            status 'draft'(작성 대기), 저장된 초안이 있어도 0명
+  명단엔 있는데 초안이 없는 사람         목록에서 빼고 unmatchedCount 로 개수만
 받는 사람별 상태는 personal_mail_drafts 표 (backend/db/schema.sql). 행이 없으면 '검토 대기 · 승인 안 함'.
   승인: approved + approved_hash(승인 당시 제목·본문 hash). 지금 내용과 다르면 approvalInvalid(재승인)
   발송: [지금 발송] sent_at / [예약 발송] scheduled_at (예약 시각이 지나면 발송으로 봄). 승인이 유효한 메일만 보냄
@@ -15,17 +13,16 @@
 행사 상태: draft / review(안 보낸 사람이 있음) / scheduled(남은 사람이 모두 예약) / sent(포함한 사람 모두 발송)
 발송 기한: mail_approvals.personal_mail_deadline (행사 다음 날부터 영업일 7일째, 그날 23:59까지. 주말·org.json holidays 제외,
   REQ-A16 팀 결정으로 3 → 7영업일로 변경). 홈(/dashboard)도 같은 함수.
-중요 = CSV approval '한 통씩 승인' (approvalType individual. 대표·임원 직함, 설문 연락 희망 — backend/pre_question/plan_followups.py 가 정함).
+중요 = 초안 approval '한 통씩 승인' (approvalType individual. 대표·임원 직함, 설문 연락 희망 — backend/pre_question/plan_followups.py 가 정함).
   화면 승인은 중요 여부와 상관없이 [승인 후 다음](한 명) / [선택 승인](고른 사람) / [승인 취소 n건](승인 완료 전체 해제).
 부서 요청 (요청함 연결): 담당자 연결 갈래(SALES·STAFF)이고 [요청함에 보내기]가 켜진 사람의 메일이 발송되면
   department_requests 에 요청 1건 (origin '맞춤 메일', case_id 'PM-<행사>-<이메일>' 고정, 이미 있으면 안 만듦).
   지금 발송 = 발송 트랜잭션 안에서, 예약 발송 = 예약 시각이 지난 뒤 처음 읽을 때 sync_personal_requests (requested_at = 예약 시각).
   회신 기한 = request_due 가 발송일 이후면 그 값, 아니면 발송일 + 3영업일 (주말·org.json holidays 제외).
   발송 전·예약 취소·발송 제외·기존 발송 기록 행사는 만들지 않음. 요청함·모아보기의 고객 요약은 request_subjects.
-기존 발송 기록: personal_mail_config.json record_sent 의 행사는 발송 기한 날짜가 기준일 이하이면 받는 사람 모두 발송 완료로 봄
+기존 발송 기록: 행사별 설정 event_mail_settings.personal_mail_record_sent = 'Y' 인 행사는 발송 기한 날짜가 기준일 이하이면 받는 사람 모두 발송 완료로 봄
   (감사 메일 events.thanks_mail_sent 처럼 읽을 때 판정, DB 에 쓰지 않음. 원본에 맞춤 메일 발송 칸이 없어 시연용 가정)
 """
-import csv
 import json
 import re
 import sqlite3
@@ -41,7 +38,8 @@ from backend.app.inquiries import _context as inquiry_context, _next_id
 from backend.app.thanks import load_uploads
 from backend.app.users import current_user_name
 from backend.config import org
-from backend.db.conn import ROOT, body_hash, read_env, today
+from backend.custom_mail import store
+from backend.db.conn import ROOT, body_hash, today
 from backend.inquiry import rules as inquiry_rules
 from backend.pre_question.plan_followups import EXEC_TITLES
 
@@ -52,22 +50,28 @@ BRANCH_LABEL = {   # 화면 이름. SALES·STAFF 는 같은 '담당자 연결' (
     "SALES": "담당자 연결", "ARTICLE": "글 안내", "STAFF": "담당자 연결",
     "CUSTOM_TOPIC": "관심 글 추천", "THANKS_ONLY": "감사 메일만",
 }
-CONFIG_PATH = Path(__file__).resolve().parent / "personal_mail_config.json"
 ADOPTION_LABEL = {"Y": "예", "REVIEW": "검토 중", "N": "아니오"}
 YES_NO_LABEL = {"Y": "예", "N": "아니오"}
 VALID_EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
-# 사전 질문(question_map.json의 match) → 화면 질문 유형 Q01~Q08.
+# 사전 질문 → 화면 질문 유형 Q01~Q08. question_map.json 각 규칙의 'topic' 칸이 원본이고 (규칙 하나가 갈래·글·유형을 함께 가짐),
+# 질문에 규칙의 'match' 가 들어 있으면 그 규칙의 topic. 규칙이 없거나 topic 이 없으면 Q08(기타).
 # 토요일 안건 8 '질문 분류 통일'의 짝짓기 초안 — 팀 확인 전.
-QUESTION_TOPIC = {
-    "현업이 직접 만들 수 있는": "Q01", "반복 보고서": "Q01", "영업 조직에 맞는 실습": "Q01",
-    "비개발 직군": "Q02", "교육 시간을 업무 시간": "Q02",
-    "사내 자료를 넣어도": "Q03", "사용 규정을 어떻게": "Q03", "코딩 테스트에 AI": "Q03",
-    "교육 전후 차이": "Q04", "경영진 보고용 지표": "Q04", "부서별 수준 차이": "Q04",
-    "1년 계획": "Q05", "어느 부서부터": "Q05", "예산이 한정": "Q05", "작은 회사는 무엇부터": "Q05",
-    "전담 조직": "Q06", "인사 평가와 연결": "Q06",
-    "경력직 평가 문항": "Q07", "전 직원 대상으로 진단": "Q07",
-}
+QUESTION_MAP_PATH = ROOT / "backend" / "pre_question" / "question_map.json"
+OTHER_TOPIC = "Q08"
+
+
+_topic_cache = {}
+
+
+def _topic_rules():
+    """[(match, topic)] question_map.json 순서대로. 파일이 바뀌면(수정 시각·크기) 다시 읽음."""
+    info = QUESTION_MAP_PATH.stat()
+    stamp = (str(QUESTION_MAP_PATH), info.st_mtime_ns, info.st_size)
+    if _topic_cache.get("stamp") != stamp:
+        rules = json.loads(QUESTION_MAP_PATH.read_text(encoding="utf-8"))["rules"]
+        _topic_cache.update(stamp=stamp, rules=[(r["match"], r.get("topic") or OTHER_TOPIC) for r in rules])
+    return _topic_cache["rules"]
 
 
 def _request_default(branch, question):
@@ -93,42 +97,31 @@ def _request(st, branch, question):
 def question_topic(question):
     if not question:
         return None
-    return next((topic for match, topic in QUESTION_TOPIC.items() if match in question), "Q08")
+    return next((topic for match, topic in _topic_rules() if match in question), OTHER_TOPIC)
 
 
 # ---- 재료 읽기 ----
 
-def record_sent_events():
-    """기존 발송 기록으로 볼 행사 ID (personal_mail_config.json record_sent). 파일이 없으면 빈 집합."""
-    try:
-        return set(json.loads(CONFIG_PATH.read_text(encoding="utf-8")).get("record_sent", []))
-    except FileNotFoundError:
-        return set()
+def record_sent_events(con):
+    """기존 발송 기록으로 볼 행사 ID (행사별 설정 event_mail_settings.personal_mail_record_sent, 새 행사는 아님)."""
+    return {r[0] for r in con.execute(
+        "SELECT event_id FROM event_mail_settings WHERE personal_mail_record_sent = 'Y'")}
 
 
-def _record_day(ev, t):
+def _record_day(con, ev, t):
     """기존 발송 기록 행사이고 발송 기한 날짜가 기준일 이하이면 그 날짜('YYYY-MM-DD'), 아니면 None."""
-    if ev["event_id"] not in record_sent_events():
+    if ev["event_id"] not in record_sent_events(con):
         return None
     day = ma.personal_mail_deadline(ev["event_date"])
     return day.isoformat() if day and day <= t else None
 
 
-def _path(env_name, default):
-    value = read_env(env_name)
-    if not value:
-        return default
-    p = Path(value).expanduser()
-    return p if p.is_absolute() else ROOT / p
-
-
-def load_csv_mails():
-    """{(event_id, email): CSV 행}. THANKS_ONLY 는 뺌. 파일이 없으면 503."""
-    path = _path("CUSTOM_MAILS_PATH", ROOT / "out" / "custom_mails.csv")
-    if not path.exists():
-        raise HTTPException(503, "맞춤 메일 초안 파일이 없어요. python backend/custom_mail/build_mails.py 를 먼저 실행해 주세요.")
-    with open(path, encoding="utf-8-sig", newline="") as f:
-        rows = list(csv.DictReader(f))
+def load_mails(con):
+    """{(event_id, email): 초안 행}. THANKS_ONLY 는 뺌. 초안이 없으면 빈 dict, 표가 없으면 503."""
+    try:
+        rows = store.load_rows(con)
+    except sqlite3.OperationalError as e:
+        raise HTTPException(503, f"맞춤 메일 초안 표를 읽지 못했어요 ({e}). API 서버를 다시 시작해 주세요.")
     return {(r["event_id"], ma.norm_email(r["email"])): r for r in rows if r.get("branch") != "THANKS_ONLY"}
 
 
@@ -204,11 +197,11 @@ def _matched(csv_mails, attended, event_id):
     return pairs, len(people) - len(pairs)
 
 
-def _event_summary(ev, upload, pairs, unmatched, states, t, now):
+def _event_summary(con, ev, upload, pairs, unmatched, states, t, now):
     phase = "before" if ev["event_date"][:10] > t.isoformat() else "after"
     ready = phase == "after" and upload is not None
     people = [person_state(m, states.get((ev["event_id"], email)), now) for email, m, _ in pairs] if ready else []
-    record = _record_day(ev, t) if ready else None
+    record = _record_day(con, ev, t) if ready else None
     if record:
         for p in people:
             if not p["excluded"]:
@@ -254,13 +247,38 @@ def _event_summary(ev, upload, pairs, unmatched, states, t, now):
 def event_summaries(con, t=None, now=None, csv_mails=None):
     """행사별 요약 목록 (/personal-mail 과 홈 /dashboard 공통)."""
     t, now = t or today(), now or ma.now_str()
-    csv_mails = load_csv_mails() if csv_mails is None else csv_mails
+    csv_mails = load_mails(con) if csv_mails is None else csv_mails
     uploads, attended, states = load_uploads(con), _attended(con), _states(con)
     out = []
     for ev in _events(con):
         pairs, unmatched = _matched(csv_mails, attended, ev["event_id"])
-        out.append(_event_summary(ev, uploads.get(ev["event_id"]), pairs, unmatched, states, t, now))
+        out.append(_event_summary(con, ev, uploads.get(ev["event_id"]), pairs, unmatched, states, t, now))
     return out
+
+
+def mail_stages(con, t=None, now=None):
+    """영업 후보가 볼 맞춤 메일 진행 단계 {(event_id, email): 'reviewable' | 'hold' | 'waiting'} (읽기 전용, 저장 안 함).
+    _event_summary 와 같은 판정: 참석 명단 업로드가 있는 행사 후(phase after)의 받는 사람만 보고,
+      발송 제외 → hold / 발송(지금 발송·예약 시각 지남) 또는 기존 발송 기록 행사 → reviewable / 그 밖 → waiting.
+    표에 없는 사람(받는 사람이 아님)은 키가 없음 = waiting. 초안 표가 없으면 빈 dict."""
+    t, now = t or today(), now or ma.now_str()
+    try:
+        csv_mails = load_mails(con)
+    except HTTPException:
+        return {}
+    uploads, attended, states = load_uploads(con), _attended(con), _states(con)
+    stages = {}
+    for ev in _events(con):
+        event_id = ev["event_id"]
+        if uploads.get(event_id) is None or ev["event_date"][:10] > t.isoformat():
+            continue
+        pairs, _ = _matched(csv_mails, attended, event_id)
+        record = _record_day(con, ev, t)
+        for email, m, _ in pairs:
+            p = person_state(m, states.get((event_id, email)), now)
+            stages[(event_id, email)] = ("hold" if p["excluded"]
+                                         else "reviewable" if record or p["status"] == "sent" else "waiting")
+    return stages
 
 
 # ---- 근거 ----
@@ -339,7 +357,7 @@ def _warnings(m):
 
 def _recipient(con, ev, email, m, p, st, now, t, cache):
     s = person_state(m, st, now)
-    if _record_day(ev, t) and not s["excluded"]:
+    if _record_day(con, ev, t) and not s["excluded"]:
         s.update(status="sent", approved=False, approvalInvalid=False)
     branch = m["branch"]
     found = _evidence_db(con, ev["event_id"], email, t)
@@ -372,6 +390,7 @@ def _recipient(con, ev, email, m, p, st, now, t, cache):
         "approvalType": "individual" if s["individual"] else "bulk",
         "approvalReason": _approval_reason(title, survey) if s["individual"] else None,
         "approvalTags": _approval_tags(title, survey) if s["individual"] else [],
+        "version": m.get("_version"),
         "branch": branch, "branchLabel": BRANCH_LABEL.get(branch, branch), "questionTopic": question_topic(question),
         "status": s["status"], "approved": s["approved"], "approvalInvalid": s["approvalInvalid"], "excluded": s["excluded"],
         "edited": s["edited"], "approvedBy": st.get("approved_by") if s["approved"] else None,
@@ -412,7 +431,7 @@ def _context(con, event_id):
     if not evs:
         raise HTTPException(404, f"행사 {event_id} 가 없어요.")
     ev = evs[0]
-    csv_mails = load_csv_mails()
+    csv_mails = load_mails(con)
     pairs, unmatched = _matched(csv_mails, _attended(con, event_id), event_id)
     return ev, pairs, unmatched, load_uploads(con).get(event_id), _states(con, event_id)
 
@@ -420,13 +439,13 @@ def _context(con, event_id):
 def _detail(con, event_id):
     now, t = ma.now_str(), today()
     ev, pairs, unmatched, upload, states = _context(con, event_id)
-    out = _event_summary(ev, upload, pairs, unmatched, states, t, now)
+    out = _event_summary(con, ev, upload, pairs, unmatched, states, t, now)
     ready = out["phase"] == "after" and out["attendanceUploaded"]
     cache = {}
     recipients = [_recipient(con, ev, email, m, p, states.get((event_id, email)), now, t, cache)
                   for email, m, p in pairs] if ready else []
     out["recipients"] = recipients
-    out["history"] = _history(pairs, states, event_id, now, _record_day(ev, t)) if ready else []
+    out["history"] = _history(pairs, states, event_id, now, _record_day(con, ev, t)) if ready else []
     out["departments"] = org.department_names()
     return out
 
@@ -489,7 +508,7 @@ def _create_request(con, event_id, email, m, p, st, sent_at):
 def sync_personal_requests(con):
     """예약 시각이 지나 발송 완료가 된 메일의 부서 요청을 만듦 (읽을 때 판정하는 예약 발송과 같은 방식).
     부르는 곳: GET /personal-mail(·/{id}), /department-requests, /department-replies(·/{id}), /dashboard.
-    con 은 자동 커밋 연결 (ma.open_db · inquiries._open). 초안 CSV·표가 없으면 조용히 건너뜀. 만든 개수를 돌려줌."""
+    con 은 자동 커밋 연결 (ma.open_db · inquiries._open). 초안 표가 없으면 조용히 건너뜀. 만든 개수를 돌려줌."""
     now = ma.now_str()
     try:
         rows = [dict(r) for r in con.execute(
@@ -502,7 +521,7 @@ def sync_personal_requests(con):
     if not rows:
         return 0
     try:
-        csv_mails = load_csv_mails()
+        csv_mails = load_mails(con)
     except HTTPException:
         return 0
     t, attended = today(), _attended(con)
@@ -513,7 +532,7 @@ def sync_personal_requests(con):
         for r in rows:
             ev, m = events.get(r["event_id"]), csv_mails.get((r["event_id"], r["email"]))
             p = attended.get(r["event_id"], {}).get(r["email"])
-            if not ev or not m or p is None or _record_day(ev, t):
+            if not ev or not m or p is None or _record_day(con, ev, t):
                 continue
             made += _create_request(con, r["event_id"], r["email"], m, p, r, r["scheduled_at"])
         con.execute("COMMIT")
@@ -537,7 +556,7 @@ def request_subjects(con, case_ids):
     if not keys:
         return {}
     try:
-        csv_mails = load_csv_mails()
+        csv_mails = load_mails(con)
     except HTTPException:
         csv_mails = {}
     t, now = today(), ma.now_str()
@@ -578,7 +597,7 @@ def _writable(con, event_id, now):
         raise HTTPException(409, "아직 열리지 않은 행사예요.")
     if upload is None:
         raise HTTPException(409, "참석 명단이 아직 업로드되지 않았어요. 감사 메일에서 참석 명단을 먼저 업로드해 주세요.")
-    if _record_day(ev, today()):
+    if _record_day(con, ev, today()):
         raise HTTPException(409, "기존 발송 기록으로 발송 완료된 행사라 고칠 수 없어요.")
     return ev, {email: m for email, m, _ in pairs}, states
 
@@ -632,8 +651,13 @@ class ExcludedBody(BaseModel):
     excluded: bool
 
 
+class VersionBody(BaseModel):
+    version: Optional[str] = None   # 화면이 본 초안 버전 (recipient.version). 없으면 비교하지 않음
+
+
 class SelectedBody(BaseModel):
     emails: list[str]
+    versions: Optional[dict[str, str]] = None   # {이메일: 화면이 본 초안 버전}. 없는 사람은 비교하지 않음
 
 
 class ExclusionsBody(BaseModel):
@@ -654,6 +678,7 @@ class RequestBody(BaseModel):
 class SendBody(BaseModel):
     mode: Literal["now", "scheduled"]
     scheduledAt: Optional[str] = None   # 'YYYY-MM-DD HH:MM' (scheduled 일 때 필수)
+    versions: Optional[dict[str, str]] = None   # {이메일: 화면이 본 초안 버전}. 없는 사람은 비교하지 않음
 
 
 @router.get("/personal-mail")
@@ -676,15 +701,33 @@ def personal_mail_detail(event_id: str):
         con.close()
 
 
+STALE_MESSAGE = "업로드로 초안이 새로 만들어졌어요. 다시 확인해 주세요."
+
+
+def _is_stale(m, seen):
+    """화면이 본 버전(seen)이 있고 지금 초안 버전과 다르면 True. seen 이 없으면(옛 화면·테스트) 비교하지 않음."""
+    return seen is not None and seen != m.get("_version")
+
+
+def _stale_error(emails):
+    return HTTPException(409, detail={"code": "stale_draft", "message": STALE_MESSAGE, "emails": sorted(emails)})
+
+
+def _versions(values):
+    return {ma.norm_email(e): v for e, v in (values or {}).items()}
+
+
 def _approve(con, event_id, email, s, now):
     """승인 기록: 승인 당시 제목·본문 hash 를 남김 (한 명 승인·선택 승인 공통)."""
     _upsert(con, event_id, email, now, approved=1, approved_hash=s["hash"], approved_by=current_user_name(), approved_at=now)
 
 
 @router.post("/personal-mail/{event_id}/recipients/{email}/approve")
-def personal_mail_approve(event_id: str, email: str):
+def personal_mail_approve(event_id: str, email: str, body: Optional[VersionBody] = None):
     def fn(con, ev, mails, states, now):
         e, m = _person(mails, email)
+        if _is_stale(m, body.version if body else None):
+            raise _stale_error([e])
         s = _editable(states, event_id, e, m, now, "다시 승인할")
         if s["excluded"]:
             raise HTTPException(409, "발송 제외한 사람은 승인할 수 없어요. 먼저 [다시 포함]을 눌러 주세요.")
@@ -708,24 +751,33 @@ def personal_mail_unapprove(event_id: str, email: str):
 
 @router.post("/personal-mail/{event_id}/approve-selected")
 def personal_mail_approve_selected(event_id: str, body: SelectedBody):
-    """선택 승인: 고른 사람 중 검토 대기(재승인 필요 포함, 제외 아님)만 승인. 나머지는 건너뛰고 skipped 에 개수."""
+    """선택 승인: 고른 사람 중 검토 대기(재승인 필요 포함, 제외 아님)만 승인. 나머지는 건너뛰고 skipped 에 개수.
+    화면이 본 초안과 버전이 달라진 사람은 승인하지 않고 result.stale 에 이메일 (승인할 사람이 없고 그런 사람만 있으면 409)."""
     wanted = list(dict.fromkeys(ma.norm_email(e) for e in body.emails))
     if not wanted:
         raise HTTPException(400, "승인할 메일을 골라 주세요.")
 
+    seen = _versions(body.versions)
+
     def fn(con, ev, mails, states, now):
-        n = 0
+        n, stale = 0, []
         for e in wanted:
             if e not in mails:
                 continue
             s = person_state(mails[e], states.get((event_id, e)), now)
             if s["excluded"] or s["status"] != "review" or s["approved"]:
                 continue
+            if _is_stale(mails[e], seen.get(e)):
+                stale.append(e)
+                continue
             _approve(con, event_id, e, s, now)
             n += 1
         if not n:
+            if stale:
+                raise _stale_error(stale)
             raise HTTPException(409, "승인할 메일이 없어요.")
-        return {"approved": n, "skipped": len(wanted) - n}
+        out = {"approved": n, "skipped": len(wanted) - n - len(stale)}
+        return {**out, "stale": sorted(stale)} if stale else out
     return _write(event_id, fn)
 
 
@@ -793,7 +845,7 @@ def personal_mail_edit(event_id: str, email: str, body: DraftBody):
 
 @router.post("/personal-mail/{event_id}/recipients/{email}/restore")
 def personal_mail_restore(event_id: str, email: str):
-    """초안 복원: 직접 고친 값을 지우고 CSV 원본으로."""
+    """초안 복원: 직접 고친 값을 지우고 저장된 원본으로."""
     def fn(con, ev, mails, states, now):
         e, m = _person(mails, email)
         _editable(states, event_id, e, m, now, "복원할")
@@ -834,21 +886,28 @@ def _schedule_value(value, now):
 
 @router.post("/personal-mail/{event_id}/send")
 def personal_mail_send(event_id: str, body: SendBody):
-    """지금 발송 / 예약 발송 (시뮬레이션). 승인이 유효하고 제외하지 않은 검토 대기 메일만. 나머지는 그대로 남음."""
+    """지금 발송 / 예약 발송 (시뮬레이션). 승인이 유효하고 제외하지 않은 검토 대기 메일만. 나머지는 그대로 남음.
+    화면이 본 초안과 버전이 달라진 메일은 보내지 않고 result.stale 에 이메일 (보낼 수 있는 메일이 없고 그런 메일만 있으면 409)."""
+    seen = _versions(body.versions)
+
     def fn(con, ev, mails, states, now):
         sched = _schedule_value(body.scheduledAt, now) if body.mode == "scheduled" else None
-        ready, left, invalid_email = [], 0, 0
+        ready, left, invalid_email, stale = [], 0, 0, []
         for e, m in mails.items():
             s = person_state(m, states.get((event_id, e)), now)
             if s["excluded"] or s["status"] != "review":
                 continue
             if not s["approved"]:
                 left += 1
+            elif _is_stale(mails[e], seen.get(e)):
+                stale.append(e)
             elif not VALID_EMAIL.match(e):
                 invalid_email += 1
             else:
                 ready.append(e)
         if not ready:
+            if stale:
+                raise _stale_error(stale)
             raise HTTPException(400, "승인된 메일이 없어요. 메일을 승인한 뒤 다시 눌러 주세요.")
         people = {} if sched else _attended(con, event_id).get(event_id, {})
         for e in ready:
@@ -864,8 +923,9 @@ def personal_mail_send(event_id: str, body: SendBody):
             warnings.append(f"예약 시각({sched[:16]})이 발송 기한({send_by[:10]})보다 늦어요.")
         if invalid_email:
             warnings.append(f"이메일 형식이 맞지 않아 {invalid_email}건은 보내지 않았어요.")
-        return {"mode": body.mode, "count": len(ready), "remaining": left + invalid_email,
-                "at": sched or now, "warnings": warnings}
+        out = {"mode": body.mode, "count": len(ready), "remaining": left + invalid_email,
+               "at": sched or now, "warnings": warnings}
+        return {**out, "stale": sorted(stale)} if stale else out
     return _write(event_id, fn)
 
 

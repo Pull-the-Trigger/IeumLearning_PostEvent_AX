@@ -3,6 +3,10 @@
 The router deliberately does not expose state-changing operations.  Candidate
 and evidence data are read from the persisted sales tables so the list, detail,
 and event performance views use the same source of truth.
+
+영업 후보는 그 사람의 맞춤 메일이 발송된 뒤에만 보입니다 (REQ-S04). 발송 여부는 저장하지 않고 읽을 때
+personal_mail.mail_stages 로 계산해 임시 표 sales_visible 에 넣고, 모든 조회가 이 표와 JOIN 합니다
+(목록·상세·행사 성과가 같은 기준). sales_candidates.prerequisite_status 열은 읽지 않습니다.
 """
 from __future__ import annotations
 
@@ -13,6 +17,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
+from backend.app.personal_mail import mail_stages
 from backend.db.conn import connect
 
 router = APIRouter(prefix="/sales", tags=["sales"])
@@ -53,8 +58,34 @@ def _analysis_status(statuses: list[str]) -> str:
     return "completed"
 
 
+VISIBLE_STAGES = ("reviewable",)   # 맞춤 메일 발송 전(waiting)·제외(hold)는 목록에 없음
+
+
 def _open_db():
-    return connect()
+    """연결 + 임시 표 sales_visible(candidate_id, prerequisite_status): 지금 영업 목록에 보이는 후보."""
+    con = connect()
+    con.execute("CREATE TEMP TABLE IF NOT EXISTS sales_visible (candidate_id TEXT PRIMARY KEY, prerequisite_status TEXT NOT NULL)")
+    con.execute("DELETE FROM sales_visible")
+    candidates = con.execute("SELECT candidate_id, event_id, customer_email FROM sales_candidates").fetchall()
+    if candidates:
+        stages = mail_stages(con)
+        con.executemany(
+            "INSERT INTO sales_visible (candidate_id, prerequisite_status) VALUES (?, ?)",
+            [(c["candidate_id"], stages[key]) for c in candidates
+             if stages.get(key := (c["event_id"], (c["customer_email"] or "").strip().lower())) in VISIBLE_STAGES])
+    con.commit()
+    return con
+
+
+def visible_candidate_ids(event_id):
+    """그 행사에서 지금 영업 목록에 보이는 후보 ID (영업 수요 분석 대상)."""
+    con = _open_db()
+    try:
+        return [r[0] for r in con.execute(
+            "SELECT sc.candidate_id FROM sales_candidates sc JOIN sales_visible v ON v.candidate_id = sc.candidate_id"
+            " WHERE sc.event_id = ? ORDER BY sc.candidate_id", [event_id])]
+    finally:
+        con.close()
 
 
 def _candidate_base_sql(where: str = "") -> str:
@@ -67,7 +98,7 @@ def _candidate_base_sql(where: str = "") -> str:
                sc.contact_due_raw, sc.assigned_staff_raw, sc.staff_email_raw,
                sc.previous_event, sc.previous_candidate_id,
                sc.past_contacts_raw, sc.sent_article_raw, sc.sales_triggers_raw,
-               sc.prerequisite_status, sc.handoff_status, sc.contact_status,
+               v.prerequisite_status AS prerequisite_status, sc.handoff_status, sc.contact_status,
                sc.current_assignee, sc.current_contact_due, sc.transferred_at,
                sc.contacted_at, sc.exclusion_reason, sc.created_at, sc.updated_at,
                (SELECT COUNT(*) FROM sales_candidate_evidence ev
@@ -77,6 +108,7 @@ def _candidate_base_sql(where: str = "") -> str:
                 JOIN sales_evidence_types et ON et.evidence_id = ev.evidence_id
                 WHERE ev.candidate_id = sc.candidate_id) AS demand_type_count
         FROM sales_candidates sc
+        JOIN sales_visible v ON v.candidate_id = sc.candidate_id
         LEFT JOIN events e ON e.event_id = sc.event_id
         LEFT JOIN customers c ON c.email = sc.customer_email
         LEFT JOIN companies co ON co.company_key = sc.company_key
@@ -266,9 +298,9 @@ def list_candidates(
         clauses.append("EXISTS (SELECT 1 FROM sales_demand_analysis_items ai JOIN sales_candidate_evidence ev ON ev.evidence_id = ai.evidence_id WHERE ev.candidate_id = sc.candidate_id AND ai.status = ?)")
         params.append(analysis_status)
     if reviewable is True:
-        clauses.append("sc.prerequisite_status = 'reviewable' AND sc.handoff_status = 'review_pending'")
+        clauses.append("v.prerequisite_status = 'reviewable' AND sc.handoff_status = 'review_pending'")
     elif reviewable is False:
-        clauses.append("NOT (sc.prerequisite_status = 'reviewable' AND sc.handoff_status = 'review_pending')")
+        clauses.append("NOT (v.prerequisite_status = 'reviewable' AND sc.handoff_status = 'review_pending')")
     where = "WHERE " + " AND ".join(clauses)
     con = _open_db()
     try:
@@ -351,7 +383,7 @@ def sales_performance(event_id: str):
         ).fetchone()[0]
         rows = con.execute("""
             SELECT sc.candidate_id, sc.customer_email, sc.company_key,
-                   sc.handoff_status, sc.contact_status, sc.prerequisite_status,
+                   sc.handoff_status, sc.contact_status, v.prerequisite_status AS prerequisite_status,
                    COALESCE(SUM(et.type_code = 'S01'), 0) AS s01,
                    COALESCE(SUM(et.type_code = 'S02'), 0) AS s02,
                    COALESCE(SUM(et.type_code = 'S03'), 0) AS s03,
@@ -360,10 +392,11 @@ def sales_performance(event_id: str):
                    COALESCE(SUM(et.type_code = 'S06'), 0) AS s06,
                    COUNT(DISTINCT et.type_code) AS type_count
             FROM sales_candidates sc
+            JOIN sales_visible v ON v.candidate_id = sc.candidate_id
             LEFT JOIN sales_candidate_evidence ev ON ev.candidate_id = sc.candidate_id
             LEFT JOIN sales_evidence_types et ON et.evidence_id = ev.evidence_id
             WHERE sc.event_id = ?
-            GROUP BY sc.candidate_id, sc.customer_email, sc.company_key, sc.handoff_status, sc.contact_status
+            GROUP BY sc.candidate_id, sc.customer_email, sc.company_key, sc.handoff_status, sc.contact_status, v.prerequisite_status
         """, (event_id,)).fetchall()
         candidate_ids = [row["candidate_id"] for row in rows]
         analysis_by_candidate: dict[str, list[str]] = defaultdict(list)
@@ -399,6 +432,7 @@ def sales_performance(event_id: str):
             FROM sales_demand_analysis_items ai
             JOIN sales_candidate_evidence ev ON ev.evidence_id = ai.evidence_id
             JOIN sales_candidates sc ON sc.candidate_id = ev.candidate_id
+            JOIN sales_visible v ON v.candidate_id = sc.candidate_id
             WHERE sc.event_id = ?
               AND ai.analysis_item_id = (
                   SELECT ai2.analysis_item_id
@@ -416,6 +450,7 @@ def sales_performance(event_id: str):
             SELECT ev.source_type, COUNT(DISTINCT sc.candidate_id) AS candidateCount,
                    COUNT(*) AS evidenceCount
             FROM sales_candidate_evidence ev JOIN sales_candidates sc ON sc.candidate_id = ev.candidate_id
+            JOIN sales_visible v ON v.candidate_id = sc.candidate_id
             WHERE sc.event_id = ? GROUP BY ev.source_type ORDER BY ev.source_type
         """, (event_id,)).fetchall()
         transferred_rows = [row for row in rows if row["handoff_status"] == "transferred"]

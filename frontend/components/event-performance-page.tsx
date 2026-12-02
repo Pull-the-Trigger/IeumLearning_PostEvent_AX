@@ -9,6 +9,7 @@ import { initialThankYouEvents, type CustomerProfile, type ThankYouEvent } from 
 import { EmptyState } from "@/components/empty-state";
 import { md } from "@/components/mail-common";
 import { PageHeader } from "@/components/page-header";
+import { SurveyAnalysisAction, useSurveyAnalysis, type SurveyAnalysis } from "@/components/survey-analysis-action";
 import { StatusText } from "@/components/status-text";
 import type { StatusTone } from "@/lib/dashboard-data";
 import { apiGet } from "@/lib/api";
@@ -198,6 +199,10 @@ export function EventPerformancePage() {
     });
     return () => { cancelled = true; setSalesPerformance(null); };
   }, [eventId, fallback]);
+  /** AI 분석이 끝나면 그 행사 결과만 다시 불러옴 */
+  function reloadEvent() {
+    apiGet<PerformanceResponse>(`/event-performance/${encodeURIComponent(eventId)}`).then((data) => setActualEvent((current) => (current && current.id !== data.eventId ? current : toPerformanceEvent(data)))).catch(() => {});
+  }
   function selectEvent(id: string) {
     setEventId(id);
     router.replace(`${pathname}?event=${encodeURIComponent(id)}`, { scroll: false });
@@ -227,8 +232,8 @@ export function EventPerformancePage() {
       <PerformancePanel number="05" title="후속 연락 성과"><FollowupPanel event={event} sample={fallback} /></PerformancePanel>
       <PerformancePanel number="06" title="영업 성과" action={fallback ? undefined : <Link className="text-button" href={`/sales/event-performance/${encodeURIComponent(event.id)}`}>영업 성과 상세 <span aria-hidden="true">›</span></Link>}><SalesPerformancePanel salesPerformance={fallback ? null : salesPerformance} failed={fallback || salesFailed} /></PerformancePanel>
     </div></section>
-    {detailModal === "survey" && <SurveyDetailModal event={event} sample={fallback} onClose={() => setDetailModal(null)} />}
-    {detailModal === "interest" && <InterestDetailModal event={event} sample={fallback} onClose={() => setDetailModal(null)} />}
+    {detailModal === "survey" && <SurveyDetailModal event={event} sample={fallback} onClose={() => setDetailModal(null)} onAnalyzed={reloadEvent} />}
+    {detailModal === "interest" && <InterestDetailModal event={event} sample={fallback} onClose={() => setDetailModal(null)} onAnalyzed={reloadEvent} />}
   </div>;
 }
 
@@ -350,19 +355,21 @@ function InterestSummary({ event, sample }: { event: PerformanceEvent; sample: b
   </div>;
 }
 
-function SurveyDetailModal({ event, sample, onClose }: { event: PerformanceEvent; sample: boolean; onClose: () => void }) {
+function SurveyDetailModal({ event, sample, onClose, onAnalyzed }: { event: PerformanceEvent; sample: boolean; onClose: () => void; onAnalyzed: () => void }) {
+  const analysis = useSurveyAnalysis(event.id, !sample, onAnalyzed);
   const figures = surveyFigures(event, sample);
   return <AnalysisModal title="만족도 설문 상세 분석" event={event} sample={sample} onClose={onClose}>
     <section className="event-performance-detail-full"><div className="event-performance-detail-heading"><h3>설문 응답 현황</h3><span>전체 참석자 {event.attendedCount}명</span></div><div className="event-performance-survey-stats">{[["유효 응답", `${figures.total}건`], ["응답률", `${figures.rate.toFixed(1)}%`], ["이메일 입력", `${figures.identified}건`], ["이메일 미입력", `${figures.missing}건`]].map(([label, value]) => <StatCard key={label} label={label} value={value} />)}</div></section>
     <section className="event-performance-detail-full"><h3>평균 평가 점수</h3><div className="event-performance-score-grid">{SCORE_LABELS.map((label, index) => <div className="event-performance-score-item event-performance-score-card" key={label}><span>{label}</span><strong>{figures.scores[index]}</strong></div>)}</div></section>
     <div className="event-performance-detail-two-col">
       <section className="event-performance-detail-block"><h3>추천 의향 응답 분포</h3>{figures.nps ? <StackedBar items={figures.nps} total={figures.npsTotal} variant="nps" /> : <EmptyState message="추천 의향 응답이 없어요" />}</section>
-      <section className="event-performance-detail-block"><h3>주요 긍정 평가 요인</h3><p className="event-performance-detail-caption">만족도 설문 자유 응답 분석</p>{sample ? <TopicList items={samplePositiveFactors} /> : event.positiveFactors?.length ? <TopicList items={event.positiveFactors} rates={event.q4TopicAnalysis} /> : <EmptyState message="긍정 평가 응답이 없어요" />}</section>
+      <section className="event-performance-detail-block"><h3>주요 긍정 평가 요인</h3><p className="event-performance-detail-caption">만족도 설문 자유 응답 분석</p>{sample ? <TopicList items={samplePositiveFactors} /> : event.positiveFactors?.length ? <><TopicList items={event.positiveFactors} rates={event.q4TopicAnalysis} /><SurveyAnalysisAction analysis={analysis} hasResult /></> : needsAnalysis(event.q4TopicAnalysis) ? <EmptyState message="긍정 평가 응답 분석 전이에요"><SurveyAnalysisAction analysis={analysis} /></EmptyState> : <EmptyState message="긍정 평가 응답이 없어요" />}</section>
     </div>
   </AnalysisModal>;
 }
 
-function InterestDetailModal({ event, sample, onClose }: { event: PerformanceEvent; sample: boolean; onClose: () => void }) {
+function InterestDetailModal({ event, sample, onClose, onAnalyzed }: { event: PerformanceEvent; sample: boolean; onClose: () => void; onAnalyzed: () => void }) {
+  const surveyAnalysis = useSurveyAnalysis(event.id, !sample, onAnalyzed);
   const stats = event.surveyStats;
   const analysis = event.questionTypeAnalysis;
   const f = interestFigures(event, sample);
@@ -372,7 +379,7 @@ function InterestDetailModal({ event, sample, onClose }: { event: PerformanceEve
     <section className="event-performance-detail-full"><h3>핵심 수요 지표</h3><DemandCards event={event} sample={sample} /></section>
     <div className="event-performance-detail-two-col">
       <section className="event-performance-detail-block"><div className="event-performance-detail-heading"><h3>사전 질문 유형</h3><span>{sample ? "전체 31건 기준" : `${analysis?.validRespondents ?? 0}건 기준`}</span></div>{sample ? sampleQuestionTypes.map(([label, count]) => <Progress key={label} label={label} value={(count / 31) * 100} count={`${count}건 · ${((count / 31) * 100).toFixed(1)}%`} />) : analysis?.allTypes.length ? analysis.allTypes.map((item) => <Progress key={item.code} label={item.label} value={item.rate} count={`${item.count}건 · ${item.rate.toFixed(1)}%`} />) : <EmptyState message={questionTypesEmpty(event)} />}{!sample && analysis && <p className="event-performance-note">유효 질문 응답자 {analysis.validRespondents}건 · 미분류 {analysis.unclassifiedCount}건 · 미분석 {analysis.unanalyzedCount}건. 복수 분류 시 비율 합계가 100%를 초과할 수 있습니다.</p>}</section>
-      <section className="event-performance-detail-block"><h3>향후 희망 교육 주제</h3>{sample ? <TopicList items={sampleTopics} /> : <StoredTopicList analysis={event.q5TopicAnalysis} />}</section>
+      <section className="event-performance-detail-block"><h3>향후 희망 교육 주제</h3>{sample ? <TopicList items={sampleTopics} /> : <StoredTopicList analysis={event.q5TopicAnalysis} action={surveyAnalysis} />}</section>
       <section className="event-performance-detail-block"><h3>AI 교육·진단 도입 검토 응답</h3>{f.adoptionValid > 0 ? <StackedBar items={adoptionItems} total={f.adoptionValid} variant="adoption" /> : <EmptyState message="도입 검토 응답이 없어요" />}</section>
       <section className="event-performance-detail-block"><h3>연락 희망 응답</h3>{f.contactValid > 0 ? <><StackedBar items={contactItems} total={f.contactValid} variant="contact" /><div className="event-performance-contact-warning"><StatusText tone="warning">연락처 확인 필요 {f.needsVerification}건</StatusText><span>연락 희망 응답 중 참가자 식별 또는 연락 가능한 정보 확인이 필요한 응답</span></div></> : <EmptyState message="연락 희망 응답이 없어요" />}</section>
     </div>
@@ -419,10 +426,12 @@ function FollowupPanel({ event, sample }: { event: PerformanceEvent; sample: boo
 }
 /** 목록 옆 비율은 Q4 주제 분석 결과에서 같은 이름을 찾아 붙인다 (없으면 건수만) */
 function TopicList({ items, rates }: { items: readonly CountItem[]; rates?: { topics: { label: string; rate: number }[] } }) { return <ul className="event-performance-topic-list">{items.map(([label, count]) => { const rate = rates?.topics.find((item) => item.label === label)?.rate; return <li key={label}><span>{label}</span><strong>{count}건{rate == null ? "" : ` · ${rate.toFixed(1)}%`}</strong></li>; })}</ul>; }
-function StoredTopicList({ analysis }: { analysis?: { status: string; topics: { label: string; count: number; rate: number }[] } }) {
-  if (!analysis || analysis.status === "not_started" || analysis.status === "failed") return <EmptyState message={analysis?.status === "failed" ? "희망 주제 분석에 실패했어요. 다시 분석해 주세요." : "희망 주제 분석 전이에요. 분석이 끝나면 여기에 보여요."} />;
+/** 분석을 아직 안 했거나(일부만 했는데 결과가 없는 경우 포함) 실패한 상태 */
+function needsAnalysis(analysis?: { status: string; topics: unknown[] }) { return !analysis || analysis.status === "not_started" || analysis.status === "failed" || (analysis.status === "partial" && !analysis.topics.length); }
+function StoredTopicList({ analysis, action }: { analysis?: { status: string; topics: { label: string; count: number; rate: number }[] }; action: SurveyAnalysis }) {
+  if (!analysis || needsAnalysis(analysis)) return <EmptyState message={analysis?.status === "failed" ? "희망 주제 분석에 실패했어요. 다시 분석해 주세요." : "희망 주제 분석 전이에요. 분석이 끝나면 여기에 보여요."}><SurveyAnalysisAction analysis={action} /></EmptyState>;
   if (!analysis.topics.length) return <EmptyState message="희망 주제 응답이 없어요" />;
-  return <ul className="event-performance-topic-list">{analysis.topics.map((item) => <li key={item.label}><span>{item.label}</span><strong>{item.count}건 · {item.rate.toFixed(1)}%</strong></li>)}</ul>;
+  return <><ul className="event-performance-topic-list">{analysis.topics.map((item) => <li key={item.label}><span>{item.label}</span><strong>{item.count}건 · {item.rate.toFixed(1)}%</strong></li>)}</ul><SurveyAnalysisAction analysis={action} hasResult /></>;
 }
 function StatCard({ label, value, detail, note }: { label: string; value: string; detail?: string; note?: ReactNode }) { return <div className="event-performance-survey-stat-card"><span>{label}</span><strong>{value}</strong>{detail && <small>{detail}</small>}{note && <div className="event-performance-stat-note">{note}</div>}</div>; }
 function Stat({ label, value }: { label: string; value: string }) { return <div><span>{label}</span><strong>{value}</strong></div>; }

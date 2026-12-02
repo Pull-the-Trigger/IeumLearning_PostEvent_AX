@@ -16,10 +16,14 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app import mail_approvals
+from backend.app import thanks
+from backend.app import auto_analysis
 from backend.app.audience import role_of, router as audience_router  # 직함 사전은 audience.py 한 곳에서
 from backend.app.dashboard import router as dashboard_router
+from backend.app.data_uploads import router as data_uploads_router
 from backend.app.department_replies import router as department_replies_router
 from backend.app.department_requests import router as department_requests_router
+from backend.app.event_registry import router as event_registry_router
 from backend.app.inquiries import router as inquiries_router
 from backend.app.newsletter_audience import router as newsletter_audience_router
 from backend.app.newsletter_content import router as newsletter_content_router
@@ -36,6 +40,7 @@ from backend.app.uploads import router as uploads_router
 from backend.db.conn import connect, demo_today, read_env, today
 from backend.inquiry import department_requests as dept_rules
 from backend.inquiry import rules as inquiry_rules
+from backend.survey_analysis import topic_analysis
 
 DEFAULT_CORS_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 ADOPTION_LABEL = {"Y": "예", "REVIEW": "검토 중", "N": "아니오"}  # 설문 Q6 (화면 설문 선택지)
@@ -55,6 +60,7 @@ def _ensure_schema():
 
 
 _ensure_schema()
+auto_analysis.fail_stale_jobs()
 
 
 def cors_origins():
@@ -70,7 +76,10 @@ app.include_router(personal_content_router)  # 개인 맞춤 콘텐츠 화면 (b
 app.include_router(personal_content_drafts_router)  # 맞춤 콘텐츠 메일 초안 저장 (backend/app/personal_content_drafts.py)
 app.include_router(audience_router)  # 뉴스레터 수신 대상 + 직함 사전 (backend/app/audience.py)
 app.include_router(thanks_router)  # 감사 메일 승인 (backend/app/thanks.py)
+app.include_router(auto_analysis.router)  # 설문 희망 주제 [분석하기] (backend/app/auto_analysis.py)
 app.include_router(uploads_router)  # 참석 명단·설문 응답 업로드, 설문 응답 가져오기 (backend/app/uploads.py)
+app.include_router(event_registry_router)  # 행사 등록·00 행사목록 업로드 (backend/app/event_registry.py)
+app.include_router(data_uploads_router)  # 03 발행 글·04 후속 연락 기록 업로드 (backend/app/data_uploads.py)
 app.include_router(dashboard_router)  # 홈 화면 집계 (backend/app/dashboard.py)
 app.include_router(sales_router)  # 영업 후보 조회 및 행사별 성과 집계 (backend/app/sales.py)
 app.include_router(inquiries_router)  # 문의 답변 화면 (backend/app/inquiries.py)
@@ -117,6 +126,10 @@ def thank_you_stats(event_id):
     mail_drafts가 참석자 전체를 덮지 못한 경우 완료율을 임의로 계산하지 않고
     partial로 반환한다. 예약 시각 도래에 따른 sent 판정은 mail_approvals.row_state를
     그대로 사용하되, 소요 기간과 기한 준수에는 실제 sent_at만 사용한다.
+
+    이 시스템에서 발송하지 않았고 원본에 발송 기록이 있으면(감사 메일 화면의 sentSource 'record',
+    thanks.event_status 와 같은 판정) 제외를 뺀 대상 전원을 발송 완료로 보고, 발송일·소요 일수·
+    기한 준수는 원본 발송일(날짜만 있으므로 날짜끼리 비교)로 계산한다. partial 은 그대로 둔다.
     """
     con = connect()
     try:
@@ -177,6 +190,14 @@ def thank_you_stats(event_id):
         invalid = any(invalid for _, invalid in states)
         send_by = min((row["send_by"] for row in rows if row["send_by"]), default=None)
         coverage_complete = len(rows) == expected and expected > 0
+        record_day = None  # 원본 발송 기록으로 완료 처리할 때의 발송일
+        if coverage_complete and sendable:
+            ev = con.execute(f"SELECT {thanks.EVENT_COLS} FROM events WHERE event_id = ?", (event_id,)).fetchone()
+            if ev is not None:
+                state = thanks.event_status(dict(ev), rows, thanks.load_uploads(con).get(event_id), today(), now)
+                if state.get("sentSource") == "record":
+                    record_day = state["sentAt"]
+                    completed, pending, invalid = sendable, [], False
         status = "partial" if not coverage_complete else "review"
         if coverage_complete:
             if not sendable:
@@ -193,7 +214,8 @@ def thank_you_stats(event_id):
         target = len(sendable) if coverage_complete else None
         completion_rate = round(len(completed) / target * 100, 1) if target else None
         sent_times = [row["sent_at"] for row in completed if row["sent_at"]]
-        final_sent_at = max(sent_times) if status == "sent" and len(sent_times) == len(completed) and completed else None
+        final_sent_at = record_day or (
+            max(sent_times) if status == "sent" and len(sent_times) == len(completed) and completed else None)
         duration_status = "not_loaded"
         duration_days = None
         if not coverage_complete:
@@ -215,6 +237,8 @@ def thank_you_stats(event_id):
         deadline_status = "unknown"
         if coverage_complete and not sendable:
             deadline_status = "not_applicable"
+        elif record_day and send_by:
+            deadline_status = "overdue" if record_day[:10] > send_by[:10] else "compliant"
         elif coverage_complete and send_by:
             if any(row["sent_at"] and row["sent_at"] > row["send_by"] for row in sendable):
                 deadline_status = "overdue"
@@ -275,18 +299,17 @@ def stored_survey_topics(event_id, question_code):
             "SELECT COUNT(*) FROM survey_analysis_items WHERE event_id=? AND question_code=? AND status IN ('pending','failed')",
             (event_id, question_code),
         ).fetchone()[0]
-        completed = con.execute(
-            "SELECT COUNT(*) FROM survey_analysis_items WHERE event_id=? AND question_code=? AND status = 'completed' AND successful_hash IS NOT NULL",
-            (event_id, question_code),
-        ).fetchone()[0]
+        # 끝난 응답 = 지금 내용 그대로 분석에 성공한 것. 주제가 없는 응답(status 'empty')도 끝난 것으로 셈
+        responses = [r for r in topic_analysis.load_responses(con, [event_id]) if r.question_code == question_code and r.text]
+        waiting = len(topic_analysis.pending_responses(con, responses))
         total_items = con.execute(
             "SELECT COUNT(*) FROM survey_analysis_items WHERE event_id=? AND question_code=?",
             (event_id, question_code),
         ).fetchone()[0]
         status = "no_responses" if not valid else (
-            "completed" if completed == valid and not pending else
+            "completed" if responses and not waiting else
             "not_started" if total_items == 0 else
-            "failed" if pending and not completed else "partial"
+            "failed" if pending and waiting == len(responses) else "partial"
         )
         return {
             "status": status,
@@ -672,7 +695,7 @@ def surveys():
 @app.get("/interactions")
 def interactions():
     return query("""
-        SELECT i.interaction_id AS id, i.event_id AS eventId, e.event_name AS eventName,
+        SELECT i.interaction_id AS id, COALESCE(i.event_id, i.source_event_id) AS eventId, e.event_name AS eventName,
                i.name, i.company, i.email,
                i.contact_date AS contactDate, i.method, i.memo, i.result
         FROM interactions i

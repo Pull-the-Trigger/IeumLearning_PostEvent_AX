@@ -102,26 +102,6 @@ def seed_uploads(con, now):
     return added
 
 
-def seed_mail_settings(con, event_ids, now):
-    """event_mail_settings 에 행이 없는 행사만 기본값으로 넣음 (thanks_settings 에 링크가 있으면 그 값). 넣은 행사 목록."""
-    exclude = set(build_thanks.read_config().get("exclude_events", []))
-    added = []
-    for eid in event_ids:
-        if eid in exclude or build_thanks.saved_mail_settings(con, eid):
-            continue
-        m = build_thanks.default_mail_settings(eid)
-        old = build_thanks.saved_text(con, eid)
-        if old:
-            m["survey_url"], m["slides_url"] = old["survey_url"] or m["survey_url"], old["slides_url"] or m["slides_url"]
-        if not m["survey_url"]:
-            continue  # config.json links 에도 없는 행사 (감사 메일 대상 아님)
-        con.execute("INSERT INTO event_mail_settings (event_id, survey_url, slides_url, slides_shared, unshared_reason,"
-                    " updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-                    [eid, m["survey_url"], m["slides_url"], m["slides_shared"], m["unshared_reason"], now])
-        added.append(eid)
-    return added
-
-
 def seed_surveys(con, data, now):
     """처음 한 번만: surveys 를 비우고 CSV 중 응답일 <= survey_until 인 응답을 넣음 + 행사별 survey initial_load 기록.
     이미 했으면(기록이 있으면) 아무것도 안 함. 돌려주는 값: 넣은 응답 수 (안 했으면 None)."""
@@ -161,6 +141,11 @@ def load(con, data):
     con.executescript("BEGIN;\n" + SCHEMA_PATH.read_text(encoding="utf-8"))
     # events·customers 를 비웠다 다시 넣는 동안 mail_drafts·surveys 의 외래 키가 막지 않도록 COMMIT 때 검사
     con.execute("PRAGMA defer_foreign_keys = ON")
+    # CSV 에는 없는 원본 행사 ID 칸 (행사 ID 와 같은 값)
+    cols, rows = data["interactions"]
+    if "source_event_id" not in cols:
+        data = {**data, "interactions": (cols + ["source_event_id"],
+                                         [{**r, "source_event_id": r["event_id"]} for r in rows])}
     for t in TABLES:
         table_cols = [r[1] for r in con.execute(f"PRAGMA table_info({t})")]
         if table_cols != data[t][0]:
@@ -185,7 +170,7 @@ def load(con, data):
 
     now = demo_now().strftime("%Y-%m-%d %H:%M:%S")  # 기준 시각 (API 승인 시각과 같은 기준)
     out = {"uploads": seed_uploads(con, now),
-           "mailSettings": seed_mail_settings(con, [r["event_id"] for r in data["events"][1]], now),
+           "mailSettings": event_data.seed_mail_settings(con, [r["event_id"] for r in data["events"][1]], now),
            "surveys": seed_surveys(con, data, now), "kept": kept_events, "drafts": {}}
     event_data.refresh_survey_matched(con)
     t = today()

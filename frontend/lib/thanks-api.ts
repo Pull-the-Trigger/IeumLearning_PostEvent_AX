@@ -78,6 +78,9 @@ export type ThanksTemplateSaveResult = ThanksTemplate & { status: ThanksStatus; 
 /** 초안 변화 (명단·설문 저장 응답). frozen=true 면 발송 완료 행사라 초안을 바꾸지 않음. */
 export type ThanksDraftChange = { created: number; updated: number; removed: number; surveyAskRemoved: number; invalidated: number; frozen: boolean };
 
+/** 저장 뒤 자동 분석 결과 (backend/app/auto_analysis.py after_save). 실패해도 저장은 된 상태 */
+export type AutoAnalysis = { lines: string[]; failed: boolean };
+
 /** POST /thanks/{id}/attendance/preview (저장 안 함). columns: 원본 열 → 표준 열(못 맞추면 null, 무시하면 "(무시)"). */
 export type AttendancePreview = {
   eventId: string; fileName: string; fileEventId: string | null; rowCount: number; validRows: number;
@@ -86,7 +89,7 @@ export type AttendancePreview = {
   missingColumns: string[];
   errors: string[]; warnings: string[]; canSave: boolean;
 };
-export type AttendanceSaveResult = AttendancePreview & { uploadId: number; uploadedAt: string; drafts: ThanksDraftChange; status: ThanksStatus; draftCount: number; phase: ThanksPhase };
+export type AttendanceSaveResult = AttendancePreview & { uploadId: number; uploadedAt: string; drafts: ThanksDraftChange; status: ThanksStatus; draftCount: number; phase: ThanksPhase; autoAnalysis: AutoAnalysis };
 
 /** POST /thanks/{id}/surveys/preview (저장 안 함). */
 export type SurveyFilePreview = {
@@ -94,7 +97,7 @@ export type SurveyFilePreview = {
   duplicateRows: number; newRows: number; unknownEmailRows: number; linkedAttendees: number;
   errors: string[]; warnings: string[]; canSave: boolean;
 };
-export type SurveyFileSaveResult = SurveyFilePreview & { newResponses: number; surveyAskRemoved: number; invalidatedCount: number; drafts: ThanksDraftChange; responseCount: number; status: ThanksStatus; draftCount: number; phase: ThanksPhase };
+export type SurveyFileSaveResult = SurveyFilePreview & { newResponses: number; surveyAskRemoved: number; invalidatedCount: number; drafts: ThanksDraftChange; responseCount: number; status: ThanksStatus; draftCount: number; phase: ThanksPhase; autoAnalysis: AutoAnalysis };
 
 /** GET /thanks/{id}/survey-sync. responseCount = 기준일까지 DB 에 들어온 그 행사 설문 응답 수. */
 export type SurveySync = { eventId: string; connected: boolean; sheetUrl: string | null; connectedAt: string | null; lastSyncedAt: string | null; lastNewCount: number | null; responseCount: number; source: string };
@@ -106,7 +109,7 @@ export type ThanksMailSettingsInput = { surveyUrl: string; slidesUrl?: string; s
 export type ThanksMailSettingsSaveResult = ThanksMailSettings & { status: ThanksStatus; invalidatedCount: number; warnings: string[] };
 
 /** POST /thanks/{id}/survey-sync/pull (응답 새로 가져오기, 시뮬레이션). draftsFrozen=true 면 발송 완료라 초안 안 바뀜. */
-export type SurveyPullResult = { eventId: string; newResponses: number; linkedAttendees: number; surveyAskRemoved: number; invalidatedCount: number; draftsFrozen: boolean; lastSyncedAt: string; responseCount: number; status: ThanksStatus; draftCount: number; phase: ThanksPhase };
+export type SurveyPullResult = { eventId: string; newResponses: number; linkedAttendees: number; surveyAskRemoved: number; invalidatedCount: number; draftsFrozen: boolean; lastSyncedAt: string; responseCount: number; status: ThanksStatus; draftCount: number; phase: ThanksPhase; autoAnalysis: AutoAnalysis };
 
 const eventPath = (eventId: string) => `/thanks/${encodeURIComponent(eventId)}`;
 const fileForm = (file: File) => { const form = new FormData(); form.append("file", file); return form; };

@@ -1,7 +1,7 @@
 /** 맞춤 메일 화면의 고정 선택지 (질문 유형·답변 방식). 데이터는 lib/personal-mail-api.ts 로 받는다. */
 import type { AnswerBranch } from "@/lib/personal-mail-api";
 
-/** 질문 유형 Q01~Q08 (backend/app/personal_mail.py QUESTION_TOPIC 과 같은 번호) */
+/** 질문 유형 Q01~Q08 (backend/pre_question/question_map.json 규칙의 topic 과 같은 번호) */
 export const questionTypes = [
   ["Q01", "AI 활용 및 도입 사례"],
   ["Q02", "교육 과정 및 대상"],

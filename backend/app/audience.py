@@ -14,7 +14,7 @@ import sqlite3
 
 from fastapi import APIRouter, HTTPException
 
-from backend.app.personal_mail import QUESTION_TOPIC
+from backend.app.personal_mail import question_topic
 from backend.db.conn import connect
 
 router = APIRouter()
@@ -64,9 +64,7 @@ def industry_group(industry_mid):
 
 
 def question_interest(question):
-    if not question:
-        return None
-    return next((topic for match, topic in QUESTION_TOPIC.items() if match in question), "Q08")
+    return question_topic(question)
 
 
 def build_audience():

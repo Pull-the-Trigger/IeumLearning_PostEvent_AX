@@ -91,6 +91,80 @@ def prerequisite_status(con: sqlite3.Connection, event_id: str | None, email: st
     return "waiting"
 
 
+def _upsert_candidate(con: sqlite3.Connection, candidate_id: str, event_id: str, email: str, company_key: str | None,
+                      row: dict[str, str], prerequisite: str, now: str) -> bool:
+    """후보 1건 upsert. 이미 있었으면 True. 처리 상태·담당자·활동은 덮어쓰지 않는다."""
+    mode = (row.get("contact_mode") or "").strip()
+    values = (
+        candidate_id, event_id, email, company_key, "sales_handoff_csv",
+        (row.get("sales_status") or "").strip(), mode, (row.get("contact_due") or "").strip() or None,
+        (row.get("assigned_staff") or "").strip() or None, (row.get("staff_email") or "").strip() or None,
+        (row.get("previous_event") or "").strip() or None, None,
+        (row.get("past_contacts") or "").strip() or None, (row.get("sent_article") or "").strip() or None,
+        (row.get("sales_triggers") or "").strip(), prerequisite,
+        "review_pending", "not_applicable", (row.get("assigned_staff") or "").strip() or None,
+        (row.get("contact_due") or "").strip() or None, None, None, None, now, now,
+    )
+    before = con.execute("SELECT 1 FROM sales_candidates WHERE candidate_id = ?", (candidate_id,)).fetchone()
+    con.execute(
+        """INSERT INTO sales_candidates (
+            candidate_id,event_id,customer_email,company_key,source_type,sales_status_raw,
+            contact_mode_raw,contact_due_raw,assigned_staff_raw,staff_email_raw,previous_event,
+            previous_candidate_id,past_contacts_raw,sent_article_raw,sales_triggers_raw,
+            prerequisite_status,handoff_status,contact_status,current_assignee,current_contact_due,
+            transferred_at,contacted_at,exclusion_reason,created_at,updated_at
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(candidate_id) DO UPDATE SET
+            event_id=excluded.event_id, customer_email=excluded.customer_email,
+            company_key=excluded.company_key, source_type=excluded.source_type,
+            sales_status_raw=excluded.sales_status_raw, contact_mode_raw=excluded.contact_mode_raw,
+            contact_due_raw=excluded.contact_due_raw, assigned_staff_raw=excluded.assigned_staff_raw,
+            staff_email_raw=excluded.staff_email_raw, previous_event=excluded.previous_event,
+            past_contacts_raw=excluded.past_contacts_raw, sent_article_raw=excluded.sent_article_raw,
+            sales_triggers_raw=excluded.sales_triggers_raw, updated_at=excluded.updated_at,
+            current_assignee=COALESCE(sales_candidates.current_assignee, excluded.current_assignee),
+            current_contact_due=COALESCE(sales_candidates.current_contact_due, excluded.current_contact_due)
+        WHERE sales_candidates.event_id IS NOT excluded.event_id
+           OR sales_candidates.customer_email IS NOT excluded.customer_email
+           OR sales_candidates.company_key IS NOT excluded.company_key
+           OR sales_candidates.sales_status_raw IS NOT excluded.sales_status_raw
+           OR sales_candidates.contact_mode_raw IS NOT excluded.contact_mode_raw
+           OR sales_candidates.contact_due_raw IS NOT excluded.contact_due_raw
+           OR sales_candidates.assigned_staff_raw IS NOT excluded.assigned_staff_raw
+           OR sales_candidates.staff_email_raw IS NOT excluded.staff_email_raw
+           OR sales_candidates.previous_event IS NOT excluded.previous_event
+           OR sales_candidates.past_contacts_raw IS NOT excluded.past_contacts_raw
+           OR sales_candidates.sent_article_raw IS NOT excluded.sent_article_raw
+           OR sales_candidates.sales_triggers_raw IS NOT excluded.sales_triggers_raw
+        """,
+        values,
+    )
+    return before is not None
+
+
+def _upsert_evidence(con: sqlite3.Connection, candidate_id: str, row: dict[str, str], now: str) -> list[str]:
+    """근거(sales_triggers를 ' | '로 나눈 것) upsert. 근거 ID 목록을 돌려준다."""
+    ids: list[str] = []
+    for trigger in [part.strip() for part in (row.get("sales_triggers") or "").split(" | ") if part.strip()]:
+        kind = source_type(trigger)
+        evidence_key = candidate_id + "\x1f" + kind + "\x1f" + trigger
+        evidence_id = f"SE:{stable_hash(evidence_key)[:24]}"
+        response_hash = stable_hash(trigger)
+        con.execute(
+            """INSERT INTO sales_candidate_evidence
+            (evidence_id,candidate_id,source_type,source_record_key,reason_text,response_hash,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?)
+            ON CONFLICT(candidate_id,source_type,response_hash) DO UPDATE SET
+              reason_text=excluded.reason_text, updated_at=excluded.updated_at
+            WHERE sales_candidate_evidence.reason_text IS NOT excluded.reason_text
+            """,
+            (evidence_id, candidate_id, kind, None, trigger, response_hash, now, now),
+        )
+        ids.append(evidence_id)
+    return ids
+
+
+
 def load(con: sqlite3.Connection, rows: list[dict[str, str]], dry_run: bool = False) -> dict[str, int]:
     if not dry_run:
         con.executescript(sales_schema_text())
@@ -133,58 +207,13 @@ def load(con: sqlite3.Connection, rows: list[dict[str, str]], dry_run: bool = Fa
             seen[key] = candidate_id
             candidate_ids[key] = candidate_id
             company_key = customers[email][0]
-            mode = (row.get("contact_mode") or "").strip()
-            values = (
-                candidate_id, event_id, email, company_key, "sales_handoff_csv",
-                (row.get("sales_status") or "").strip(), mode, (row.get("contact_due") or "").strip() or None,
-                (row.get("assigned_staff") or "").strip() or None, (row.get("staff_email") or "").strip() or None,
-                (row.get("previous_event") or "").strip() or None, None,
-                (row.get("past_contacts") or "").strip() or None, (row.get("sent_article") or "").strip() or None,
-                (row.get("sales_triggers") or "").strip(), prerequisite_status(con, event_id, email),
-                "review_pending", "not_applicable", (row.get("assigned_staff") or "").strip() or None,
-                (row.get("contact_due") or "").strip() or None, None, None, None, now, now,
-            )
-            before = con.execute("SELECT 1 FROM sales_candidates WHERE candidate_id = ?", (candidate_id,)).fetchone()
-            con.execute(
-                """INSERT INTO sales_candidates (
-                    candidate_id,event_id,customer_email,company_key,source_type,sales_status_raw,
-                    contact_mode_raw,contact_due_raw,assigned_staff_raw,staff_email_raw,previous_event,
-                    previous_candidate_id,past_contacts_raw,sent_article_raw,sales_triggers_raw,
-                    prerequisite_status,handoff_status,contact_status,current_assignee,current_contact_due,
-                    transferred_at,contacted_at,exclusion_reason,created_at,updated_at
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                ON CONFLICT(candidate_id) DO UPDATE SET
-                    event_id=excluded.event_id, customer_email=excluded.customer_email,
-                    company_key=excluded.company_key, source_type=excluded.source_type,
-                    sales_status_raw=excluded.sales_status_raw, contact_mode_raw=excluded.contact_mode_raw,
-                    contact_due_raw=excluded.contact_due_raw, assigned_staff_raw=excluded.assigned_staff_raw,
-                    staff_email_raw=excluded.staff_email_raw, previous_event=excluded.previous_event,
-                    past_contacts_raw=excluded.past_contacts_raw, sent_article_raw=excluded.sent_article_raw,
-                    sales_triggers_raw=excluded.sales_triggers_raw, updated_at=excluded.updated_at,
-                    current_assignee=COALESCE(sales_candidates.current_assignee, excluded.current_assignee),
-                    current_contact_due=COALESCE(sales_candidates.current_contact_due, excluded.current_contact_due)
-                """,
-                values,
-            )
-            if before:
+            was_there = _upsert_candidate(con, candidate_id, event_id, email, company_key, row,
+                                          prerequisite_status(con, event_id, email), now)
+            if was_there:
                 updated += 1
             else:
                 inserted += 1
-            for trigger in [part.strip() for part in (row.get("sales_triggers") or "").split(" | ") if part.strip()]:
-                kind = source_type(trigger)
-                evidence_key = candidate_id + "\x1f" + kind + "\x1f" + trigger
-                evidence_id = f"SE:{stable_hash(evidence_key)[:24]}"
-                response_hash = stable_hash(trigger)
-                con.execute(
-                    """INSERT INTO sales_candidate_evidence
-                    (evidence_id,candidate_id,source_type,source_record_key,reason_text,response_hash,created_at,updated_at)
-                    VALUES (?,?,?,?,?,?,?,?)
-                    ON CONFLICT(candidate_id,source_type,response_hash) DO UPDATE SET
-                      reason_text=excluded.reason_text, updated_at=excluded.updated_at
-                    """,
-                    (evidence_id, candidate_id, kind, None, trigger, response_hash, now, now),
-                )
-                evidence_count += 1
+            evidence_count += len(_upsert_evidence(con, candidate_id, row, now))
         for (event_id, email), candidate_id in candidate_ids.items():
             row = con.execute("SELECT previous_event FROM sales_candidates WHERE candidate_id = ?", (candidate_id,)).fetchone()
             previous_id = None
@@ -201,6 +230,88 @@ def load(con: sqlite3.Connection, rows: list[dict[str, str]], dry_run: bool = Fa
     except Exception:
         con.rollback()
         raise
+
+
+def _untouched_ids(con: sqlite3.Connection) -> set[str]:
+    """아무도 손대지 않은 후보: 상태가 처음 그대로이고 담당자·기한을 바꾼 적 없고 활동·전달·연락·제외 기록이 없음."""
+    rows = con.execute(
+        """SELECT sc.candidate_id FROM sales_candidates sc
+            WHERE sc.handoff_status = 'review_pending' AND sc.contact_status = 'not_applicable'
+              AND sc.transferred_at IS NULL AND sc.contacted_at IS NULL AND sc.exclusion_reason IS NULL
+              AND COALESCE(sc.current_assignee, '') = COALESCE(sc.assigned_staff_raw, '')
+              AND COALESCE(sc.current_contact_due, '') = COALESCE(sc.contact_due_raw, '')
+              AND NOT EXISTS (SELECT 1 FROM sales_activities a WHERE a.candidate_id = sc.candidate_id)"""
+    ).fetchall()
+    return {row[0] for row in rows}
+
+
+def _delete_candidates(con: sqlite3.Connection, candidate_ids: list[str]) -> None:
+    for candidate_id in candidate_ids:
+        _delete_evidence(con, candidate_id, None)
+        con.execute("UPDATE sales_candidates SET previous_candidate_id = NULL WHERE previous_candidate_id = ?", (candidate_id,))
+        con.execute("DELETE FROM sales_candidates WHERE candidate_id = ?", (candidate_id,))
+
+
+def _delete_evidence(con: sqlite3.Connection, candidate_id: str, keep: set[str] | None) -> None:
+    """후보의 근거를 지움 (keep 에 든 evidence_id 는 남김). 유형·분석 항목도 같이."""
+    ids = [r[0] for r in con.execute("SELECT evidence_id FROM sales_candidate_evidence WHERE candidate_id = ?", (candidate_id,))
+           if keep is None or r[0] not in keep]
+    for evidence_id in ids:
+        con.execute("DELETE FROM sales_evidence_types WHERE evidence_id = ?", (evidence_id,))
+        con.execute("DELETE FROM sales_demand_analysis_items WHERE evidence_id = ?", (evidence_id,))
+        con.execute("DELETE FROM sales_candidate_evidence WHERE evidence_id = ?", (evidence_id,))
+
+
+def sync_rows(con: sqlite3.Connection, rows: list[dict[str, str]]) -> dict[str, int]:
+    """맞춤 메일 만들기(backend/custom_mail/generate.py)에서 나온 영업 전달 행을 event_id 기준으로 맞춤.
+    rows: sales_handoff.csv 한 행 + 'event_id'. 행사 이름으로 찾지 않음. 스키마는 만들지 않음(ensure_schema 몫).
+      - 고객이 customers 에 없거나 행사가 없는 행은 건너뜀 (skipped)
+      - 더는 영업이 아닌 후보 중 손대지 않은 후보만 지움 (removed). 손댄 후보는 그대로 (kept)
+      - 근거도 손대지 않은 후보만 현재 근거에 맞춰 정리
+      - 처리 상태·담당자·활동은 덮어쓰지 않음 (_upsert_candidate)
+    트랜잭션은 부르는 쪽(with con)."""
+    events = {row[0]: row[1:] for row in con.execute("SELECT event_id, event_name, event_date FROM events")}
+    customers = {normalize_email(row[0]): row[1] for row in con.execute("SELECT email, company_key FROM customers")}
+    untouched = _untouched_ids(con)
+    now = now_text()
+    current: dict[str, set[str]] = {}   # candidate_id → 이번 근거 ID
+    pairs: dict[str, tuple[str, str, str]] = {}
+    result = {"rows": len(rows), "inserted": 0, "updated": 0, "evidence": 0, "skipped": 0, "removed": 0, "kept": 0}
+    for row in rows:
+        event_id = (row.get("event_id") or "").strip()
+        email = normalize_email(row.get("email"))
+        if event_id not in events or not email or email not in customers:
+            result["skipped"] += 1
+            continue
+        candidate_id = f"SC:{event_id}:{stable_hash(email)[:24]}"
+        if candidate_id in current:
+            result["skipped"] += 1
+            continue
+        was_there = _upsert_candidate(con, candidate_id, event_id, email, customers[email], row, "waiting", now)
+        result["updated" if was_there else "inserted"] += 1
+        evidence_ids = _upsert_evidence(con, candidate_id, row, now)
+        result["evidence"] += len(evidence_ids)
+        current[candidate_id] = set(evidence_ids)
+        pairs[candidate_id] = (event_id, email, (row.get("previous_event") or "").strip())
+        if candidate_id in untouched:
+            _delete_evidence(con, candidate_id, current[candidate_id])
+    for candidate_id, (event_id, email, previous_name) in pairs.items():
+        previous_id = None
+        if previous_name:
+            found = con.execute(
+                """SELECT sc.candidate_id FROM sales_candidates sc JOIN events e ON e.event_id = sc.event_id
+                    WHERE sc.customer_email = ? AND e.event_name = ? AND sc.event_id <> ? AND e.event_date < ?
+                    ORDER BY e.event_date DESC LIMIT 1""",
+                (email, previous_name, event_id, events[event_id][1] or "9999")).fetchone()
+            previous_id = found[0] if found else None
+        con.execute("UPDATE sales_candidates SET previous_candidate_id = ? WHERE candidate_id = ?", (previous_id, candidate_id))
+    gone = [r[0] for r in con.execute("SELECT candidate_id FROM sales_candidates") if r[0] not in pairs]
+    removable = [c for c in gone if c in untouched]
+    _delete_candidates(con, removable)
+    result["removed"] = len(removable)
+    result["kept"] = len(gone) - len(removable)
+    return result
+
 
 
 def main() -> int:

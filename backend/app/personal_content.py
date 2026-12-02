@@ -1,6 +1,6 @@
 """개인 맞춤 콘텐츠 화면용 조회 API (GET /personal-content).
 
-발행 글(contents.csv)마다 '이 글을 누구에게 보내면 좋을지'를 실제 기록으로 고른다.
+발행 글(contents 표)마다 '이 글을 누구에게 보내면 좋을지'를 실제 기록으로 고른다.
 화면의 추천 유형 R01~R06(팀원 설계)과 표시할 근거 칸은 그대로 쓰고, 판단은 여기서 한다 (요구사항 U04).
 
 유형별 기준 (11/28 팀 논의)
@@ -22,16 +22,18 @@
   메일 제목·장면 한 줄·핵심을 글마다 둔다. 있으면 화면이 그 문장으로 메일을 쓰고(B), 없으면 담백한 기본 문안(A).
   외부 글(external)은 믿을 곳 목록(sources.json)에 있는 곳의 실제 공개 글이며, 출처를 함께 내려 준다.
 """
-import csv
 import json
+import re
+import sqlite3
 
 from fastapi import APIRouter
 
 from backend.app.audience import role_of  # 직함 사전 (뉴스레터와 같은 기준)
-from backend.db.conn import ROOT
+from backend.custom_mail import store
+from backend.db import live_inputs
+from backend.db.conn import ROOT, connect
 
 router = APIRouter()
-PROCESSED = ROOT / "data" / "processed"
 
 HANDOFF_REASON = "영업 담당 전달 — 도입 검토 고객은 영업 담당이 연락하므로 상담 때 함께 보낼 글로 넘김"
 SALES_REASON = "영업 담당 전달 — 맞춤 메일에서 영업으로 넘어간 고객이라 정기 발송을 멈춤 (영업 상담 때 함께 보낼 글)"
@@ -41,12 +43,50 @@ ADOPTION_LABEL = {"Y": "예", "REVIEW": "검토 중", "N": "아니오"}
 YES_NO_LABEL = {"Y": "예", "N": "아니오"}
 AUDIENCE_ROLE = {"경영진": "경영진", "HR 담당자": "HR", "교육 담당자": "교육", "DX 담당자": "DX·AX",
                  "IT 담당자": "IT", "개발팀장": "개발", "현업 팀장": "현업"}
-REVIEW_EVENT = {"HR": "E02", "CEO": "E01", "부산": "E04", "빌더톤": "E03"}  # 행사 후기 글 제목 → 행사
 
 
-def _csv(name):
-    with open(PROCESSED / name, encoding="utf-8-sig", newline="") as f:
-        return list(csv.DictReader(f))
+def _words(text):
+    return {w.lower() for w in re.findall(r"[0-9A-Za-z가-힣]+", text or "") if len(w) >= 2}
+
+
+def review_event(title, published_date, events):
+    """행사 후기 글 제목 → 그 후기가 다룬 행사 ID (없으면 None). 행사 표(행사명·유형·개최일)의 단어와 제목을 비교.
+      · 행사명·유형 단어 중 제목에 들어 있는 단어가 2개 이상이거나, 행사 유형 전체가 제목에 있으면 후보 ('특강' 하나만 겹치면 아님)
+      · 제목에 'N월'이 있으면 개최 월이 다른 행사는 뺌
+      · 겹치는 단어가 가장 많은 행사. 동률이면 발행일 이전에 열린 가장 가까운 행사, 없으면 연결하지 않음
+    events: {event_id: 행 (event_name, event_type, event_date)}"""
+    low = (title or "").lower()
+    month = re.search(r"(\d{1,2})월", title or "")
+    scored = []
+    for eid, e in events.items():
+        day = e.get("event_date") or ""
+        if not day or (month and int(day[5:7]) != int(month.group(1))):
+            continue
+        hits = sum(w in low for w in _words(f"{e.get('event_name')} {e.get('event_type')}"))
+        kind = (e.get("event_type") or "").strip().lower()
+        if hits >= 2 or (kind and kind in low):
+            scored.append((hits, day, eid))
+    if not scored:
+        return None
+    top = max(hit for hit, _, _ in scored)
+    tied = sorted((day, eid) for hit, day, eid in scored if hit == top)
+    if len(tied) == 1:
+        return tied[0][1]
+    before = [t for t in tied if t[0] <= (published_date or "")]
+    return before[-1][1] if before else None
+
+
+def _inputs():
+    """DB 에서 (발행 글, 행사, 통합 프로필, 맞춤 메일 초안). 초안 표가 아직 없으면 빈 목록."""
+    con = connect()
+    try:
+        try:
+            mails = store.load_rows(con)
+        except sqlite3.OperationalError:
+            mails = []
+        return live_inputs.rows(con, "contents"), live_inputs.rows(con, "events"), live_inputs.profiles(con), mails
+    finally:
+        con.close()
 
 
 def load_notes():
@@ -71,10 +111,10 @@ def _until(profile, as_of):
 
 
 def build_personal_content(as_of=None):
-    """as_of(YYYY-MM-DD, 선택): 그 날 이후의 글(contents.csv)·참가·설문·후속 연락·맞춤 메일 기록을 빼고 계산 (홈 /dashboard 용).
+    """as_of(YYYY-MM-DD, 선택): 그 날 이후의 글(contents 표)·참가·설문·후속 연락·맞춤 메일 기록을 빼고 계산 (홈 /dashboard 용).
     None 이면 전체 기록 (/personal-content 응답, 기존과 같음). 외부 글(content_notes.json)은 as_of 와 상관없이 붙인다."""
     notes = load_notes()
-    contents = _csv("contents.csv")
+    contents, event_rows, profiles, mails = _inputs()
     if as_of:
         contents = [a for a in contents if (a.get("published_date") or "9999") <= as_of]
     # 외부 글: content_notes.json 의 external 항목을 과제 글과 같은 모양으로 붙인다 (주제·대상 독자로 똑같이 추천)
@@ -83,23 +123,19 @@ def build_personal_content(as_of=None):
             contents.append({"content_id": n["content_id"], "published_date": n.get("published_date", ""), "channel": n.get("channel", "외부 글"),
                              "title": n["title"], "topic": n["topic"], "audience": n.get("audience", ""), "url": n.get("url", "")})
     arts = {a["content_id"]: a for a in contents}
-    events = {e["event_id"]: e for e in _csv("events.csv")}
+    events = {e["event_id"]: e for e in event_rows}
     rules = json.loads((ROOT / "backend" / "pre_question" / "question_map.json").read_text(encoding="utf-8"))["rules"]
-    profiles = json.loads((PROCESSED / "profiles.json").read_text(encoding="utf-8"))
     if as_of:
         profiles = [_until(p, as_of) for p in profiles]
     sent = {}  # 맞춤 메일에서 이미 보낸 글: email → {content_id}
     sales = set()  # 맞춤 메일에서 영업으로 넘어간 사람 (B06)
-    mails_path = ROOT / "out" / "custom_mails.csv"
-    if mails_path.exists():
-        with open(mails_path, encoding="utf-8-sig", newline="") as f:
-            for m in csv.DictReader(f):
-                if as_of and (m.get("send_by") or "9999")[:10] > as_of:
-                    continue
-                if m.get("article"):
-                    sent.setdefault(m["email"].strip().lower(), set()).add(m["article"].split(" ")[0])
-                if m.get("branch") == "SALES":
-                    sales.add(m["email"].strip().lower())
+    for m in mails:
+        if as_of and (m.get("send_by") or "9999")[:10] > as_of:
+            continue
+        if m.get("article"):
+            sent.setdefault(m["email"].strip().lower(), set()).add(m["article"].split(" ")[0])
+        if m.get("branch") == "SALES":
+            sales.add(m["email"].strip().lower())
 
     def question_rule(q):
         return next((r for r in rules if r["match"] in q and r.get("article") in arts), None)
@@ -147,7 +183,7 @@ def build_personal_content(as_of=None):
             pub["external"] = bool(n.get("external"))
         publications.append(pub)
         topic = a["topic"]
-        review_eid = next((eid for k, eid in REVIEW_EVENT.items() if k in a["title"]), None) if topic == "행사 후기" else None
+        review_eid = review_event(a["title"], a["published_date"], events) if topic == "행사 후기" else None
         review_after_event = bool(review_eid) and a["published_date"] > events.get(review_eid, {}).get("event_date", "9999")
         for x in people:
             p = x["p"]

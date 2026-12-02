@@ -89,7 +89,8 @@ CREATE TABLE IF NOT EXISTS interactions (
     method         TEXT,
     memo           TEXT,
     result         TEXT,
-    email          TEXT REFERENCES customers (email)                        -- 행사+이름+회사로 찾음, 못 찾으면 NULL
+    email          TEXT REFERENCES customers (email),                       -- 행사+이름+회사로 찾음, 못 찾으면 NULL
+    source_event_id TEXT                                                    -- 원본의 행사 ID. 행사가 아직 등록 전이면 event_id 는 NULL
 );
 
 -- 발행 글 (03_발행글목록)
@@ -180,6 +181,7 @@ CREATE TABLE IF NOT EXISTS event_mail_settings (
     slides_shared   TEXT NOT NULL CHECK (slides_shared IN ('Y', 'N')),
     unshared_reason TEXT CHECK (unshared_reason IN ('instructor', 'other')),  -- 강사 요청 / 기타. 공유(Y)면 NULL
     updated_at      TEXT NOT NULL,                                          -- 'YYYY-MM-DD HH:MM:SS'
+    personal_mail_record_sent TEXT NOT NULL DEFAULT 'N' CHECK (personal_mail_record_sent IN ('Y', 'N')),  -- 맞춤 메일을 기존 기록상 발송 완료로 봄
     CHECK ((slides_shared = 'Y' AND unshared_reason IS NULL) OR (slides_shared = 'N' AND unshared_reason IS NOT NULL))
 );
 
@@ -391,7 +393,7 @@ CREATE TABLE IF NOT EXISTS sales_candidates (
     past_contacts_raw TEXT,
     sent_article_raw TEXT,
     sales_triggers_raw TEXT NOT NULL,
-    prerequisite_status TEXT NOT NULL CHECK (prerequisite_status IN ('waiting','reviewable','hold')) DEFAULT 'waiting',
+    prerequisite_status TEXT NOT NULL CHECK (prerequisite_status IN ('waiting','reviewable','hold')) DEFAULT 'waiting',   -- 저장 값은 읽지 않음: 맞춤 메일 발송 여부로 읽을 때 계산 (backend/app/sales.py, personal_mail.mail_stages)
     handoff_status TEXT NOT NULL CHECK (handoff_status IN ('review_pending','transferred','excluded')) DEFAULT 'review_pending',
     contact_status TEXT NOT NULL CHECK (contact_status IN ('not_applicable','reply_pending','contact_pending','contact_completed')) DEFAULT 'not_applicable',
     current_assignee TEXT,
@@ -494,7 +496,7 @@ CREATE INDEX IF NOT EXISTS idx_sales_activities_candidate_time
     ON sales_activities (candidate_id, occurred_at);
 
 -- 맞춤 메일 받는 사람별 상태 (backend/app/personal_mail.py). 행사·이메일당 1행, 처음 승인·제외·편집할 때 만듦
--- 초안 문장은 out/custom_mails.csv 원본을 쓰고, 직접 고친 값만 subject_edited·body_edited 에 둠 (NULL = 원본)
+-- 초안 문장은 custom_mail_rows 원본을 쓰고, 직접 고친 값만 subject_edited·body_edited 에 둠 (NULL = 원본)
 -- approved_hash(승인 당시 body_hash)가 지금 제목·본문의 body_hash 와 다르면 '다시 승인 필요'
 -- 외래 키 없음, load.py 는 이 표를 절대 비우지 않음. 서버 시작 때 event_data.ensure_schema 가 만듦
 CREATE TABLE IF NOT EXISTS personal_mail_drafts (
@@ -515,6 +517,26 @@ CREATE TABLE IF NOT EXISTS personal_mail_drafts (
     sent_at        TEXT,                                                    -- 지금 발송 시각 (예약은 NULL, 예약 시각이 지나면 발송으로 봄)
     updated_at     TEXT NOT NULL,
     PRIMARY KEY (event_id, email)
+);
+
+-- 맞춤 메일 초안 (backend/custom_mail/store.py). row_json = build_mails 의 custom_mails.csv 한 행.
+-- input_hash = 만들 때의 입력 지문 (NULL = CSV 에서 옮긴 행, '' = AI 실패로 다시 만들 행). 외래 키 없음, load.py 는 비우지 않음
+CREATE TABLE IF NOT EXISTS custom_mail_rows (
+    event_id     TEXT NOT NULL,
+    email        TEXT NOT NULL,                                             -- 소문자·공백 제거
+    row_json     TEXT NOT NULL,
+    input_hash   TEXT,
+    generated_at TEXT NOT NULL,                                             -- 'YYYY-MM-DD HH:MM:SS'
+    PRIMARY KEY (event_id, email)
+);
+
+-- 질문 사전에 없는 질문의 AI 분류·글 고르기 결과 (backend/custom_mail/generate.py). 같은 입력이면 AI 를 다시 부르지 않음
+CREATE TABLE IF NOT EXISTS custom_mail_ai_cache (
+    kind       TEXT NOT NULL,                                               -- 'classify' | 'article'
+    key        TEXT NOT NULL,
+    value_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (kind, key)
 );
 
 -- 문의 (문의 답변 화면, backend/app/inquiries.py). 고객 회신을 들여오거나(backend/inquiry/import_replies.py) 화면에서 등록
@@ -637,3 +659,16 @@ CREATE TABLE IF NOT EXISTS content_mail_drafts (
     draft_json        TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_content_mail_drafts_email ON content_mail_drafts (customer_email);
+
+-- 백그라운드 분석 작업 상태 (backend/app/auto_analysis.py). load.py 는 이 표를 비우지 않음, 외래 키 없음
+CREATE TABLE IF NOT EXISTS analysis_jobs (
+    job_id          TEXT PRIMARY KEY,
+    kind            TEXT NOT NULL CHECK (kind IN ('keywords', 'survey_ai', 'custom_mails', 'sales_ai')),  -- 키워드 후보 / 설문 AI 분석 / 맞춤 메일 초안 / 영업 수요 분석
+    event_id        TEXT,                                                     -- survey_ai · sales_ai 만
+    status          TEXT NOT NULL CHECK (status IN ('running', 'completed', 'failed')),
+    requested_count INTEGER NOT NULL DEFAULT 0,
+    result_json     TEXT,
+    error           TEXT,
+    started_at      TEXT NOT NULL,                                            -- 'YYYY-MM-DD HH:MM:SS'
+    completed_at    TEXT
+);

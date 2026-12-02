@@ -1,0 +1,168 @@
+"""데이터 관리 업로드 API: 03 발행글목록, 04 후속연락기록. 미리보기(저장 안 함) → 저장(같은 파일 다시 보냄).
+
+01 참가자명단·02 설문 응답은 감사 메일 업로드 API(backend/app/uploads.py)를 그대로 씁니다.
+같은 기록은 갱신, 없으면 추가합니다 (저장 규칙은 backend/db/event_data.py).
+  발행 글     같은 번호(content_id)면 갱신
+  연락 기록   파일에 ID 가 없어 (행사 ID, 이름, 회사, 연락일, 방법)이 같으면 메모·결과 갱신
+오류가 한 행이라도 있으면 아무것도 저장하지 않습니다.
+날짜가 기준일(today()) 뒤인 행(발행일·연락일)은 넣지 않고 미리보기·저장 결과의 futureRows 와 안내 줄로 알려 줍니다
+(설문 응답 업로드와 같은 규칙). 연락일이 빈 연락 기록은 그대로 받습니다.
+"""
+import io
+from datetime import date
+
+from fastapi import APIRouter, File, HTTPException, UploadFile
+
+from backend.app import auto_analysis
+from backend.app import mail_approvals as ma
+from backend.app import uploads as up
+from backend.db import event_data as ed
+from backend.db.conn import today
+
+bp = ed.bp
+router = APIRouter()
+
+CONTENT_REQUIRED = {"content_id": "번호", "published_date": "발행일", "title": "제목"}
+INTERACTION_REQUIRED = {"event_id": "행사 ID"}
+
+
+def _read(reader, fname, data, required):
+    """파일 → (행 목록, 열 변환, 없는 필수 열 이름)."""
+    start = len(bp.errors)
+    try:
+        rows, columns = reader(io.BytesIO(data), fname)
+    except Exception as e:  # 엑셀이 아니거나 깨진 파일
+        raise HTTPException(400, f"엑셀 파일을 읽지 못했어요: {e}")
+    finally:
+        bp.take_errors(start)  # 쓰지 않는 열은 columns 에 나옴
+    mapped = {f for f in columns.values() if f}
+    return rows, columns, [label for col, label in required.items() if col not in mapped]
+
+
+def _is_date(value):
+    try:
+        return len(value) == 10 and bool(date.fromisoformat(value))
+    except ValueError:
+        return False
+
+
+def _future_warning(count, label, t):
+    return f"{label}이 기준일({t.isoformat()}) 뒤인 {count}행은 넣지 않아요."
+
+
+def _preview(fname, rows, columns, missing, errors, warnings, kinds, file_rows=None, future=0):
+    unused = [c for c, f in columns.items() if not f]
+    if unused:
+        warnings = [f"쓰지 않는 열: {', '.join(unused)}", *warnings]
+    errors = [*(f"{label} 열을 찾지 못했어요." for label in missing), *errors]
+    if not errors and not rows:
+        errors.append("저장할 수 있는 행이 없어요.")
+    return {"fileName": fname, "rowCount": len(rows) if file_rows is None else file_rows, "newRows": kinds.count("new"),
+            "updatedRows": kinds.count("update"), "unchangedRows": kinds.count("same"), "futureRows": future,
+            "columns": columns, "missingColumns": missing, "errors": errors, "warnings": warnings, "canSave": not errors}
+
+
+def _analyze_contents(con, fname, data):
+    rows, columns, missing = _read(ed.content_rows, fname, data, CONTENT_REQUIRED)
+    rows = [r for r in rows if any(r.values())]
+    errors, seen = [], set()
+    if not missing:
+        for line, r in enumerate(rows, start=2):
+            if not r["content_id"]:
+                errors.append(f"{line}행: 번호가 비었거나 숫자가 아니에요.")
+            elif r["content_id"] in seen:
+                errors.append(f"{line}행: 번호가 두 번 나와요 ({r['content_id']}).")
+            seen.add(r["content_id"])
+            if not r["title"]:
+                errors.append(f"{line}행: 제목이 비어 있어요.")
+            if not r["published_date"] or not _is_date(r["published_date"]):
+                errors.append(f"{line}행: 발행일은 2026-07-09 처럼 적어 주세요.")
+    t, warnings, file_rows = today(), [], len(rows)
+    future = 0
+    if not errors and not missing:   # 기준일 뒤 발행일(형식 검사를 통과한 값)은 넣지 않음
+        keep = [r for r in rows if r["published_date"] <= t.isoformat()]
+        future, rows = len(rows) - len(keep), keep
+        if future:
+            warnings.append(_future_warning(future, "발행일", t))
+    kinds = [kind for _, kind in ed.plan_contents(con, rows)] if not errors and not missing else []
+    return _preview(fname, rows, columns, missing, errors, warnings, kinds, file_rows, future), rows
+
+
+def _analyze_interactions(con, fname, data):
+    rows, columns, missing = _read(ed.interaction_rows, fname, data, INTERACTION_REQUIRED)
+    rows = [r for r in rows if any(r.values())]
+    errors, warnings = [], []
+    if not missing:
+        for line, r in enumerate(rows, start=2):
+            if not r["source_event_id"]:
+                errors.append(f"{line}행: 행사 ID 가 비어 있어요.")
+            if r["contact_date"] and not _is_date(r["contact_date"]):
+                errors.append(f"{line}행: 연락일은 2026-07-09 처럼 적어 주세요: {r['contact_date']}")
+    ok = not errors and not missing
+    t, file_rows, future = today(), len(rows), 0
+    if ok:   # 기준일 뒤 연락일은 넣지 않음 (연락일이 빈 기록은 그대로)
+        keep = [r for r in rows if not r["contact_date"] or r["contact_date"] <= t.isoformat()]
+        future, rows = len(rows) - len(keep), keep
+        if future:
+            warnings.append(_future_warning(future, "연락일", t))
+    kinds = [kind for _, kind, _ in ed.plan_interactions(con, rows)] if ok else []
+    linked = 0
+    if ok:
+        index = ed.participants(con)
+        linked = sum(bool(bp.match_participant(index, r["source_event_id"], r["name"], r["company"])[0]) for r in rows)
+        known = {r[0] for r in con.execute("SELECT event_id FROM events")}
+        unknown = sorted({r["source_event_id"] for r in rows} - known)
+        if unknown:
+            warnings.append(f"아직 등록되지 않은 행사({', '.join(unknown)})의 기록은 저장해 두고, 행사를 등록하면 연결해요.")
+        if len(rows) > linked:
+            warnings.append(f"참석 명단에서 한 사람으로 찾지 못한 {len(rows) - linked}건은 고객 연결 없이 저장해요"
+                            " (명단을 업로드하면 다시 찾아요).")
+    preview = _preview(fname, rows, columns, missing, errors, warnings, kinds, file_rows, future)
+    return {**preview, "linkedRows": linked, "unlinkedRows": len(rows) - linked if ok else 0}, rows
+
+
+def _run_preview(analyze, file):
+    fname, data = up._read_upload(file)
+    con = ma.open_db()
+    try:
+        return analyze(con, fname, data)[0]
+    finally:
+        con.close()
+
+
+def _run_save(analyze, save, file):
+    fname, data = up._read_upload(file)
+    con = ma.open_db()
+    try:
+        def work():
+            preview, rows = analyze(con, fname, data)
+            if preview["errors"]:
+                raise HTTPException(400, " / ".join(preview["errors"]))
+            save(con, rows)
+            return preview
+
+        return up._transaction(con, work)
+    finally:
+        con.close()
+
+
+@router.post("/contents/upload/preview")
+def contents_preview(file: UploadFile = File(...)):
+    return _run_preview(_analyze_contents, file)
+
+
+@router.post("/contents/upload")
+def contents_save(file: UploadFile = File(...)):
+    saved = _run_save(_analyze_contents, ed.upsert_contents, file)
+    return {**saved, "autoAnalysis": auto_analysis.after_save()}
+
+
+@router.post("/interactions/upload/preview")
+def interactions_preview(file: UploadFile = File(...)):
+    return _run_preview(_analyze_interactions, file)
+
+
+@router.post("/interactions/upload")
+def interactions_save(file: UploadFile = File(...)):
+    saved = _run_save(_analyze_interactions, ed.upsert_interactions, file)
+    return {**saved, "autoAnalysis": auto_analysis.after_save(keywords=False)}

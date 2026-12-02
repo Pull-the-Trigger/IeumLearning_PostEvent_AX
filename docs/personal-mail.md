@@ -1,7 +1,7 @@
 # 맞춤 메일 화면 (`/follow-up/personal-mail`)
 
 담당: 나혜 · 행사 뒤 질문·설문 응답이 있는 참가자에게 보낼 맞춤 메일을 확인하고 승인·발송(시뮬레이션)합니다.
-초안 문장은 소민 님 `backend/custom_mail`이 만든 `out/custom_mails.csv`를 그대로 씁니다 (초안 규칙은 [custom-mail.md](custom-mail.md)).
+초안 문장은 소민 님 `backend/custom_mail` 규칙(`build_mails.py`)으로 DB 기준으로 만들어 둔 `custom_mail_rows` 표를 그대로 씁니다 (초안 규칙은 [custom-mail.md](custom-mail.md)).
 CSV는 옵션 없이 `python backend/custom_mail/build_mails.py`로 만듭니다. `--include-drafts`는 검수 전 답변을 미리 보는 용도(시연·발송용 아님)입니다.
 
 ## 하는 일
@@ -14,7 +14,7 @@ CSV는 옵션 없이 `python backend/custom_mail/build_mails.py`로 만듭니다
 
 | 구분 | 곳 | 내용 |
 |---|---|---|
-| 초안 | `out/custom_mails.csv` | 제목·본문·답변 방식(`branch`)·승인 방식(`approval`)·추천 글·담당자·약속 날짜·경고. 이 화면은 고치지 않음 |
+| 초안 | `custom_mail_rows` 표 (`backend/custom_mail/generate.py`) | 제목·본문·답변 방식(`branch`)·승인 방식(`approval`)·추천 글·담당자·약속 날짜·경고. 이 화면은 고치지 않음 |
 | 받는 사람 | DB `participation` (`attended='Y'`) + `event_uploads` | 감사 메일에서 업로드한 참석 명단 |
 | 근거 | DB `participation`·`interactions`·`surveys`·`contents` | 아래 "근거 데이터" |
 | 상태 | DB `personal_mail_drafts` (새 표) | 승인·제외·직접 고친 제목/본문·요청함 연결·예약·발송 |
@@ -76,9 +76,9 @@ CSV는 옵션 없이 `python backend/custom_mail/build_mails.py`로 만듭니다
 ### 기존 발송 기록 (시연용 가정)
 
 - 원본 데이터에는 맞춤 메일 발송 칸이 없습니다. 그래서 **감사 메일 원본 발송 기록(`events.thanks_mail_sent='Y'`)과 같은 E01·E02·E04**를 맞춤 메일도 보낸 것으로 가정했습니다. E03(감사 메일도 못 보냄)·E05·E06은 그대로입니다.
-- 행사 목록은 `backend/app/personal_mail_config.json` `record_sent`에 둡니다 (감사 메일 `config.json` `initial_uploads`와 같은 방식, 코드에 직접 적지 않음).
+- 행사별 설정 `event_mail_settings.personal_mail_record_sent`(Y/N)가 기준입니다. `backend/app/personal_mail_config.json` `record_sent`는 처음 넣는 값으로만 씁니다(기존 DB는 칸을 추가할 때, 빈 DB는 행사 설정 행을 만들 때). 새 행사는 `N`입니다.
 - 감사 메일처럼 **읽을 때 판정**하고 DB에는 쓰지 않습니다: 목록에 있는 행사이고 발송 기한 날짜 ≤ 기준일이면 제외하지 않은 받는 사람 모두 발송 완료(`sentSource: "record"`, `sentAt` = 발송 기한 날짜). 발송 이력은 "MM.DD · n건 · 기존 발송 기록" 한 줄, 쓰기 API는 409입니다.
-- 9/17 기준: E01·E02·E04 발송 완료, 처리할 행사는 E03·E05 (둘 다 기한 지남).
+- 9/24 기준: E01·E02·E04 발송 완료, 처리할 행사는 E03·E05 (둘 다 기한 지남). E06 은 기준본에 없고 시연 때 화면에서 등록합니다.
 - 발송 예정·발송 완료 메일은 편집·제외·복원할 수 없습니다(409).
 
 ### 홈 (`/dashboard`) 집계
@@ -92,7 +92,7 @@ DB에 있으면 DB, DB 표를 읽지 못할 때만 `data/processed/profiles.json
 
 | 줄 | 곳 |
 |---|---|
-| 남긴 질문 (+ 질문 유형 Q01~Q08) | `participation.pre_question` (없으면 CSV). 유형은 `QUESTION_TOPIC` 그대로 |
+| 남긴 질문 (+ 질문 유형 Q01~Q08) | `participation.pre_question` (없으면 CSV). 유형은 `question_map.json` 규칙의 `topic` 칸 (질문에 규칙의 `match` 가 들어 있으면 그 규칙의 topic, 없으면 Q08) |
 | 현장·연락 기록 | `interactions` 이번 행사 + 이 사람, 연락일 ≤ 기준일 (날짜 · 방법 · 메모 → 결과) |
 | 설문 응답 | `surveys` 이번 행사 + 이 사람, 응답일 ≤ 기준일: 듣고 싶은 주제(Q5)·도입 검토(Q6)·연락 희망(Q7) |
 | 참석 이력 | `participation` 참석 + 행사일 ≤ 기준일. "누적 행사 참석 n회 ›" → 참석 이력 창 |
@@ -135,9 +135,9 @@ DB에 있으면 DB, DB 표를 읽지 못할 때만 `data/processed/profiles.json
 |---|---|---|
 | `GET /personal-mail` | — | 행사 요약 목록: `eventId, eventName, eventDate, phase, status, attendanceUploaded, attendedCount, recipientCount, unmatchedCount, excludedCount, finalCount, individualCount, approvedCount, invalidCount, individualLeft, bulkLeft, individualApproved, bulkApproved, scheduledCount, sentCount, pendingCount, sendBy, sendByPassed, scheduledAt?, sentAt?, sentSource` |
 | `GET /personal-mail/{event_id}` | — | 요약 + `recipients[]`(`email, name, company, title, approvalType, approvalReason, approvalTags, branch, branchLabel, questionTopic, status, approved, approvalInvalid, excluded, edited, approvedBy, subject, body, sentenceSource, evidence{…}, warnings[], request{send, dept, due}, validEmail`) + `history[]` + `departments[]` |
-| `POST /personal-mail/{id}/recipients/{email}/approve` | — | 상세 |
+| `POST /personal-mail/{id}/recipients/{email}/approve` | `{version?}` (없어도 됨) | 상세. `version` 이 지금 초안 버전과 다르면 처리하지 않고 409 (아래 "초안 버전") |
 | `POST /personal-mail/{id}/recipients/{email}/unapprove` | — | 상세 + `result.unapproved` (승인 취소, 검토 대기인 사람만. 아니면 409) |
-| `POST /personal-mail/{id}/approve-selected` | `{emails[]}` | 상세 + `result{approved, skipped}` (선택 승인: 검토 대기만 승인, 나머지는 건너뜀. 빈 목록 400, 승인한 사람 0명이면 409) |
+| `POST /personal-mail/{id}/approve-selected` | `{emails[], versions?{이메일: 버전}}` | 상세 + `result{approved, skipped, stale?}` (선택 승인: 검토 대기만 승인, 나머지는 건너뜀. 빈 목록 400, 승인한 사람 0명이면 409) |
 | `POST /personal-mail/{id}/unapprove-all` | — | 상세 + `result.unapproved` (승인 취소 n건: 검토 대기 중 승인 완료 전체, 중요 포함. 없으면 409) |
 | `PUT /personal-mail/{id}/recipients/{email}/excluded` | `{excluded}` | 상세 |
 | `PUT /personal-mail/{id}/exclusions` | `{excludedEmails[]}` | 상세 (대상 편집 창 [적용]) |
@@ -170,16 +170,25 @@ DB에 있으면 DB, DB 표를 읽지 못할 때만 `data/processed/profiles.json
 
 `.env`의 `DEMO_TODAY`로 기준일을 바꿉니다. 처음 상태로 돌릴 때는 `python backend/db/reset_demo.py`.
 
-- **9/17**: 처음 열면 실무자 AI 교육 설명회(E05, 기한 9/21). E01·E02·E04는 기존 발송 기록으로 발송 완료, E03은 검토 대기(기한 지남) → [처리할 행사 2건 ›]. 여성 개발자 커뮤니티 밋업(E06)은 행사 전.
+- **9/24**: 처음 열면 실무자 AI 교육 설명회(E05, 기한 9/21 지남, 25건). E01·E02·E04는 기존 발송 기록으로 발송 완료, E03은 검토 대기(기한 지남) → [처리할 행사 2건 ›].
   중요 칩 → 근거 확인 → [승인 후 다음] → 본문을 고쳐 "재승인 필요" 확인 → [초안 복원] → 전체 선택 → [선택 승인] → [지금 발송] (남은 검토 대기 수 확인창) → 발송 이력.
-- **9/25**: E06이 작성 대기. 감사 메일에서 E06 참석 명단을 업로드하면 맞춤 메일에 받는 사람 16명이 생기고, 홈 일정에 10/5 맞춤 메일 발송 기한이 생깁니다.
+- **E06 시연**: 화면에서 E06을 등록(개최일 9/24)하고 감사 메일에서 참석 명단을 업로드하면 맞춤 메일에 받는 사람 14명이 생기고(기준일 뒤 날짜의 후속 연락 기록은 기준본에 없어서 그 두 사람은 빠짐), 맞춤 메일을 보내면 영업 후보 10건이 보입니다. 홈 일정에는 10/5 맞춤 메일 발송 기한이 생깁니다.
 
 ## 남은 일·가정
 
-- 질문 유형 Q01~Q08 짝짓기(`QUESTION_TOPIC`)는 팀 확인 전 초안
+- 질문 유형 Q01~Q08 짝짓기(`question_map.json` 각 규칙의 `topic`)는 팀 확인 전 초안. 새 규칙을 더할 때 `topic`도 적고, 안 적으면 Q08
 - 공휴일은 `org.json` `deadline.holidays`에 넣어야 빠짐 (지금은 빈 목록)
 - 기존 발송 기록(E01·E02·E04)은 원본에 맞춤 메일 발송 칸이 없어 둔 시연용 가정
 
 ## 알려진 한계
 
-- **근거 상자와 본문이 어긋날 수 있음**: 근거 상자의 설문 응답은 DB(`surveys`)에서 그때그때 읽지만, 메일 본문은 `out/custom_mails.csv`(만들 때의 설문 응답 기준)에서 읽습니다. 설문 시트 동기화·재업로드로 새 설문 응답이 들어오면 근거 상자에는 보이는데 본문에는 반영되지 않습니다. → 다음 작업(바뀐 사람만 초안 다시 만들기)에서 해결합니다.
+- **근거 상자와 본문이 어긋날 수 있음**: 근거 상자의 설문 응답은 DB(`surveys`)에서 그때그때 읽지만, 메일 본문은 `custom_mail_rows`(만들 때의 설문 응답 기준)에서 읽습니다. 업로드·설문 가져오기 뒤에는 서버가 백그라운드로 바뀐 사람의 초안만 다시 만들기 때문에 잠깐(AI 문장을 만드는 동안) 어긋날 수 있습니다. 승인·예약·발송·제외·직접 편집한 메일은 다시 만들지 않으므로 입력이 바뀌어도 문장이 그대로입니다.
+
+## 초안 버전 (업로드로 초안이 다시 만들어졌을 때)
+
+업로드 뒤 백그라운드에서 손대지 않은 초안이 다시 만들어질 수 있어서, 화면에 옛 문장이 떠 있는 채로 승인하면 읽지 않은 새 문장이 승인될 수 있습니다. 그래서 받는 사람마다 `version`(초안이 만들어진 시각, `custom_mail_rows.generated_at`)을 내려 주고, 화면은 승인·예약 때 그 값을 돌려보냅니다.
+
+- 같으면 지금처럼 처리. 버전을 보내지 않으면(옛 화면·테스트) 비교하지 않고 지금처럼 처리.
+- 다르면 처리하지 않고 `409 {detail: {code: "stale_draft", message, emails[]}}`. 화면은 "업로드로 초안이 새로 만들어졌어요. 다시 확인해 주세요."를 띄우고 상세를 다시 불러옵니다.
+- 선택 승인·예약 발송은 버전이 같은 사람만 처리하고 다른 사람은 `result.stale`(이메일 목록)로 돌려줍니다. 처리할 사람이 없고 그런 사람만 있으면 409.
+- 직접 편집 저장·복원·제외·제외 취소·승인 취소·요청함 설정은 버전을 비교하지 않습니다.

@@ -3,7 +3,8 @@
 export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status?: number) {
+  /** detail: 서버가 문구 대신 보낸 구조화된 오류 내용 (예: 맞춤 메일 { code: "stale_draft", emails }) */
+  constructor(message: string, readonly status?: number, readonly detail?: unknown) {
     super(message);
     this.name = "ApiError";
   }
@@ -31,7 +32,8 @@ async function postRequest<T>(path: string, init: RequestInit, method: "POST" | 
   if (!response.ok) {
     let detail: unknown;
     try { detail = ((await response.json()) as { detail?: unknown })?.detail; } catch { detail = undefined; }
-    throw new ApiError(typeof detail === "string" && detail ? detail : `${method} ${path} 실패 (${response.status})`, response.status);
+    const message = typeof detail === "string" ? detail : typeof (detail as { message?: unknown } | null)?.message === "string" ? (detail as { message: string }).message : "";
+    throw new ApiError(message || `${method} ${path} 실패 (${response.status})`, response.status, typeof detail === "object" ? detail : undefined);
   }
   return response.json() as Promise<T>;
 }

@@ -92,7 +92,9 @@ class ArticlePicker:
         """as_of(메일 보내는 날) 이전에 발행된 글만 쓴다."""
         for r in self.rules:
             if r["match"] in q and r.get("article"):
-                a = self.arts[r["article"]]
+                a = self.arts.get(r["article"])
+                if a is None:
+                    return None, f"질문 사전의 글({r['article']})이 발행 글 목록에 없음"
                 if a["published_date"] <= as_of.isoformat():
                     return a, "질문 사전에 연결된 글"
                 # 같은 주제의 다른 글로 바꾸지 않는다: 질문과 직접 맞는 글만 보낸다 (인터뷰·06 기준)
@@ -344,7 +346,7 @@ def main(as_of_mode="send", include_drafts=False):
     OUT.mkdir(exist_ok=True)
     for name, data in [("custom_mails.csv", mails), ("sales_handoff.csv", handoff)]:
         with open(OUT / name, "w", encoding="utf-8-sig", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=list(data[0].keys()))
+            w = csv.DictWriter(f, fieldnames=list(data[0].keys()) if data else [])
             w.writeheader()
             w.writerows(data)
     # 다음에 쓸 글 목록: 질문은 있었는데 메일 시점에 맞는 글이 없었던 것 (인터뷰: 맞는 글 없으면 관심 분야 기록)

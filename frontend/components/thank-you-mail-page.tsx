@@ -14,7 +14,7 @@ import { MailContentPreview } from "@/components/thank-you-mail-preview";
 import { SurveySyncBox, type SyncNotice } from "@/components/survey-sync-box";
 import { MailSettingsForm, type SettingsDraft } from "@/components/thank-you-settings-tab";
 import { useModalClose } from "@/lib/use-modal-close";
-import { useMetricFlash, DatePicker, EventList, LoadError, Metric, NoticeBanner, RecipientEditorDialog, STAGE_LABEL, STAGE_TONE, SendConfirmationDialog, TimeSelect, daysBetween, errorMessage, koDateTime, md, mdTime, shortTime, type EventRow, type Load, type MailStage, type Schedule, type StageFilter } from "@/components/mail-common";
+import { useMetricFlash, DatePicker, EventList, LoadError, Metric, NoticeBanner, RecipientEditorDialog, STAGE_LABEL, STAGE_TONE, SendConfirmationDialog, TimeSelect, errorMessage, koDateTime, md, mdTime, shortTime, type EventRow, type Load, type MailStage, type Schedule, type StageFilter } from "@/components/mail-common";
 
 /** 다른 화면(부서 요청·문의 답변·데이터 관리)이 이 파일에서 가져다 쓰던 날짜 선택. 위치만 mail-common 으로 옮김 */
 export { DatePicker };
@@ -38,7 +38,8 @@ function pullNotice(result: SurveyPullResult): SyncNotice {
     ? `동기화 완료 · 새 응답 ${result.newResponses}건 · 설문 요청이 빠진 사람 ${result.surveyAskRemoved}명 · 승인 무효 ${result.invalidatedCount}명`
     : "동기화 완료 · 새 응답 없음"];
   if (result.draftsFrozen && result.newResponses) lines.push("발송 완료된 행사라 초안은 바뀌지 않았어요.");
-  return { tone: result.invalidatedCount ? "warning" : "complete", lines };
+  lines.push(...result.autoAnalysis.lines);
+  return { tone: result.invalidatedCount || result.autoAnalysis.failed ? "warning" : "complete", lines };
 }
 function sameFields(a: ThanksTemplateInput, b: ThanksTemplateInput, fields: readonly ThanksTemplateField[]) { return fields.every((key) => a[key] === b[key]); }
 
@@ -232,8 +233,15 @@ export function ThankYouMailPage() {
   const templateNotice = notice?.eventId === event.eventId && notice.area === "template" ? notice : null;
   const settingsNotice = notice?.eventId === event.eventId && notice.area === "settings" ? notice : null;
   const summaryNotice = notice?.eventId === event.eventId && (notice.area === "upload" || notice.area === "sync") ? notice : null;
-  const canApprove = !!detail && event.status === "review" && !busy && finalCount > 0;
+  // 저장된 링크가 비어 있으면 승인·발송을 막음 (서버도 409)
+  const linkMissing = !savedSettings ? null : !savedSettings.surveyUrl.trim() ? "설문 링크를 넣어 주세요" : savedSettings.slidesShared && !savedSettings.slidesUrl.trim() ? "발표 자료 링크를 넣어 주세요" : null;
+  const canApprove = !!detail && event.status === "review" && !busy && finalCount > 0 && !linkMissing;
   const stageBadges = <><StatusText tone={STAGE_TONE[stage]}>{STAGE_LABEL[stage]}</StatusText>{overdue && <StatusText tone="danger">기한 지남</StatusText>}</>;
+
+  function openLinkSettings() {
+    setMailTab("links");
+    document.getElementById("thank-you-mail-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
   function selectEvent(id: string) {
     setNotice(null);
@@ -401,7 +409,7 @@ export function ThankYouMailPage() {
     setUploadMode(null);
     setSurveyRefresh((n) => n + 1);
     if (!attendance) {
-      if (survey) setSyncNotices((current) => ({ ...current, [id]: { tone: survey.invalidatedCount ? "warning" : "complete", lines: [`응답 파일을 올렸어요 · 새 응답 ${survey.newResponses}건 · 설문 요청이 빠진 사람 ${survey.surveyAskRemoved}명 · 승인 무효 ${survey.invalidatedCount}명`, ...survey.warnings] } }));
+      if (survey) setSyncNotices((current) => ({ ...current, [id]: { tone: survey.invalidatedCount ? "warning" : "complete", lines: [`응답 파일을 올렸어요 · 새 응답 ${survey.newResponses}건 · 설문 요청이 빠진 사람 ${survey.surveyAskRemoved}명 · 승인 무효 ${survey.invalidatedCount}명`, ...survey.warnings, ...survey.autoAnalysis.lines] } }));
       await Promise.all([fetchList(), loadDetail(id), loadSync(id)]);
       return;
     }
@@ -412,6 +420,7 @@ export function ThankYouMailPage() {
     if (survey) lines.push(`만족도 설문 응답 ${survey.newResponses}건을 넣었어요${survey.surveyAskRemoved ? ` · 설문 요청이 빠진 사람 ${survey.surveyAskRemoved}명` : ""}.`);
     if (surveyError) lines.push(`만족도 설문 응답은 저장하지 못했어요: ${surveyError}`);
     lines.push(...attendance.warnings);
+    lines.push(...new Set([...attendance.autoAnalysis.lines, ...(survey?.autoAnalysis.lines ?? [])]));
     setNotice({ eventId: id, area: "upload", tone: surveyError ? "warning" : "complete", lines });
     await Promise.all([fetchList(), loadDetail(id), loadSync(id)]);
   }
@@ -429,7 +438,6 @@ export function ThankYouMailPage() {
   const lockBand = isScheduled && event.scheduledAt
     ? `${koDateTime(event.scheduledAt)}에 ${serverFinalCount}명에게 발송돼요. 문안이나 대상을 고치려면 승인을 취소하세요.`
     : isSent ? "발송된 메일은 고칠 수 없어요." : null;
-  const personalMailDays = event.personalMailDeadline ? daysBetween(event.eventDate, event.personalMailDeadline) : null;
 
   const syncBox = <SurveySyncBox compact sync={syncLoad} status={event.status} busy={syncBusy} notice={syncNotices[event.eventId] ?? null} onConnect={connectSync} onDisconnect={disconnectSync} onPull={pullNow} onRetry={retrySync} onUploadFile={() => setUploadMode("survey")} />;
 
@@ -477,7 +485,7 @@ export function ThankYouMailPage() {
         </div>
       </div>
 
-      <section className="mail-card thank-you-mail-card">
+      <section className="mail-card thank-you-mail-card" id="thank-you-mail-card">
         {templateNotice && <NoticeBanner notice={templateNotice} />}
         {settingsNotice && <NoticeBanner notice={settingsNotice} />}
         <div className="card-heading"><div className="thank-you-card-title"><h2>메일 내용</h2>{textDirty && <StatusText tone="warning">저장 안 됨</StatusText>}</div><StatusText tone="muted">{template?.customized ? `이 행사용 문안${template.updatedAt ? ` · ${shortTime(template.updatedAt)} 저장` : ""}` : "기본 문안"}</StatusText></div>
@@ -493,6 +501,7 @@ export function ThankYouMailPage() {
 
       <section className="thank-you-approval-bar" aria-label="발송 승인">
         {approvalNotice && <NoticeBanner notice={approvalNotice} />}
+        {linkMissing && event.status === "review" && <div className="info-banner thank-you-link-missing"><AlertTriangle size={16} /><span>{linkMissing}</span><button className="text-button" type="button" onClick={openLinkSettings}>자료·설문 링크 ›</button></div>}
         {event.status === "review" ? <>
           <div className="thank-you-bar-row">
             <div className="thank-you-bar-count"><strong>최종 발송 {finalCount}명</strong>{overdue && <span className="thank-you-danger-text thank-you-bar-alert"><span className="history-icon thank-you-alert-icon" aria-hidden="true"><AlertCircle size={16} /></span><span>발송 기한({md(event.sendBy)})이 지났어요<br />확인 후 바로 보내 주세요</span></span>}</div>
@@ -508,7 +517,7 @@ export function ThankYouMailPage() {
             <dl className="thank-you-bar-facts"><div><dt>발송 일시</dt><dd>{mdTime(event.sentAt)}</dd></div><div><dt>받는 사람</dt><dd>{serverFinalCount}명</dd></div></dl>
             <div className="thank-you-bar-actions"><button className="secondary-button" type="button" disabled><Send size={15} /> 지금 발송</button><button className="primary-button" type="button" disabled><CalendarCheck size={15} /> 예약 발송</button></div>
           </div>
-          {event.personalMailDeadline && <p className="thank-you-bar-next"><span>다음 할 일: 행사 후 {personalMailDays}일 안에 맞춤 메일 (기한 {md(event.personalMailDeadline)})</span><Link className="text-button" href="/follow-up/personal-mail">맞춤 메일로 이어가기 ›</Link></p>}
+          {event.personalMailDeadline && <p className="thank-you-bar-next"><span>다음 할 일: 참석자별 맞춤 메일 보내기</span><Link className="text-button" href="/follow-up/personal-mail">맞춤 메일로 이어가기 ›</Link></p>}
         </>}
       </section>
 
