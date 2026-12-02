@@ -3,6 +3,7 @@ import sqlite3
 import unittest
 
 from backend.newsletter_title import TITLE_SYSTEM_PROMPT, generate_title
+from backend.tests.newsletter_fixture import FixtureDbMixin
 
 
 class _Message:
@@ -62,7 +63,9 @@ def _ready_response(**overrides):
     return json.dumps(value, ensure_ascii=False)
 
 
-class NewsletterTitleTests(unittest.TestCase):
+class NewsletterTitleTests(FixtureDbMixin, unittest.TestCase):
+    fixture_options = {"include_test_event": True}   # 임시 DB (DB_PATH 가 그 파일). E07 은 근거에서 빠져야 함
+
     def test_prompt_allows_supported_keyword_subset(self):
         self.assertIn("하나 이상의 키워드", TITLE_SYSTEM_PROMPT)
         self.assertIn("부분 조합", TITLE_SYSTEM_PROMPT)
@@ -97,9 +100,9 @@ class NewsletterTitleTests(unittest.TestCase):
 
     def test_payload_uses_complete_safe_metadata_and_editorial_context(self):
         client = _Client(_ready_response())
-        result = generate_title(["AI 교육"], db_path="data/processed/ieum.db", client=client)
+        result = generate_title(["AI 교육"], db_path=str(self.fixture_db), client=client)
         payload = json.loads(client.completions.kwargs["messages"][1]["content"])
-        con = sqlite3.connect("data/processed/ieum.db")
+        con = sqlite3.connect(self.fixture_db)
         content_count = con.execute("SELECT COUNT(*) FROM contents").fetchone()[0]
         event_count = con.execute(
             "SELECT COUNT(*) FROM events WHERE event_id != ?", ("E07",)

@@ -9,7 +9,9 @@ import { useModalClose } from "@/lib/use-modal-close";
 /** 저장 결과. lines 는 창에 보여 줄 문장, 첫 줄은 등록 이력에도 남김 */
 export type UploadOutcome = { lines: string[]; failed: boolean };
 /** 미리보기 결과 + 그 파일을 저장하는 함수 */
-export type UploadPlan = { facts: [string, string][]; errors: string[]; warnings: string[]; table?: { head: string[]; rows: string[][] }; canSave: boolean; save: () => Promise<UploadOutcome> };
+/** sections: 새로 들어오는 행·바뀌는 행·넣지 않는 행 같은 표 여러 개. saveCount: 저장 버튼에 보여 줄 저장할 행 수 */
+export type UploadSection = { title: string; head: string[]; rows: string[][] };
+export type UploadPlan = { facts: [string, string][]; errors: string[]; warnings: string[]; table?: { head: string[]; rows: string[][] }; sections?: UploadSection[]; saveCount?: number; canSave: boolean; save: () => Promise<UploadOutcome> };
 export type UploadEventOption = { eventId: string; eventName: string };
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -82,9 +84,10 @@ export function DataUploadDialog({ title, fileName, prepare, events, initialEven
             {plan.facts.length > 0 && <div className="upload-facts">{plan.facts.map(([label, value]) => <div className="fact" key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>}
             {plan.errors.length || plan.warnings.length ? <ul className="upload-messages">{plan.errors.map((line) => <li key={`e-${line}`}><StatusText tone="danger">오류</StatusText><span>{line}</span></li>)}{plan.warnings.map((line) => <li key={`w-${line}`}><StatusText tone="warning">확인</StatusText><span>{line}</span></li>)}</ul> : <p className="upload-ok"><StatusText tone="complete">확인 완료</StatusText> 오류·경고가 없어요.</p>}
             {plan.table && plan.table.rows.length > 0 && <table className="recipient-table"><thead><tr>{plan.table.head.map((label) => <th key={label}>{label}</th>)}</tr></thead><tbody>{plan.table.rows.map((row, index) => <tr key={index}>{row.map((value, cell) => <td key={cell}>{value}</td>)}</tr>)}</tbody></table>}
+            {plan.sections?.filter((section) => section.rows.length > 0).map((section) => <section className="upload-section" key={section.title}><h3>{section.title}</h3><table className="recipient-table"><thead><tr>{section.head.map((label) => <th key={label}>{label}</th>)}</tr></thead><tbody>{section.rows.map((row, index) => <tr key={index}>{row.map((value, cell) => <td key={cell}>{value}</td>)}</tr>)}</tbody></table></section>)}
           </>}
       </>}
     </div>
-    <div className="modal-footer"><span className="thank-you-danger-text" role={saveError ? "alert" : undefined}>{saveError}</span><div>{outcome ? <button className="primary-button" type="button" onClick={onClose}>닫기</button> : <><button className="secondary-button" type="button" onClick={onClose} disabled={saving}>취소</button><button className="primary-button" type="button" onClick={save} disabled={!plan?.canSave || saving}>{saving ? "저장하는 중…" : <><Save size={15} /> 저장</>}</button></>}</div></div>
+    <div className="modal-footer"><span className="thank-you-danger-text" role={saveError ? "alert" : undefined}>{saveError}</span><div>{outcome ? <button className="primary-button" type="button" onClick={onClose}>닫기</button> : <><button className="secondary-button" type="button" onClick={onClose} disabled={saving}>취소</button><button className="primary-button" type="button" onClick={save} disabled={!plan?.canSave || saving}>{saving ? "저장하는 중…" : <><Save size={15} /> {plan?.saveCount !== undefined ? `${plan.saveCount}행 저장` : "저장"}</>}</button></>}</div></div>
   </div></div>, document.body);
 }

@@ -1,4 +1,3 @@
-import shutil
 import sqlite3
 import tempfile
 import unittest
@@ -6,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from backend.newsletter_keyword_simple import build, extract_keywords
+from backend.tests.newsletter_fixture import create_newsletter_db
 
 
 class _FailingConnection:
@@ -47,10 +47,9 @@ class SimpleKeywordBuilderTests(unittest.TestCase):
         self.assertEqual(extract_keywords("\uc548\ub155\ud558\uc138\uc694. \uac10\uc0ac\ud569\ub2c8\ub2e4."), [])
 
     def test_build_is_repeatable_and_excludes_test_event(self):
-        source = Path(__file__).parents[2] / "data" / "processed" / "ieum.db"
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "test.db"
-            shutil.copy2(source, target)
+            create_newsletter_db(target, include_test_event=True, keywords=True)
             first = build(target)
             second = build(target)
             self.assertEqual(first["active_count"], second["active_count"])
@@ -63,10 +62,9 @@ class SimpleKeywordBuilderTests(unittest.TestCase):
             con.close()
 
     def test_new_source_and_update_delete_evidence(self):
-        source = Path(__file__).parents[2] / "data" / "processed" / "ieum.db"
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "test.db"
-            shutil.copy2(source, target)
+            create_newsletter_db(target, include_test_event=True, keywords=True)
             con = sqlite3.connect(target)
             con.execute("INSERT INTO participation(event_id,email,name,pre_question,attended,consent,is_test) VALUES('E01','fixture@example.com','fixture','\uc2e0\uaddc\uc5b4 \ud14c\uc2a4\ud2b8 \uc9c8\ubb38','Y','Y',0)")
             con.execute("INSERT INTO participation(event_id,email,name,pre_question,attended,consent,is_test) VALUES('E01','fixture2@example.com','fixture2','\uc2e0\uaddc\uc5b4 \ud14c\uc2a4\ud2b8 \uc9c8\ubb38','Y','Y',0)")
@@ -91,10 +89,9 @@ class SimpleKeywordBuilderTests(unittest.TestCase):
             con.close()
 
     def test_forced_failure_rolls_back_candidate_and_evidence_changes(self):
-        source = Path(__file__).parents[2] / "data" / "processed" / "ieum.db"
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "test.db"
-            shutil.copy2(source, target)
+            create_newsletter_db(target, include_test_event=True, keywords=True)
             before = sqlite3.connect(target)
             snapshot = before.execute("SELECT keyword_id, keyword_name, active, occurrence_count FROM newsletter_keyword_candidates ORDER BY keyword_id").fetchall()
             evidence_count = before.execute("SELECT COUNT(*) FROM newsletter_keyword_evidence").fetchone()[0]

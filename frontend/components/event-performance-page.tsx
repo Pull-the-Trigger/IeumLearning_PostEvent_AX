@@ -95,7 +95,7 @@ type PerformanceResponse = EventOption & {
   roleDistribution: RoleDistributionItem[];
   questionTypeAnalysis: NonNullable<PerformanceEvent["questionTypeAnalysis"]>;
   thankYouStats: ThankYouStats;
-  /** 과거 명시적 견적·확정 미팅 + department_requests.sales_lead 집계 */
+  /** 과거 명시적 견적·확정 미팅 집계 */
   salesInquiryCount?: number | null;
   salesPerformanceCount?: number | null;
   followupStats?: FollowupStats;

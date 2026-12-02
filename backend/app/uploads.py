@@ -22,6 +22,8 @@ from pydantic import BaseModel
 from backend.app import auto_analysis
 from backend.app import mail_approvals as ma
 from backend.app import thanks as th
+from backend.app import upload_history as uh
+from backend.app import upload_rows as ur
 from backend.db import event_data as ed
 from backend.db.conn import ROOT, today
 from backend.thanks_mail import build_thanks as bt
@@ -31,6 +33,8 @@ router = APIRouter()
 MAX_BYTES = 5 * 1024 * 1024
 SURVEY_SOURCE_GLOB = str(ROOT / "data" / "raw" / "02_*.xlsx")   # 시뮬레이션 원본 (구글 응답 시트 대신)
 REQUIRED_LABELS = {"email": "이메일", "name": "이름", "attended": "출석"}
+ATTENDANCE_LABELS = {"name": "이름", "company": "회사", "title": "직함", "attended": "참석", "consent": "수신 동의",
+                     "pre_question": "사전 질문", "note": "비고"}
 
 
 class SyncSettingsBody(BaseModel):
@@ -123,13 +127,17 @@ def _analyze_attendance(con, ev, fname, data):
         if e["row"] is not None and e["reason"].startswith("값 사전에 없는 값"):
             warnings.append(f"{e['row']}행 [{e['column']}]: {e['reason']}")
 
-    valid, seen, missing, dup = [], set(), 0, 0
+    valid, seen, missing, dup, skipped = [], set(), 0, 0, []
     for r in recs:
         if not r["email"] or not r["name"] or not r["attended"]:
             missing += 1
+            blanks = [label for key, label in REQUIRED_LABELS.items() if not r[key]]
+            skipped.append({"line": r["source_row"], "label": r["name"] or r["email"] or "(빈 행)",
+                            "reason": f"{' · '.join(blanks)} 빈 칸"})
             continue
         if r["email"] in seen:
             dup += 1
+            skipped.append({"line": r["source_row"], "label": r["name"], "reason": "같은 이메일이 앞에 이미 나옴 (첫 행만 저장)"})
             continue
         seen.add(r["email"])
         valid.append(r)
@@ -141,6 +149,23 @@ def _analyze_attendance(con, ev, fname, data):
         errors.append("저장할 수 있는 행이 없어요.")
 
     known = {r[0] for r in con.execute("SELECT email FROM customers")}
+    # 지금 이 행사 명단과 이메일로 비교: 새로 들어옴 / 바뀜 / 그대로. 새 파일에 없는 사람은 명단을 바꿔 저장하므로 빠짐
+    have = {r["email"]: dict(r) for r in con.execute(
+        "SELECT email, name, company, title, attended, consent, pre_question, note FROM participation WHERE event_id = ?", [eid])}
+    new_items, changed_items, same = [], [], 0
+    for r in valid:
+        old = have.get(r["email"])
+        item = {"line": r["source_row"], "label": r["name"]}
+        diff = ur.changes(old, r, ATTENDANCE_LABELS) if old else []
+        if old is None:
+            new_items.append(item)
+        elif diff:
+            changed_items.append({**item, "changes": diff})
+        else:
+            same += 1
+    dropped = len(have.keys() - {r["email"] for r in valid})
+    if dropped:
+        warnings.append(f"파일에 없는 기존 참가자 {dropped}명은 명단에서 빠져요.")
     preview = {
         "eventId": eid, "fileName": fname, "fileEventId": fid, "rowCount": len(recs), "validRows": len(valid),
         "attendedCount": sum(r["attended"] == "Y" for r in valid),
@@ -148,6 +173,7 @@ def _analyze_attendance(con, ev, fname, data):
         "newPeople": sum(r["email"] not in known for r in valid),
         "columns": columns, "missingColumns": missing_cols, "errors": errors, "warnings": warnings, "canSave": not errors,
     }
+    preview["rowsPreview"] = ur.build(len(recs), new_items, changed_items, same, skipped, savable=not errors)
     return preview, valid
 
 
@@ -185,6 +211,9 @@ def attendance_save(event_id: str, file: UploadFile = File(...)):
             ed.link_interactions(con, event_id)   # 명단보다 먼저 들어온 후속 연락 기록 연결
             cur = con.execute("INSERT INTO event_uploads (event_id, kind, file_name, row_count, uploaded_at, source)"
                               " VALUES (?, 'attendance', ?, ?, ?, 'upload')", [event_id, fname, preview["rowCount"], now])
+            rp = preview["rowsPreview"]
+            uh.record(con, "attendance", fname, preview["rowCount"], event_id=event_id, new=rp["newRows"],
+                      changed=rp["changedRows"], same=rp["sameRows"], skipped=rp["skippedRows"], now=now)
             return cur.lastrowid, ed.sync_thanks_drafts(con, event_id, t, now)
 
         upload_id, drafts = _transaction(con, work)
@@ -294,6 +323,8 @@ def survey_file_save(event_id: str, file: UploadFile = File(...)):
             added, drafts = _apply_surveys(con, event_id, new, t, now)
             con.execute("INSERT INTO event_uploads (event_id, kind, file_name, row_count, uploaded_at, source)"
                         " VALUES (?, 'survey', ?, ?, ?, 'upload')", [event_id, fname, preview["eventRows"], now])
+            uh.record(con, "survey", fname, preview["eventRows"], event_id=event_id, new=preview["newRows"],
+                      same=preview["duplicateRows"], skipped=preview["futureRows"] + preview["otherEventRows"], now=now)
             return preview, added, drafts
 
         preview, added, drafts = _transaction(con, work)
@@ -311,7 +342,7 @@ def _connection(con, event_id):
     try:
         r = con.execute("SELECT * FROM survey_connections WHERE event_id = ?", [event_id]).fetchone()
     except Exception:
-        raise HTTPException(503, "survey_connections 표가 없어요. python backend/db/load.py 를 먼저 실행해 주세요.")
+        raise HTTPException(503, "survey_connections 표가 없어요. 빈 DB는 python -m backend.db.init --db <경로>, 기준본은 python -m backend.db.build_base --db <경로> 로 만들고, 시연 DB는 python backend/db/reset_demo.py 로 되돌려 주세요.")
     return dict(r) if r else None
 
 

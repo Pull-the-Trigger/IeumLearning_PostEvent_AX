@@ -234,3 +234,9 @@ data/raw/*.xlsx
 data/processed/
 .DS_Store
 out/
+
+# DB 파일은 어디에 있든 올리지 않음 (참석자 정보 포함), Claude Code 로컬 설정
+*.db
+*.sqlite
+*.sqlite3
+.claude/

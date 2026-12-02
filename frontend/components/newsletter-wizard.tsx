@@ -1,7 +1,7 @@
 "use client";
 import React from "react";
 import { CalendarCheck, Check, ChevronLeft, ChevronRight, ClipboardCheck, Clock3, Eye, FileText, GripVertical, Mail, Plus, RefreshCw, Send, Sparkles, Trash2, X } from "lucide-react";
-import { Confirm, ContentModal, DateField, LinkModal, TimeFields } from "@/components/newsletter-page";
+import { Confirm, ContentModal, DateField, TimeFields } from "@/components/newsletter-page";
 import { NewsletterCopyEditor } from "@/components/newsletter-copy-editor";
 import { newsletterShortDate, newsletterStatusLabels, newsletterStatusTones, publicationCatalog, type NewsletterApprovalMode, type NewsletterContentCandidateState, type NewsletterContentRecommendationState, type NewsletterCopyBlock, type NewsletterRecord, type Publication } from "@/lib/newsletter-data";
 import { generateNewsletterContentRecommendations, generateNewsletterCopy, generateNewsletterTitle, getNewsletterAudienceOptions, getNewsletterContentVersion, getNewsletterKeywords, previewNewsletterAudience, rerunNewsletterContentRecommendations, type NewsletterAudienceOptions, type NewsletterAudienceProfile, type NewsletterTitlePlan } from "@/lib/newsletter-api";
@@ -19,7 +19,7 @@ type WizardProps = {
   onBack: () => void;
 };
 
-type ModalKind = "content" | "link" | "preview" | "send" | "schedule" | "review" | null;
+type ModalKind = "content" | "preview" | "send" | "schedule" | "review" | null;
 
 const steps = ["기본 정보", "콘텐츠 선정", "원고 작성", "수신 대상", "메일 검토", "발송 승인"] as const;
 /** 기본 호수는 기준일(백엔드 today())의 달. 기준일을 아직 모르면 비움 */
@@ -538,7 +538,6 @@ export function NewsletterWizard({ record, onChange, onBack }: WizardProps) {
     </div>
     <div className="newsletter-wizard-actions"><button className="secondary-button" type="button" disabled={step === 1} onClick={() => setStep(step - 1)}><ChevronLeft size={15} /> 이전</button><span>단계 {step} / 6</span>{step < 6 ? <button className="primary-button" type="button" disabled={!canNext} onClick={next}>{step === 2 ? <>원고 만들기 <AiMark /></> : "다음"} <ChevronRight size={15} /></button> : <button className="primary-button" type="button" disabled={!approvalReady || !approvalMode} onClick={runApproval}>{!approvalMode ? "발송 방식을 골라 주세요" : approvalMode === "review" ? <><ClipboardCheck size={14} /> 검토 요청</> : approvalMode === "send" ? <><Send size={14} /> 지금 발송</> : <><CalendarCheck size={14} /> 예약 발송</>}</button>}</div>
     {modal === "content" && <ContentModal title={record.title} keywords={keywords} candidates={contentCandidates} selectedIds={selectedContentIds} onClose={() => setModal(null)} onApply={(ids) => { patchSelectedContent(ids); setModal(null); }} />}
-    {modal === "link" && <LinkModal record={record} onChange={patch} onClose={() => setModal(null)} />}
     {modal === "preview" && <MailPreviewModal record={record} selectedContents={selectedContents} onClose={() => setModal(null)} />}
     {(modal === "send" || modal === "schedule") && <Confirm kind={modal} count={recipients ?? 0} onClose={() => setModal(null)} onConfirm={finishSend} />}
     {modal === "review" && <ReviewConfirm note={record.reviewRequestNote ?? ""} onChange={(reviewRequestNote) => patch({ reviewRequestNote })} onClose={() => setModal(null)} onConfirm={finishReview} />}

@@ -12,7 +12,7 @@ const surveyApi: AnalysisApi = { get: getSurveyAnalysis, start: startSurveyAnaly
 
 /** 확인 창·"새 …" 문구. 기본값은 설문 응답 */
 export type AnalysisLabels = { subject: string; fresh: string; note: string };
-const surveyLabels: AnalysisLabels = { subject: "설문 응답", fresh: "새 응답", note: "이미 분석한 응답은 다시 분석하지 않아요." };
+const surveyLabels: AnalysisLabels = { subject: "설문 답변", fresh: "새 응답", note: "이미 분석한 응답은 다시 분석하지 않아요." };
 
 const NO_KEY = "AI 분석을 쓰려면 OpenAI 키가 필요해요";
 const POLL_MS = 2000;
@@ -96,6 +96,6 @@ export function AnalysisAction({ analysis, hasResult = false, labels = surveyLab
     </div>
     {needsAi && !status.aiAvailable && <small>{NO_KEY}</small>}
     {error ? <StatusText tone="danger">{error}</StatusText> : status.job?.status === "failed" && pending > 0 && <StatusText tone="danger">분석에 실패했어요. 다시 시도해 주세요.</StatusText>}
-    {confirming && <ConfirmDialog title={`${needsAi ? "AI로 " : ""}${labels.subject} ${pending}건을 분석해요`} confirmLabel="분석하기" busy={starting} onClose={() => setConfirming(false)} onConfirm={confirm}><p>{labels.note}</p></ConfirmDialog>}
+    {confirming && <ConfirmDialog title={`${labels.subject} ${pending}건을 ${needsAi ? "AI로 " : ""}분석해요`} confirmLabel="분석하기" busy={starting} onClose={() => setConfirming(false)} onConfirm={confirm}><p>{labels.note}</p></ConfirmDialog>}
   </div>;
 }

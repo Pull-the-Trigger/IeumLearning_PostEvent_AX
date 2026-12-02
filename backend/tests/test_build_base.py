@@ -1,4 +1,4 @@
-"""기준본 만들기(backend/db/build_base.py)의 파일 다루기: E06 행 빼기(원본 그대로), 파일 찾기, 이미 있는 DB 거부. 전체 빌드는 AI·시간 때문에 돌리지 않음."""
+"""기준본 만들기(backend/db/build_base.py)의 파일 다루기: 기본은 행사를 안 뺌(E01~E06 전부), --exclude 로 준 행 빼기(원본 그대로), 파일 찾기, 이미 있는 DB 거부. 전체 빌드는 AI·시간 때문에 돌리지 않음."""
 import io
 import tempfile
 import unittest
@@ -17,6 +17,21 @@ class BuildBaseFilesTest(unittest.TestCase):
         self.events = self.folder / "00_행사목록.xlsx"
         pd.DataFrame({"행사 ID": ["E01", "E02", "E06"], "행사명": ["가", "나", "다"],
                       "개최일": ["2026-07-09", "2026-07-23", "2026-09-24"]}).to_excel(self.events, index=False)
+
+    def test_default_excludes_nothing(self):
+        import inspect
+        self.assertEqual(inspect.signature(build_base.build).parameters["exclude"].default, ())
+        data, ids = build_base.events_file_without(self.events, set())
+        self.assertEqual(ids, ["E01", "E02", "E06"])
+        self.assertEqual(list(pd.read_excel(io.BytesIO(data))["행사 ID"]), ["E01", "E02", "E06"])
+
+    def test_cli_exclude_default_is_empty(self):
+        from unittest import mock
+        with mock.patch.object(build_base, "build") as fake:
+            self.assertEqual(build_base.main(["--db", str(self.folder / "x.db")]), 0)
+            self.assertEqual(fake.call_args.args[3], ())
+            build_base.main(["--db", str(self.folder / "x.db"), "--exclude", "E06"])
+            self.assertEqual(fake.call_args.args[3], ("E06",))
 
     def test_excluded_event_row_is_dropped_in_memory(self):
         before = self.events.read_bytes()

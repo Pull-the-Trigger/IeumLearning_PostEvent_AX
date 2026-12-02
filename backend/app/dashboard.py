@@ -29,14 +29,14 @@
 뉴스레터           검토 대기 + 발송 예정 수 (newsletters 표, 지난 호 제외). 0이면 complete
 
 문의 처리 (문의 답변·모아보기·요청함 화면과 같은 규칙 함수, 읽기만)
-  inquiryReplies     미확인 + 검토 대기 문의 수. 그중 접수 + 7영업일 기한 지남(backend/inquiry/rules.py deadline_of)이
+  inquiryReplies     미확인 + 검토 대기 문의 수. 그중 접수 + 5영업일 기한 지남(backend/inquiry/rules.py deadline_of)이
                      하나라도 있으면 danger, 있으면 pending, 0이면 complete
   departmentReplies  모아보기 '반영 필요' 카드 수 (backend/app/department_replies.py _cases 의 status == reflect).
                      기한과 상관없이 pending / complete
   departmentRequests 부서(backend/config/org.json 5개)마다 한 줄: 확인중 요청 수. 그 부서에 회신 기한 지난 요청
                      (backend/inquiry/department_requests.py overdue)이 있으면 danger. 링크 /requests/collaboration?dept=부서
   일정 departmentReplyDue  확인중 요청의 회신 기한. 같은 날·같은 부서는 한 줄(count 건). 기한 지남이면 danger.
-                     문의 답변 기한(3·7영업일)은 일정에 넣지 않음
+                     문의 답변 기한(3·5영업일)은 일정에 넣지 않음
 
 tone 은 frontend/DESIGN_RULES.md 3-2장 (danger / warning / pending / complete / muted).
 """

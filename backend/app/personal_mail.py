@@ -11,7 +11,7 @@
   발송: [지금 발송] sent_at / [예약 발송] scheduled_at (예약 시각이 지나면 발송으로 봄). 승인이 유효한 메일만 보냄
   실제 메일은 보내지 않고 상태만 기록합니다 (발송 시뮬레이션).
 행사 상태: draft / review(안 보낸 사람이 있음) / scheduled(남은 사람이 모두 예약) / sent(포함한 사람 모두 발송)
-발송 기한 두 단계 (REQ-A16, 12/2): 목표 = mail_approvals.personal_mail_target (행사 다음 날부터 영업일 3일째, 지나면 '목표 지남' 주의),
+발송 기한 두 단계 (REQ-A16, 12/2): 목표 = mail_approvals.personal_mail_target (행사 다음 날부터 영업일 3일째, 지나면 '발송 늦음' 주의),
   기한 = mail_approvals.personal_mail_deadline (영업일 5일째 = 일주일, 그날 23:59까지, 지나면 '기한 지남'). 주말·org.json holidays 제외.
   홈(/dashboard)도 같은 함수.
 중요 = 초안 approval '한 통씩 승인' (approvalType individual. 대표·임원 직함, 설문 연락 희망 — backend/pre_question/plan_followups.py 가 정함).
@@ -264,31 +264,6 @@ def event_summaries(con, t=None, now=None, csv_mails=None):
         pairs, unmatched = _matched(csv_mails, attended, ev["event_id"])
         out.append(_event_summary(con, ev, uploads.get(ev["event_id"]), pairs, unmatched, states, t, now))
     return out
-
-
-def mail_stages(con, t=None, now=None):
-    """영업 후보가 볼 맞춤 메일 진행 단계 {(event_id, email): 'reviewable' | 'hold' | 'waiting'} (읽기 전용, 저장 안 함).
-    _event_summary 와 같은 판정: 참석 명단 업로드가 있는 행사 후(phase after)의 받는 사람만 보고,
-      발송 제외 → hold / 발송(지금 발송·예약 시각 지남) 또는 기존 발송 기록 행사 → reviewable / 그 밖 → waiting.
-    표에 없는 사람(받는 사람이 아님)은 키가 없음 = waiting. 초안 표가 없으면 빈 dict."""
-    t, now = t or today(), now or ma.now_str()
-    try:
-        csv_mails = load_mails(con)
-    except HTTPException:
-        return {}
-    uploads, attended, states = load_uploads(con), _attended(con), _states(con)
-    stages = {}
-    for ev in _events(con):
-        event_id = ev["event_id"]
-        if uploads.get(event_id) is None or ev["event_date"][:10] > t.isoformat():
-            continue
-        pairs, _ = _matched(csv_mails, attended, event_id)
-        record = _record_day(con, ev, t)
-        for email, m, _ in pairs:
-            p = person_state(m, states.get((event_id, email)), now)
-            stages[(event_id, email)] = ("hold" if p["excluded"]
-                                         else "reviewable" if record or p["status"] == "sent" else "waiting")
-    return stages
 
 
 # ---- 근거 ----

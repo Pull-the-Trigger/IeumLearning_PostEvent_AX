@@ -30,25 +30,6 @@ def _analysis_status(statuses: list[str]) -> str:
     return "completed"
 
 
-def visible_candidate_ids(event_id: str) -> list[str]:
-    """Existing analysis-cache candidates for actual handed-off customers."""
-    con = connect()
-    try:
-        return performance.existing_analysis_candidate_ids(con, event_id)
-    finally:
-        con.close()
-
-
-def prepare_analysis_candidate_ids(event_id: str) -> list[str]:
-    """Prepare cache evidence after the user explicitly starts analysis."""
-    con = connect()
-    try:
-        with con:
-            return performance.prepare_analysis_candidates(con, event_id)
-    finally:
-        con.close()
-
-
 def _load_demand(con, candidate_ids: list[str]) -> dict[str, dict[str, Any]]:
     if not candidate_ids:
         return {}

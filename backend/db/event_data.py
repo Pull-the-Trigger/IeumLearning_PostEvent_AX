@@ -277,8 +277,9 @@ def plan_interactions(con, rows):
 
 
 def upsert_interactions(con, rows):
-    """같은 기록은 메모·결과 갱신, 없으면 다음 번호로 추가 → 행사·명단에 연결. 돌려주는 값: 건수."""
+    """같은 기록은 메모·결과 갱신, 없으면 다음 번호로 추가 → 행사·명단에 연결. 돌려주는 값: 건수 + ids (rows 순서대로 그 기록의 번호)."""
     count = {"new": 0, "update": 0, "same": 0}
+    ids = []
     numbers = [int(m.group(1)) for (i,) in con.execute("SELECT interaction_id FROM interactions")
                if (m := re.fullmatch(r"I(\d+)", i))]
     number = max(numbers, default=0)
@@ -290,10 +291,12 @@ def upsert_interactions(con, rows):
                         [r["memo"], r["result"], old_id])
         elif kind == "new":
             number += 1
+            old_id = f"I{number:03d}"
             con.execute(f"INSERT INTO interactions ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
-                        [f"I{number:03d}", *[r[c] for c in cols[1:]]])
+                        [old_id, *[r[c] for c in cols[1:]]])
+        ids.append(old_id)
     link_interactions(con)
-    return count
+    return {**count, "ids": ids}
 
 
 def participants(con):

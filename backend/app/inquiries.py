@@ -92,7 +92,7 @@ def _open():
         con.execute("SELECT 1 FROM department_requests LIMIT 1")
     except sqlite3.OperationalError as e:
         con.close()
-        raise HTTPException(503, f"문의 표를 읽지 못했습니다 ({e}). 서버를 다시 시작하거나 python backend/db/load.py 를 먼저 실행해 주세요.")
+        raise HTTPException(503, f"문의 표를 읽지 못했습니다 ({e}). 서버를 다시 시작하거나 빈 DB는 python -m backend.db.init --db <경로>, 기준본은 python -m backend.db.build_base --db <경로> 로 만들고, 시연 DB는 python backend/db/reset_demo.py 로 되돌려 주세요.")
     return con
 
 
@@ -178,7 +178,7 @@ def _request_out(r):
         reply = {"mode": "marketing", "text": r["reply_text"] or ""}
     elif r["reply_mode"] == "direct":
         reply = {"mode": "direct", "contactedAt": r["contacted_at"] or "", "result": r["contact_result"] or "",
-                 "salesLead": bool(r["sales_lead"]), "memo": r["contact_memo"] or ""}
+                 "memo": r["contact_memo"] or ""}
     return _drop_none({
         "id": r["request_id"], "caseId": r["inquiry_id"] or r["case_id"], "origin": r["origin"], "requester": r["requester"],
         "department": r["department"], "ask": r["ask"], "dueDate": r["due_date"], "sentAt": r["requested_at"][:10],

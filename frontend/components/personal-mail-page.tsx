@@ -13,7 +13,7 @@ import { AlertCircle, AlertTriangle, CalendarCheck, CalendarDays, Check, Chevron
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { StatusText } from "@/components/status-text";
-import { ConfirmDialog, useMetricFlash, DatePicker, EventList, LoadError, Metric, NoticeBanner, RecipientEditorDialog, STAGE_LABEL, STAGE_TONE, SendConfirmationDialog, TimeSelect, errorMessage, koDateTime, md, mdTime, type EventRow, type Load, type MailStage, type NoticeTone, type Schedule, type StageFilter } from "@/components/mail-common";
+import { ConfirmDialog, useMetricFlash, DatePicker, EventList, LoadError, Metric, NoticeBanner, RecipientEditorDialog, STAGE_LABEL, STAGE_TONE, SendConfirmationDialog, TimeSelect, errorMessage, isOverdue, isPastTarget, koDateTime, md, mdTime, stageOf, type EventRow, type Load, type MailStage, type NoticeTone, type Schedule, type StageFilter } from "@/components/mail-common";
 import type { StatusTone } from "@/lib/dashboard-data";
 import { branchFilters, questionTypes, type BranchFilter } from "@/lib/personal-mail-data";
 import { STALE_DRAFT_MESSAGE, approvePersonalMail, approvePersonalMailSelected, cancelPersonalMail, isStaleDraftError, unapprovePersonalMail, unapprovePersonalMailAll, getPersonalMailDetail, getPersonalMailList, restorePersonalMailDraft, savePersonalMailDraft, savePersonalMailExclusions, savePersonalMailRequest, sendPersonalMail, setPersonalMailExcluded, type PersonalMailDetail, type PersonalMailSummary, type PersonalRecipient } from "@/lib/personal-mail-api";
@@ -31,11 +31,6 @@ type DraftText = { subject: string; body: string };
 
 // ---- 행사 목록 ----
 
-function stageOf(row: PersonalMailSummary): MailStage { return row.phase === "before" ? "before" : row.status; }
-/** 기한 지남: 끝난 행사이고 다 보내지 않았는데 발송 기한(sendBy)이 지남 (sendByPassed 는 API 값) */
-function isOverdue(row: PersonalMailSummary) { return row.phase === "after" && row.status !== "sent" && !!row.sendByPassed; }
-/** 목표 지남: 기한 전이지만 목표일(행사 다음 날부터 영업일 3일)이 지남 — 주의만 (인터뷰 7 '목표는 영업일 3일') */
-function isPastTarget(row: PersonalMailSummary) { return row.phase === "after" && row.status !== "sent" && !row.sendByPassed && !!row.targetPassed; }
 function rowMeta(row: PersonalMailSummary) {
   if (row.phase === "before") return `${md(row.eventDate)} 개최 예정`;
   if (!row.attendanceUploaded) return `${md(row.eventDate)} · 참석 명단 없음`;
@@ -442,7 +437,7 @@ export function PersonalMailPage() {
               <small>중요 승인 {event.individualApproved}/{individualTotal} · 제외 {event.excludedCount}</small>
             </> : <><strong>승인할 메일이 없어요</strong><small>남은 메일은 모두 발송 예정이에요 · 제외 {event.excludedCount}</small></>}
             {overdue && <span className="thank-you-danger-text personal-bar-alert"><AlertCircle size={14} aria-hidden="true" /> 발송 기한({sendByDate})이 지났어요</span>}
-            {pastTarget && <span className="personal-bar-alert"><StatusText tone="warning">목표({targetDate}) 지남</StatusText> 발송 기한은 {sendByDate}까지예요</span>}
+            {pastTarget && <span className="personal-bar-alert"><StatusText tone="warning">발송 늦음</StatusText> 목표 {targetDate} · 발송 기한은 {sendByDate}까지예요</span>}
           </div>
           <div className="personal-bar-approve-actions">
             <button className="secondary-button" type="button" onClick={() => run("bar", () => unapprovePersonalMailAll(event.eventId), (d) => [`${d.result?.unapproved ?? 0}건 승인을 취소했어요.`])} disabled={busy || event.approvedCount === 0}><RotateCcw size={15} /> 승인 취소 {event.approvedCount}건</button>
@@ -513,7 +508,7 @@ function EventHead({ event, stage, overdue, rows, todoCount, filter, onFilter, l
       <button type="button" className="personal-event-trigger" aria-haspopup="true" aria-expanded={listOpen} onClick={() => { if (!listOpen) onFilter("all"); setListOpen(!listOpen); }}><span>{event.eventName}</span><ChevronDown size={16} aria-hidden="true" /></button>
       <StatusText tone={STAGE_TONE[stage]}>{STAGE_LABEL[stage]}</StatusText>
       {overdue && <StatusText tone="danger">기한 지남</StatusText>}
-      {isPastTarget(event) && <StatusText tone="warning">목표 지남</StatusText>}
+      {isPastTarget(event) && <StatusText tone="warning">발송 늦음</StatusText>}
       {todoCount >= 2 && <button type="button" className="personal-todo-button" onClick={() => { onFilter("review"); setListOpen(true); }}>처리할 행사 {todoCount}건 ›</button>}
     </div>
     {listOpen && <EventList variant="dropdown" rows={rows} selectedId={event.eventId} filter={filter} onFilter={onFilter} onSelect={onSelect} />}

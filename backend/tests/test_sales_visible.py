@@ -8,8 +8,6 @@ from unittest import mock
 from backend.app import department_requests, sales
 from backend.db import event_data as ed
 from backend.db.conn import connect
-from backend.sales import performance
-from backend.sales import analyze as sales_analyze
 
 
 class SalesPerformanceSourceTest(unittest.TestCase):
@@ -133,7 +131,7 @@ class SalesPerformanceSourceTest(unittest.TestCase):
         department_requests.reply_request("Q001", body)
         stored = self.sql("SELECT status,reply_mode,contact_result,sales_lead FROM department_requests WHERE request_id='Q001'")[0]
         self.assertEqual(stored, {"status": "replied", "reply_mode": "direct",
-                                  "contact_result": "추가 진행 예정", "sales_lead": 0})
+                                  "contact_result": "추가 진행 예정", "sales_lead": None})   # 체크박스는 없어졌고 이 열은 더 이상 저장하지 않음
         self.assertEqual(self.perf()["salesPerformanceCount"], 1)
 
     def test_historical_handoff_and_quote_are_conservative(self):
@@ -168,26 +166,6 @@ class SalesPerformanceSourceTest(unittest.TestCase):
         self.request("Q001", inquiry_id="R001", event_id="E01")
         self.assertEqual(self.perf("E01")["handoffCustomerCount"], 1)
         self.assertEqual(self.perf("E02")["handoffCustomerCount"], 0)
-
-    def test_analysis_cache_preparation_does_not_change_inquiry_outcome(self):
-        self.request("Q001", inquiry_id="R001")
-        con = connect()
-        try:
-            with con:
-                ids = performance.prepare_analysis_candidates(con, "E01")
-        finally:
-            con.close()
-        self.assertEqual(len(ids), 1)
-        self.assertEqual(self.perf()["salesInquiryCount"], 0)
-        self.assertEqual(len(self.sql("SELECT * FROM sales_candidate_evidence WHERE source_record_key LIKE 'performance:%'")), 1)
-        con = connect()
-        try:
-            with con:
-                sales_analyze.link_source_records(con)
-            row = con.execute("SELECT source_payload_json FROM sales_candidate_evidence WHERE source_record_key LIKE 'performance:%'").fetchone()
-            self.assertIn("고객 문의 원문", row["source_payload_json"])
-        finally:
-            con.close()
 
 
 if __name__ == "__main__":

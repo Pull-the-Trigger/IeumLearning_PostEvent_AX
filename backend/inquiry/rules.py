@@ -22,7 +22,7 @@ def deadline_rules():
     d = org.load().get("deadline", {})
     return {
         "late": int(d.get("inquiry_late_business_days", 3)),
-        "overdue": int(d.get("inquiry_overdue_business_days", 7)),
+        "overdue": int(d.get("inquiry_overdue_business_days", 5)),
         "holidays": list(d.get("holidays", [])),
     }
 

@@ -15,7 +15,7 @@ import type { StatusTone } from "@/lib/dashboard-data";
 export const INQUIRY_TODAY = "2026-12-01";
 
 /** 기한 규칙 — backend/config/org.json 의 deadline 과 같은 값 */
-export const INQUIRY_DEADLINE = { lateBusinessDays: 3, overdueBusinessDays: 7 } as const;
+export const INQUIRY_DEADLINE = { lateBusinessDays: 3, overdueBusinessDays: 5 } as const;
 /** 공휴일(YYYY-MM-DD) — backend/config/org.json 의 deadline.holidays 와 같은 값. 지금은 자리만 */
 export const HOLIDAYS: string[] = [];
 
@@ -28,7 +28,6 @@ export const DEPARTMENTS = [
   { name: "경영지원", handles: ["증빙", "세금계산서", "결제", "환불", "계약", "개인정보"] },
 ] as const;
 export type DepartmentName = (typeof DEPARTMENTS)[number]["name"];
-export const DEPARTMENT_NAMES: DepartmentName[] = DEPARTMENTS.map((item) => item.name);
 
 /** ★ 대표·임원 직함 — backend/config/org.json 의 roles 중 important=true(경영진)와 같은 값. 앞뒤 공백만 정리하고 정확히 일치 */
 export const IMPORTANT_TITLES = ["대표", "대표이사", "부사장", "전무", "상무", "경영기획실장", "경영지원본부장"];
@@ -121,8 +120,7 @@ export type DirectResult = (typeof DIRECT_RESULTS)[number]["value"];
 export const NO_CONTACT: DirectResult = "연락 안 닿음";
 export type DepartmentReply =
   | { mode: "marketing"; text: string }
-  /** salesLead는 과거 API/예시 데이터 호환용이며 신규 성과 판단에는 사용하지 않는다. */
-  | { mode: "direct"; contactedAt: string; result: DirectResult; salesLead?: boolean; memo: string };
+  | { mode: "direct"; contactedAt: string; result: DirectResult; memo: string };
 export const REPLY_MODE_LABEL: Record<DepartmentReply["mode"], string> = { marketing: "마케팅 팀에 회신", direct: "고객에게 직접 연락" };
 
 export type DepartmentRequest = {
@@ -183,7 +181,7 @@ export function inPeriod(value: string, period: Period) {
 export function isPeriodSet(period: Period) { return Boolean(period.from || period.to); }
 
 export type InquiryDeadline = "late" | "overdue" | null;
-/** 접수 후 3영업일이 지나면 답변 늦음, 7영업일이 지나면 기한 지남. 답변 완료·답변 불필요면 없음 */
+/** 접수 후 3영업일이 지나면 답변 늦음, 5영업일이 지나면 기한 지남. 답변 완료·답변 불필요면 없음 */
 export function inquiryDeadline(inquiry: Pick<Inquiry, "receivedAt" | "status">, today = INQUIRY_TODAY): InquiryDeadline {
   if (inquiry.status === "answered" || inquiry.status === "no_reply") return null;
   if (today > addBusinessDays(inquiry.receivedAt, INQUIRY_DEADLINE.overdueBusinessDays)) return "overdue";
@@ -261,7 +259,7 @@ const SENT_OF: Record<Via, string[]> = { thank_you: ["감사 메일"], custom_fo
 const CATEGORY_OF = { SALES: "영업 문의", MATERIAL: "자료 요청", FACT: "사실 확인", STAFF: "담당자 확인", UNSUBSCRIBE: "수신 거부", AUTO_REPLY: "자동 회신", THANKS_ONLY: "감사 인사" } as const satisfies Record<string, InquiryCategory>;
 
 // 할 일 문구는 backend/reply_classifier/classify_replies.py decide_actions 와 같음
-const TODO_SALES = ["영업에 부서 확인 요청 (근거: 참석 행사·사전 질문·설문·보낸 연락)", "이 참가자 정기 발송 중단", "영업 연락은 접수 후 3영업일 안에"];
+const TODO_SALES = ["영업에 부서 확인 요청 (근거: 참석 행사·사전 질문·설문·보낸 연락)", "영업 연락은 접수 후 3영업일 안에"];
 const TODO_MATERIAL = ["요청 자료를 답변에 첨부해 발송"];
 const TODO_FACT = ["확보된 정보로 답변 초안 작성 → 검토 요청", "확보된 정보에 답이 없으면 부서 확인 요청 (AI가 지어내지 않음)"];
 const TODO_STAFF = ["부서 확인 요청 후 답변", "확인이 길어지면 중간 답변 보내기"];
@@ -374,16 +372,16 @@ export const exampleRequests: DepartmentRequest[] = [
   // R01 영업 · 새 요청(N), 기한 전
   req({ id: "Q01", caseId: "R01", origin: "문의 답변", department: "영업", ask: "300명 기준 대략적인 견적을 고객에게 안내할 수 있을지 확인 부탁드립니다.", dueDate: "2026-12-03", sentAt: "2026-11-30", unread: true }),
   // R02 영업 직접 연락했으나 연락 안 닿음 → 반영 필요 → [답변에 반영] (메일로 답변)
-  req({ id: "Q15", caseId: "R02", origin: "문의 답변", department: "영업", ask: "다음 주 30분 온라인 미팅 요청입니다. 가능한 일정 확인 부탁드립니다.", dueDate: "2026-12-02", sentAt: "2026-11-28", status: "replied", repliedAt: "2026-11-30", reply: { mode: "direct", contactedAt: "2026-11-30", result: "연락 안 닿음", salesLead: false, memo: "다음 주 화·수요일 오후에 30분 온라인 미팅이 가능합니다. 편하신 시간을 회신 주시면 일정을 잡아 드리겠습니다." } }),
+  req({ id: "Q15", caseId: "R02", origin: "문의 답변", department: "영업", ask: "다음 주 30분 온라인 미팅 요청입니다. 가능한 일정 확인 부탁드립니다.", dueDate: "2026-12-02", sentAt: "2026-11-28", status: "replied", repliedAt: "2026-11-30", reply: { mode: "direct", contactedAt: "2026-11-30", result: "연락 안 닿음", memo: "다음 주 화·수요일 오후에 30분 온라인 미팅이 가능합니다. 편하신 시간을 회신 주시면 일정을 잡아 드리겠습니다." } }),
   // R03 영업 회신 → 이미 반영 (완료 카드)
   req({ id: "Q02", caseId: "R03", origin: "문의 답변", department: "영업", ask: "20명 규모 비개발 직군 과정 구성과 비용 범위를 알려 주세요.", dueDate: "2026-11-26", sentAt: "2026-11-24", status: "replied", repliedAt: "2026-11-26", reply: { mode: "marketing", text: "20명 규모라면 비개발 직군 대상 4주 기초 과정부터 시작하시길 권해 드립니다. 과정 구성표와 1인당 비용 범위를 첨부해 드립니다." } }),
   // R04 영업(기한 지남) + 마케팅(회신 완료) → 회신 1/2
   req({ id: "Q03", caseId: "R04", origin: "문의 답변", department: "영업", ask: "1년 과정 운영 시 비용 범위를 안내할 수 있을지 확인 부탁드립니다.", dueDate: "2026-11-27", sentAt: "2026-11-25" }),
   req({ id: "Q04", caseId: "R04", origin: "문의 답변", department: "마케팅", ask: "회사 소개서 최신본 전달 부탁드립니다.", dueDate: "2026-11-27", sentAt: "2026-11-25", status: "replied", repliedAt: "2026-11-25", reply: { mode: "marketing", text: "회사 소개서 최신본(2026년 11월판)을 첨부해 드립니다." } }),
   // R05 영업 직접 연락(추가 진행 예정) → 반영 필요 → [답변 완료]
-  req({ id: "Q05", caseId: "R05", origin: "문의 답변", department: "영업", ask: "도입 진행 절차 안내가 필요합니다. 상담 가능 여부 확인 부탁드립니다.", dueDate: "2026-11-28", sentAt: "2026-11-26", status: "replied", repliedAt: "2026-11-27", reply: { mode: "direct", contactedAt: "2026-11-27", result: "추가 진행 예정", salesLead: true, memo: "12월 4일 오후 2시 온라인 미팅" } }),
+  req({ id: "Q05", caseId: "R05", origin: "문의 답변", department: "영업", ask: "도입 진행 절차 안내가 필요합니다. 상담 가능 여부 확인 부탁드립니다.", dueDate: "2026-11-28", sentAt: "2026-11-26", status: "replied", repliedAt: "2026-11-27", reply: { mode: "direct", contactedAt: "2026-11-27", result: "추가 진행 예정", memo: "12월 4일 오후 2시 온라인 미팅" } }),
   // R06 영업 직접 연락 → [답변 완료]로 끝남 (부서 직접 연락)
-  req({ id: "Q06", caseId: "R06", origin: "문의 답변", department: "영업", ask: "진단부터 교육까지 묶은 맞춤 제안이 가능한지, 제안서 전달 가능 여부 확인 부탁드립니다.", dueDate: "2026-12-02", sentAt: "2026-11-27", status: "replied", repliedAt: "2026-11-28", reply: { mode: "direct", contactedAt: "2026-11-28", result: "추가 진행 예정", salesLead: true, memo: "맞춤 제안서 12월 5일까지 전달 예정" } }),
+  req({ id: "Q06", caseId: "R06", origin: "문의 답변", department: "영업", ask: "진단부터 교육까지 묶은 맞춤 제안이 가능한지, 제안서 전달 가능 여부 확인 부탁드립니다.", dueDate: "2026-12-02", sentAt: "2026-11-27", status: "replied", repliedAt: "2026-11-28", reply: { mode: "direct", contactedAt: "2026-11-28", result: "추가 진행 예정", memo: "맞춤 제안서 12월 5일까지 전달 예정" } }),
   // R15 교육 마케팅에 회신 → 반영 필요 → [답변에 반영]
   req({ id: "Q07", caseId: "R15", origin: "문의 답변", department: "교육", ask: "HR 담당자 AI 특강 참석 확인서 발급이 가능한지 확인 부탁드립니다.", dueDate: "2026-11-27", sentAt: "2026-11-25", status: "replied", repliedAt: "2026-11-26", reply: { mode: "marketing", text: "참석 확인서는 PDF로 발급해 드릴 수 있습니다. 성함과 소속이 맞는지 확인 후 첨부해 드립니다." } }),
   // R16 경영지원(회신 완료) + 기술지원(기한 지남)
@@ -397,7 +395,7 @@ export const exampleRequests: DepartmentRequest[] = [
   // 맞춤 메일 담당자 연결
   req({ id: "Q13", caseId: "PM-E01-허기현", origin: "맞춤 메일", department: "교육", ask: "영업 조직에 맞는 실습 사례 자료가 있는지 확인 부탁드립니다.", dueDate: "2026-12-02", sentAt: "2026-11-28" }),
   // 영업 직접 연락(안내 완료) → [답변 완료]
-  req({ id: "Q14", caseId: "PM-E04-유태윤", origin: "맞춤 메일", department: "영업", ask: "AI 사용 규정을 만든 고객사 사례 안내가 가능한지 확인 부탁드립니다.", dueDate: "2026-11-27", sentAt: "2026-11-25", status: "replied", repliedAt: "2026-11-26", reply: { mode: "direct", contactedAt: "2026-11-26", result: "안내 완료", salesLead: false, memo: "규정 사례는 소개서 4장 참고로 안내" } }),
+  req({ id: "Q14", caseId: "PM-E04-유태윤", origin: "맞춤 메일", department: "영업", ask: "AI 사용 규정을 만든 고객사 사례 안내가 가능한지 확인 부탁드립니다.", dueDate: "2026-11-27", sentAt: "2026-11-25", status: "replied", repliedAt: "2026-11-26", reply: { mode: "direct", contactedAt: "2026-11-26", result: "안내 완료", memo: "규정 사례는 소개서 4장 참고로 안내" } }),
 ];
 
 /** 이미 끝낸 건 (모아보기 완료). R03 = 답변에 반영, R06 = 부서 직접 연락으로 답변 완료 */

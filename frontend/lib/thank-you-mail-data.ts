@@ -1,4 +1,3 @@
-import type { StatusTone } from "@/lib/dashboard-data";
 
 export type ThankYouStatus = "draft" | "review" | "scheduled" | "sent";
 export type RecipientFilter = "all" | "included" | "excluded";
@@ -76,16 +75,3 @@ export const initialThankYouEvents: ThankYouEvent[] = [
 ];
 
 export function normalizeEmail(value: string) { return value.trim().toLowerCase(); }
-export function isValidEmail(value: string) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(value)); }
-export function isValidUrl(value: string) { try { const url = new URL(value); return url.protocol === "http:" || url.protocol === "https:"; } catch { return false; } }
-export function getBaseRecipients(event: ThankYouEvent) { return event.recipients.filter((person) => person.attended && isValidEmail(person.email)); }
-export function getFinalRecipients(event: ThankYouEvent) { return getBaseRecipients(event).filter((person) => !event.excludedRecipientIds.includes(person.id)).length + event.addedRecipientIds.length; }
-export function getStatusLabel(status: ThankYouStatus) { return ({ draft: "작성 대기", review: "검토 대기", scheduled: "발송 예정", sent: "발송 완료" })[status]; }
-export function getStatusTone(status: ThankYouStatus): StatusTone { return ({ draft: "warning", review: "pending", scheduled: "pending", sent: "complete" } satisfies Record<ThankYouStatus, StatusTone>)[status]; }
-export function getGreetingName(person: CustomerProfile) { return person.title ? person.title : "담당자"; }
-export function renderTemplate(event: ThankYouEvent, person: CustomerProfile, includeSurvey: boolean) {
-  const greeting = event.greeting.replaceAll("{{이름}}", person.name).replaceAll("{{호칭}}", getGreetingName(person)).replaceAll("{{행사명}}", event.name);
-  const materials = event.includeMaterials && event.materialsUrl ? `\n\n${event.materialsParagraph.replaceAll("{{발표자료링크}}", event.materialsUrl)}` : "";
-  const survey = includeSurvey && event.includeSurvey && event.surveyUrl ? `\n\n${event.surveyParagraph.replaceAll("{{만족도조사링크}}", event.surveyUrl)}` : "";
-  return `${greeting}${materials}${survey}\n\n감사합니다.\n\n이음러닝 마케팅본부장 한서윤 드림`;
-}

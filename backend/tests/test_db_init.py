@@ -56,6 +56,23 @@ class InitTest(unittest.TestCase):
         self.assertEqual({t: n for t, n in counts.items() if n}, {"newsletters": 2})
         self.assertEqual(init.main(["--db", str(self.folder / "cli.db")]), 0)
 
+    def test_old_analysis_jobs_table_is_widened_to_current_kinds(self):
+        """예전 CHECK(keywords·survey_ai·custom_mails 만)로 만든 analysis_jobs 표도 ensure_schema 가 현재 종류를 받게 넓히고 행은 그대로 둠."""
+        init.init_db(self.db)
+        con = self.open()
+        con.execute("DROP TABLE IF EXISTS analysis_jobs")
+        con.execute("CREATE TABLE analysis_jobs (job_id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('keywords', 'survey_ai', 'custom_mails')),"
+                    " event_id TEXT, status TEXT NOT NULL, requested_count INTEGER NOT NULL DEFAULT 0, result_json TEXT, error TEXT,"
+                    " started_at TEXT NOT NULL, completed_at TEXT)")
+        con.execute("INSERT INTO analysis_jobs (job_id, kind, status, started_at) VALUES ('j1', 'custom_mails', 'completed', 'x')")
+        con.commit()
+        ed.ensure_schema(con)
+        con.execute("INSERT INTO analysis_jobs (job_id, kind, status, started_at) VALUES ('j2', 'sales_ai', 'running', 'x')")
+        self.assertEqual([tuple(r) for r in con.execute("SELECT job_id, kind FROM analysis_jobs ORDER BY job_id")],
+                         [("j1", "custom_mails"), ("j2", "sales_ai")])
+        ed.ensure_schema(con)   # 이미 넓힌 표는 그대로
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM analysis_jobs").fetchone()[0], 2)
+
     def test_refuses_db_with_data(self):
         init.init_db(self.db)
         before = self.db.read_bytes()

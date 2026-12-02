@@ -55,7 +55,7 @@ class ImportRepliesTest(unittest.TestCase):
         added, skipped = self.run_import(reply("R01", received_at="2026-09-10 10:20"))
         self.assertEqual((len(added), skipped), (1, []))
         self.assertEqual(self.received(), {"R01": "2026-09-10 10:20"})
-        self.assertEqual(added[0][7], "overdue")   # 9/10 + 7영업일 = 9/21 < 기준일 9/24
+        self.assertEqual(added[0][7], "overdue")   # 9/10 + 5영업일 = 9/17 < 기준일 9/24
 
     def test_received_at_after_base_date_or_before_mail_is_skipped(self):
         added, skipped = self.run_import(reply("R01", received_at="2026-09-25 09:00"),

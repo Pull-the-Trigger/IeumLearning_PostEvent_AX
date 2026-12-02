@@ -6,7 +6,6 @@
 - 맞춤 메일 초안 만들기(backend/custom_mail/generate.py): 백그라운드, 같은 방식. 새로 생기거나 입력이 바뀐 사람만 AI 문장을 만들고
   승인·예약·발송·제외·직접 편집한 메일은 그대로 둠. 같은 작업이 영업 후보(sales_candidates)도 맞춤 (AI 없음, 실패해도 메일 결과는 그대로)
 - 설문 희망 주제 분석(AI, survey_analysis): 화면에서 눌렀을 때만, 그 행사만 백그라운드
-- 영업 수요 분석(S01~S06, sales.analyze): 화면에서 눌렀을 때만, 그 행사의 영업 목록에 보이는 후보만 백그라운드 (kind sales_ai)
 백그라운드 작업 상태는 analysis_jobs 표에 남깁니다. 서버가 다시 시작되면 남은 running 은 failed 가 됩니다.
 """
 import json
@@ -16,12 +15,10 @@ import uuid
 
 from fastapi import APIRouter, HTTPException
 
-from backend.app import sales
 from backend.custom_mail import generate
 from backend.db.conn import connect, db_path, now, read_env
 from backend.newsletter_keyword_simple import build as build_keywords
 from backend.question_analysis import run as questions
-from backend.sales import analyze as sales_analyze
 from backend.survey_analysis import topic_analysis
 
 router = APIRouter()
@@ -234,63 +231,5 @@ def survey_analysis_start(event_id: str):
             job_id = _start_job(path, "survey_ai", event_id, pending)
             _spawn(_survey_worker, path, job_id, event_id)
         return _status(con, event_id)
-    finally:
-        con.close()
-
-
-# ---- 영업 수요 분석 (S01~S06) ----
-# 설문 분석과 같은 모양: GET 상태, POST 시작(백그라운드). 대상은 그 행사의 영업 목록에 보이는 후보의 근거.
-# 설문 근거는 규칙(AI 없음), 사전 질문·현장 기록은 AI 20건씩. AI 가 필요한 근거가 없으면 키 없이도 돌 수 있음.
-
-def _sales_status(con, event_id):
-    counts = sales_analyze.pending_counts(con, event_id, sales.visible_candidate_ids(event_id))
-    return {"eventId": event_id, "aiAvailable": bool(read_env("OPENAI_API_KEY")),
-            "pendingCount": counts["pending"], "aiCount": counts["ai"], "job": _latest_job(con, event_id, "sales_ai")}
-
-
-def _sales_worker(path, job_id, event_id, candidate_ids):
-    try:
-        result = sales_analyze.analyze(db_path=path, event_id=event_id, candidate_ids=candidate_ids, allow_production=True)
-    except Exception as e:
-        log.exception("영업 수요 분석 실패")
-        _finish_job(path, job_id, "failed", error=str(e)[:500])
-        return
-    failed = result.get("failed", 0)
-    _finish_job(path, job_id, "failed" if failed else "completed",
-                {"analyzed": result.get("completed", 0) + result.get("no_match", 0) + result.get("needs_review", 0),
-                 "failed": failed, "llmCalls": result.get("llm_calls", 0)},
-                f"{failed}건 분석 실패" if failed else None)
-
-
-@router.get("/event-performance/{event_id}/sales-analysis")
-def sales_analysis_status(event_id: str):
-    con = connect()
-    try:
-        _require_event(con, event_id)
-        return _sales_status(con, event_id)
-    finally:
-        con.close()
-
-
-@router.post("/event-performance/{event_id}/sales-analysis")
-def sales_analysis_start(event_id: str):
-    path = str(db_path())
-    con = connect(path)
-    try:
-        _require_event(con, event_id)
-        with _lock:
-            job = _latest_job(con, event_id, "sales_ai")
-            if job and job["status"] == "running":
-                raise HTTPException(409, "이미 분석하고 있어요.")
-            # 사용자가 분석을 요청한 시점에만 실제 영업 전달 원천을 기존 분석 캐시에 연결한다.
-            candidate_ids = sales.prepare_analysis_candidate_ids(event_id)
-            counts = sales_analyze.pending_counts(con, event_id, candidate_ids)
-            if not counts["pending"]:
-                raise HTTPException(409, "새로 분석할 근거가 없어요.")
-            if counts["ai"] and not read_env("OPENAI_API_KEY"):
-                raise HTTPException(409, NO_KEY_MESSAGE)
-            job_id = _start_job(path, "sales_ai", event_id, counts["pending"])
-            _spawn(_sales_worker, path, job_id, event_id, candidate_ids)
-        return _sales_status(con, event_id)
     finally:
         con.close()

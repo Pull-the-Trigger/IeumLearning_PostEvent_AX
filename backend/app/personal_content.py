@@ -37,7 +37,6 @@ from backend.db.conn import ROOT, connect
 router = APIRouter()
 
 HANDOFF_REASON = "영업 담당 전달 — 도입 검토 고객은 영업 담당이 연락하므로 상담 때 함께 보낼 글로 넘김"
-SALES_REASON = "영업 담당 전달 — 맞춤 메일에서 영업으로 넘어간 고객이라 정기 발송을 멈춤 (영업 상담 때 함께 보낼 글)"
 NOTES_PATH = ROOT / "backend" / "personal_content" / "content_notes.json"
 SIGNATURE_PATH = ROOT / "backend" / "thanks_mail" / "signature.txt"  # 감사·맞춤 메일과 같은 서명 블록 (12/2 세 메일 말투 통일)
 ADOPTION_TOPICS = {"AI 도입 우선순위", "AI 전환 로드맵"}

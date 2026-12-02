@@ -36,7 +36,7 @@ out/                   실행 결과 (GitHub에 올리지 않음)
 |---|---|---|
 | 1 | AUTO_REPLY 자동 회신 | 답변 불필요, 다시 보내거나 연락하지 않음 |
 | 2 | UNSUBSCRIBE 수신 거부 | 동의 N으로 변경 (부분 해지는 사람 확인) |
-| 3 | SALES 영업 문의 (견적·미팅·제안·비용·도입, 상대 회사 정보 필요) | 영업에 부서 확인 요청 + 정기 발송 중단 + 접수 후 영업일 3일 안에 연락 (초안에 "○월 ○일까지 연락") |
+| 3 | SALES 영업 문의 (견적·미팅·제안·비용·도입, 상대 회사 정보 필요) | 영업에 부서 확인 요청. 내부 목표는 접수 후 3영업일 안에 연락이고, 고객에게는 날짜를 약속하지 않고 "담당자가 확인해 직접 연락드리겠습니다"로 안내 (12/2 결정으로 초안의 "○월 ○일까지 연락" 문구 삭제) |
 | 4 | MATERIAL 자료 요청 | 답변에 자료를 첨부해 바로 발송, 소개서는 영업 참고 |
 | 5 | STAFF 담당자 확인 (우리 기록에 답 없음·애매) | 부서 확인 요청 후 답변, 길어지면 중간 답변 |
 | 6 | FACT 사실 확인 (일정·장소·링크) | 확보된 정보로 초안 → 검토 요청 (정보 없으면 부서 확인 요청) |
@@ -63,7 +63,7 @@ python backend/reply_classifier/classify_replies.py data/test/test_replies.json 
 python backend/reply_classifier/classify_replies.py data/test/test_replies.json --no-llm   # 규칙만
 python backend/reply_classifier/evaluate.py data/test/test_replies.json --no-llm           # 정확도 (규칙만, 매번 같은 결과)
 ```
-- 기준일: `--today` 가 없으면 `backend/db/conn.py today()` (`.env` 의 `DEMO_TODAY`). 초안의 "○월 ○일까지 연락"은 기준일 + 영업일 3일 (주말·`org.json` holidays 제외).
+- 기준일: `--today` 가 없으면 `backend/db/conn.py today()` (`.env` 의 `DEMO_TODAY`).
 - 결과의 `source` 칸: `rule`(규칙) / `llm`(AI). 문의 표 `classified_by` 로 들어갑니다.
 명단이 바뀌면 `backend/data/build_profile.py`로 `profiles.json`만 다시 만들면 돼요.
 
@@ -72,7 +72,7 @@ python backend/reply_classifier/evaluate.py data/test/test_replies.json --no-llm
 
 ## DB로 들여오기 (문의 답변 화면)
 
-분류 결과를 문의 표(`inquiries`, `inquiry_messages`, [data-schema.md](data-schema.md) "문의 표")에 넣어야 문의 답변 화면(`/requests/replies`)에 보입니다. `reset_demo.py` 뒤에 한 번 돌리면 됩니다.
+분류 결과를 문의 표(`inquiries`, `inquiry_messages`, [data-schema.md](data-schema.md) "문의 표")에 넣어야 문의 답변 화면(`/requests/replies`)에 보입니다. 기준본에는 `build_base`가 이미 들여놨고([data-management.md](data-management.md)), 다른 DB에는 `python -m backend.inquiry.import_replies`로 한 번 들여옵니다. 이후 처리 흐름은 [inquiry-flow.md](inquiry-flow.md).
 
 ```
 python -m backend.inquiry.import_replies            # 저장
@@ -87,7 +87,7 @@ python -m backend.inquiry.import_replies --dry-run  # 저장하지 않고 결과
 - 확인 항목: 승인 방식(답변하는 분류만) · 담당자 확인 필요 · 분류기 flags.
 
 ### 받은 날짜
-- **회신 원본에 `received_at`(`YYYY-MM-DD HH:MM`)이 있으면 그 값을 씁니다.** `data/test/test_replies.json` 기본값은 시연 기준일(9/24)에 맞춰 정해 두었습니다: 처리 기록이 없는 상태(들여온 뒤 아무도 손대지 않음)에 맞춰, 미확인 19건은 기한 지남 3(R04·R11·R15)·답변 늦음 5(R03·R10·R13·R17·R19)·기한 전 11이고, 나머지 5건(수신 거부·자동 회신·감사 인사)은 들여올 때 답변 불필요가 됩니다. 값이 기준일 뒤이거나 답하는 메일이 나간 날 이전이면 건너뜁니다.
+- **회신 원본에 `received_at`(`YYYY-MM-DD HH:MM`)이 있으면 그 값을 씁니다.** `data/test/test_replies.json` 기본값은 시연 기준일(9/24)에 맞춰 정해 두었습니다: 처리 기록이 없는 상태(들여온 뒤 아무도 손대지 않음)에 맞춰, 미확인 19건은 기한 지남 7(R03·R04·R10·R11·R13·R15·R17)·답변 늦음 1(R19)·기한 전 11이고 (기한 지남 기준을 7 → 5영업일로 바꾼 뒤의 값. 회신 날짜는 아직 다시 잡지 않았고 링크용 DB를 만들 때 맞춤), 나머지 5건(수신 거부·자동 회신·감사 인사)은 들여올 때 답변 불필요가 됩니다. 값이 기준일 뒤이거나 답하는 메일이 나간 날 이전이면 건너뜁니다.
 - **값이 비어 있거나 칸이 없으면 들여올 때 정합니다** (E06 R09·R14·R25는 일부러 비워 둠).
   - 기준일(`DEMO_TODAY`) **이전**, 그 회신이 답하는 메일이 **나간 뒤**의 영업일. 기준일 전 15영업일 안에서 고릅니다.
   - 미확인 건은 회신 ID 순서로 **기한 지남 → 답변 늦음 → 기한 전**을 돌려 가며 배정합니다 (기한 규칙은 `org.json` `deadline`). 날짜·시각은 회신 ID로 정해서 다시 돌려도 같습니다.
