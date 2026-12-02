@@ -9,6 +9,7 @@
 (설문 응답 업로드와 같은 규칙). 연락일이 빈 연락 기록은 그대로 받습니다.
 """
 import io
+import re
 from datetime import date
 
 from typing import Optional
@@ -219,6 +220,51 @@ def interactions_preview(file: UploadFile = File(...)):
 def interactions_save(file: UploadFile = File(...)):
     saved = _run_save(_analyze_interactions, ed.upsert_interactions, file, "interactions")
     return {**saved, "autoAnalysis": auto_analysis.after_save(keywords=False)}
+
+
+# ---- 발행 글 한 건 (화면에서 직접 등록) ----
+
+class ContentBody(BaseModel):
+    publishedDate: str
+    channel: Optional[str] = None
+    title: str
+    topic: Optional[str] = None
+    audience: Optional[str] = None
+    url: Optional[str] = None
+
+
+def next_content_id(con):
+    """C001 형식의 다음 번호 (03 파일의 번호 → bp.content_id 와 같은 모양)."""
+    numbers = [int(m.group(1)) for (i,) in con.execute("SELECT content_id FROM contents") if (m := re.fullmatch(r"C(\d+)", i))]
+    return f"C{max(numbers, default=0) + 1:03d}"
+
+
+@router.post("/contents")
+def content_create(body: ContentBody):
+    """03 업로드와 같은 표·같은 규칙. 콘텐츠 ID 는 서버가 정함. 기준일 뒤 발행일은 받지 않음.
+    저장 뒤 업로드와 같은 자동 실행(뉴스레터 키워드 후보 다시 만들기 등)을 함."""
+    clean = lambda v: (v or "").strip() or None
+    title, day, url, t = clean(body.title), body.publishedDate.strip(), clean(body.url), today()
+    if not title:
+        raise HTTPException(400, "제목을 적어 주세요.")
+    if not _is_date(day):
+        raise HTTPException(400, "발행일은 2026-07-09 처럼 적어 주세요.")
+    if day > t.isoformat():
+        raise HTTPException(400, f"발행일이 기준일({t.isoformat()}) 뒤예요.")
+    if url and not re.match(r"https?://\S+$", url):
+        raise HTTPException(400, "링크는 http:// 또는 https:// 로 시작하는 주소로 적어 주세요.")
+    con = ma.open_db()
+    try:
+        def work():
+            row = {"content_id": next_content_id(con), "published_date": day, "channel": clean(body.channel), "title": title,
+                   "topic": clean(body.topic), "audience": clean(body.audience), "url": url}
+            ed.upsert_contents(con, [row])
+            return row["content_id"]
+
+        content_id = up._transaction(con, work)
+    finally:
+        con.close()
+    return {"contentId": content_id, "autoAnalysis": auto_analysis.after_save()}
 
 
 # ---- 후속 연락 기록 한 건 (화면에서 직접 등록) ----

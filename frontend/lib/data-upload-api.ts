@@ -36,6 +36,11 @@ export type InteractionInput = { eventId: string; email: string; contactDate: st
 export type InteractionCreateResult = { id: string; created: boolean; autoAnalysis: AutoAnalysis };
 export function createInteraction(body: InteractionInput) { return apiPost<InteractionCreateResult>("/interactions", body); }
 
+/** 발행 글 한 건 (03 업로드와 같은 표·같은 규칙). 콘텐츠 ID 는 서버가 정함 */
+export type ContentInput = { publishedDate: string; channel?: string; title: string; topic?: string; audience?: string; url?: string };
+export type ContentCreateResult = { contentId: string; autoAnalysis: AutoAnalysis };
+export function createContent(body: ContentInput) { return apiPost<ContentCreateResult>("/contents", body); }
+
 /** 등록 이력 (GET /data-uploads). 결과 글은 서버가 한글로 만든 것 */
 export type UploadHistoryKind = "events" | "attendance" | "survey" | "interactions" | "contents";
 export type UploadHistoryItem = { uploadId: string; kind: UploadHistoryKind; kindLabel: string; eventId: string | null; eventName: string | null; fileName: string | null; uploadedAt: string; result: string };
