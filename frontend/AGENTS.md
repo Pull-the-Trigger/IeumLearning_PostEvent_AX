@@ -111,9 +111,13 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 | 빈 상태 | [empty-state.tsx](./components/empty-state.tsx)의 `EmptyState`를 사용한다. |
 | 테이블·페이지네이션 | 현재 전용 테이블 클래스(`recipient-table`, `pagination`)가 [globals.css](./app/globals.css)에 정의되어 있다. 별도 공통 Table 컴포넌트로 추상화되어 있다고 가정하지 말고 기존 JSX 구조를 확인한다. |
 | 검색·필터 | 공통 CSS 클래스 `.search-input`, `.filter-tabs`를 사용하지만 검색·필터 상태는 각 페이지가 관리한다. |
-| 모달 | [thank-you-mail-page.tsx](./components/thank-you-mail-page.tsx), [personal-content-page.tsx](./components/personal-content-page.tsx), [survey-management-modal.tsx](./components/survey-management-modal.tsx)의 `createPortal(..., document.body)` 패턴을 기준으로 한다. |
-| 날짜 선택 | 감사 메일의 `DatePicker`와 개인 맞춤 콘텐츠의 `DateField` 구현을 먼저 확인한다. 날짜 필드 전체를 버튼 트리거로 사용하고 연·월 이동, 날짜 선택, 외부 클릭·Escape 종료를 유지한다. |
-| 시간 선택 | 감사 메일의 `TimePicker`를 재사용하고 오전·오후, 시, 분 값과 기존 저장 형식의 호환성을 유지한다. |
+| 모달 | [thank-you-mail-page.tsx](./components/thank-you-mail-page.tsx), [personal-content-page.tsx](./components/personal-content-page.tsx), [survey-management-modal.tsx](./components/survey-management-modal.tsx)의 `createPortal(..., document.body)` 패턴을 기준으로 한다. 닫기(Esc·바깥 클릭 안 닫힘)는 [use-modal-close.ts](./lib/use-modal-close.ts)의 `useModalClose`를 쓴다([DESIGN_RULES.md](./DESIGN_RULES.md) 6-5). |
+| 날짜 선택 | 감사·맞춤 메일은 [mail-common.tsx](./components/mail-common.tsx)의 `DatePicker`, 맞춤 콘텐츠·뉴스레터는 각 페이지 안의 `DateField`를 먼저 확인한다. 날짜 필드 전체를 버튼 트리거로 사용하고 연·월 이동, 날짜 선택, 외부 클릭·Escape 종료를 유지한다. |
+| 시간 선택 | [mail-common.tsx](./components/mail-common.tsx)의 `TimeSelect`를 재사용하고 오전·오후, 시, 분 값과 기존 저장 형식의 호환성을 유지한다. |
+| 메일 화면 공통 | [mail-common.tsx](./components/mail-common.tsx): 행사 목록(`EventList`), 단계·기한 판단(`stageOf`·`isOverdue`·`isPastTarget`), 발송 확인창(`SendConfirmationDialog`), 확인창(`ConfirmDialog`), 대상 편집 창(`RecipientEditorDialog`), 불러오기 오류(`LoadError`), 안내 띠(`NoticeBanner`). 감사 메일·맞춤 메일이 같이 쓴다. |
+| 문의 처리 공통 | [inquiry-common.tsx](./components/inquiry-common.tsx): 필터 줄(`InquiryFilterBar`·`PeriodFilter`·`CheckDropdown`), 숫자 상자(`CountBoxes`), 기한 뱃지(`DeadlineBadge`), 첨부(`AttachmentChips`·`AttachmentPicker`) 등. 문의 답변·부서별 요청함·부서 회신 모아보기가 같이 쓴다. |
+| 데이터 관리 업로드 | [data-upload-dialog.tsx](./components/data-upload-dialog.tsx): 파일 미리보기(새로 들어옴·바뀜·그대로·넣지 않음, 오류·경고)와 저장. 호출은 `lib/data-upload-api.ts`·`lib/data-upload-jobs.ts`. 규칙은 [docs/data-management.md](../docs/data-management.md). |
+| 페이지 머리·알림 | [page-header.tsx](./components/page-header.tsx)(`PageHeader`), [toast.tsx](./components/toast.tsx), [ai-mark.tsx](./components/ai-mark.tsx)(`AiMark`), [demo-date-chip.tsx](./components/demo-date-chip.tsx)(상단바 기준일). |
 | 메일 작성 영역 | 감사 메일·개인 맞춤 메일의 기존 작성 컴포넌트와 `.template-editor`, `.draft-compose` 계열 스타일을 확인한다. 입력·본문·첨부파일의 기존 상태 관리와 검토 상태 갱신을 보존한다. |
 
 `survey-management-modal.tsx`는 QR, 응답 목록, 상세 응답을 포함하는 기능별 모달이며 [survey-data.ts](./lib/survey-data.ts)와 연결된다. 공통 컴포넌트가 아닌 페이지 고유 컴포넌트는 다른 페이지에 그대로 복사하지 말고 필요한 공통화 범위를 먼저 확인한다.
@@ -188,7 +192,7 @@ git -c safe.directory=D:/IeumLearning_PostEvent_AX diff --check
 
 - 공통 토큰과 기본 버튼·모달·테이블 클래스는 [globals.css](./app/globals.css)에 모여 있으나, 메일·뉴스레터·개인 맞춤 콘텐츠의 세부 UI는 페이지 전용 클래스가 많다. 새 공통 클래스를 추가할 때 기존 페이지의 시각적 회귀를 확인한다.
 - `SectionHeader`는 대시보드용 공통 컴포넌트이고, 메일 계열 번호형 섹션 헤더는 아직 각 페이지의 `CardTitle`/JSX 구조를 따른다. 새 페이지에서 번호형 헤더가 필요하면 기존 메일 페이지 구조를 먼저 재사용한다.
-- `DatePicker`와 `DateField`는 공통 파일로 통합되어 있지 않으므로, 수정 전 두 구현의 동작 차이를 확인한다. 무분별한 복사보다 공통화가 안전한지 판단하고 범위를 기록한다.
+- `DatePicker`(`mail-common.tsx`)와 `DateField`(`newsletter-page.tsx`·`personal-content-page.tsx` 안에 각각)는 통합되어 있지 않으므로, 수정 전 구현들의 동작 차이를 확인한다. 무분별한 복사보다 공통화가 안전한지 판단하고 범위를 기록한다.
 - `recipient-table`, `pagination`, `search-input`은 CSS 공통 스타일을 공유하지만, 데이터·이벤트·컬럼 구조는 각 페이지에 있다. 공통 컴포넌트로 간주해 무조건 API를 변경하지 않는다.
 - 현재 일부 컴포넌트는 JSX가 압축되어 있다. 가독성 개선이 필요해도 작업 범위를 벗어난 대규모 포맷 변경은 피하고, 기능 변경과 분리하여 검증한다.
 

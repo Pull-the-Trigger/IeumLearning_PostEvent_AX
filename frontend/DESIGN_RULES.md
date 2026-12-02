@@ -81,14 +81,12 @@
   성과             ─ 행사 성과
 ──────
   데이터 관리      ─ 행사 데이터 / 참가자 데이터 / 콘텐츠 데이터
-──────
-설정
 ```
 
 - 큰 제목은 아이콘과 진한 글씨로, 소제목은 들여쓰고 왼쪽에 세로 가이드선을 둔다. 데이터 관리도 업무 그룹과 같은 모양이다.
-- 구역 이름(회색 작은 글씨)은 쓰지 않는다. 데이터 관리 위와 설정 위에만 구분선을 둔다.
-- 아이콘은 홈, 큰 제목, 설정에 표시한다. 큰 제목 아래 소제목(데이터 관리 항목 포함)에는 표시하지 않는다 (`NavigationItem.icon` 값은 남겨두되 넓은 화면에서는 그리지 않고, 아이콘만 보이는 좁은 화면에서만 쓴다).
-- 큰 제목 아이콘(lucide-react): 행사 후속 연락 `Mails` · 콘텐츠 발송 `Newspaper` · 문의 처리 `MessagesSquare` · 성과 `TrendingUp` · 데이터 관리 `Database`. 홈 `Home`, 설정 `Settings`.
+- 구역 이름(회색 작은 글씨)은 쓰지 않는다. 데이터 관리 위에만 구분선을 둔다. 설정 메뉴는 없다(팀 결정으로 삭제).
+- 아이콘은 홈, 큰 제목에 표시한다. 큰 제목 아래 소제목(데이터 관리 항목 포함)에는 표시하지 않는다 (`NavigationItem.icon` 값은 남겨두되 넓은 화면에서는 그리지 않고, 아이콘만 보이는 좁은 화면에서만 쓴다).
+- 큰 제목 아이콘(lucide-react): 행사 후속 연락 `Mails` · 콘텐츠 발송 `Newspaper` · 문의 처리 `MessagesSquare` · 성과 `TrendingUp` · 데이터 관리 `Database`. 홈 `Home`.
 - 부서별 요청함은 `/requests/collaboration`, 부서 회신 모아보기는 `/requests/department-replies`다. 문의 답변은 백엔드 API(`backend/app/inquiries.py`, `components/inquiry-reply-flow.tsx`), 부서별 요청함은 `backend/app/department_requests.py`, `components/department-inbox-flow.tsx`, 부서 회신 모아보기는 `backend/app/department_replies.py`, `components/department-replies-flow.tsx`를 쓴다. 세 화면 모두 연결이 안 되면 예시 데이터 상태(`components/inquiry-flow-provider.tsx`, `app/requests/layout.tsx`)로 보이고 "예시 데이터" 배지를 붙인다.
 - "영업 관리" 화면(`/sales/pipeline`)은 팀 결정으로 삭제했다 (2026-11-30). 영업 성과는 행사 성과의 06 영업 성과 패널과 영업 성과 상세 화면(`/sales/event-performance/{행사 ID}`)에서 본다.
 
@@ -248,7 +246,7 @@
 1. 화면 데이터는 `lib/api.ts`의 공통 호출로 받는다. 페이지 안에 배열을 직접 쓰지 않는다.
 2. 백엔드 주소 환경변수는 `NEXT_PUBLIC_API_URL` 하나만 쓴다. `NEXT_PUBLIC_API_BASE_URL`은 정리 대상이다.
 3. 기준일은 백엔드 `today()`(`DEMO_TODAY`)를 따른다. 프론트에서 날짜를 하드코딩하지 않는다.
-4. 필요한 API가 없으면 백엔드에 만든다: `backend/app/<기능>.py`에 router를 만들고 `main.py`에 등록한다. 테이블이 없으면 `backend/db/schema.sql`과 `backend/db/load.py`에 추가한다.
+4. 필요한 API가 없으면 백엔드에 만든다: `backend/app/<기능>.py`에 router를 만들고 `main.py`에 등록한다. 테이블이 없으면 `backend/db/schema.sql`에 추가하고(서버 시작 때 `event_data.ensure_schema`가 만든다), 표 설명은 `docs/data-schema.md`에 적는다.
 5. DB 데이터가 아직 없는 기능만 예시 데이터를 쓴다. 그때는 반드시 "예시 데이터" 배지를 붙인다.
 6. `localStorage`는 필터 기억 같은 화면 편의 기능에만 쓴다. 업무 데이터 저장에는 쓰지 않는다.
 
