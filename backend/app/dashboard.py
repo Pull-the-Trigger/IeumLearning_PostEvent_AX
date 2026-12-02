@@ -16,7 +16,7 @@
 
 기한 (인터뷰 7 · REQ-A02 · REQ-B04)
   감사 메일 = 발송 기한 send_by(행사일 + 1일 12:00, /thanks 의 sendBy·sendByPassed 와 같음)
-  맞춤 메일 = 행사 다음 날부터 영업일 7일째 23:59 (REQ-A16, 팀 결정으로 7영업일로 변경. 영업일 = 주말·org.json holidays 제외.
+  맞춤 메일 = 행사 다음 날부터 영업일 5일째(= 일주일) 23:59 (REQ-A16, 12/2 7 → 5영업일. 목표 3영업일은 /personal-mail 화면에서만. 영업일 = 주말·org.json holidays 제외.
              mail_approvals.personal_mail_deadline · /personal-mail 의 sendBy 와 같음)
   맞춤 콘텐츠 회차 = 첫 행사일 + 7일부터 14일마다, T 이후(T 포함) 가장 가까운 회차 하나 (보낼 추천이 있을 때만)
   안 끝난 일은 기한이 지나도 남기고 '기한 지남'(danger). 기한 시각(감사 12:00 · 맞춤 23:59)이 지나면 지남
@@ -59,7 +59,7 @@ router = APIRouter()
 
 THANKS_HREF = "/follow-up/thank-you"
 PM_HREF = "/follow-up/personal-mail"
-# 감사 메일 기한 = thanks.send_by_info (행사일 + 1일 12:00), 맞춤 메일 기한 = mail_approvals.personal_mail_deadline (영업일 7일) — /thanks·/personal-mail 과 같은 함수
+# 감사 메일 기한 = thanks.send_by_info (행사일 + 1일 12:00), 맞춤 메일 기한 = mail_approvals.personal_mail_deadline (영업일 5일) — /thanks·/personal-mail 과 같은 함수
 CONTENT_START_DAYS = 7   # 맞춤 콘텐츠 첫 회차 = 첫 행사일 + 7일
 CONTENT_INTERVAL = 14    # 그 뒤 14일마다
 EVENT_LIMIT = 3          # 행사별 후속 진행 표에 보여 줄 행사 수
