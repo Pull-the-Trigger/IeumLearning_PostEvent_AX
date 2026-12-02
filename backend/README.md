@@ -123,7 +123,7 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
   - 감사 메일(행사): `thanks_mail_sent='Y'`이고 `thanks_mail_date <= T`, 또는 `mail_approvals` 상태가 `sent` (위 감사 메일 상태 규칙, `/thanks`와 같은 `event_status`)
   - 맞춤 메일(사람): `personal_mail_drafts`에서 발송(시뮬레이션)된 사람. 대상은 `/personal-mail`과 같은 받는 사람(제외한 사람 빼고, `event_summaries` 같은 함수). 참석 명단이 없는 행사는 작성 대기
   - 맞춤 콘텐츠: `/personal-content`의 이번 회차 추천(`primary`, 제외 사유 없음)을 T 기준 기록으로 다시 계산(`build_personal_content(as_of=T)`)하고, 이번 회차 기간(직전 회차 다음 날 ~ 회차일, 첫 회차는 시작 제한 없음)에 `content_mail_drafts`에서 어느 글이든 발송 완료(발송일)·발송 예정(예약일)·발송 제외(마지막 저장일)인 사람은 뺍니다. 발송 제외도 그 기간에만 빼고 다음 회차에는 다시 셉니다
-- 기한: 감사 메일 = 행사일 + 1일 12:00, 맞춤 메일 = 행사 다음 날부터 영업일 7일째 23:59 (REQ-A16, 팀 결정으로 7영업일로 변경, 주말·org.json holidays 제외, `mail_approvals.personal_mail_deadline`, `/personal-mail`·`/thanks`의 `personalMailDeadline`·홈 공통)
+- 기한: 감사 메일 = 행사일 + 1일 12:00, 맞춤 메일 = 행사 다음 날부터 영업일 5일째 23:59 (REQ-A16, 12/2 7 → 5영업일. 3영업일째 목표가 지나면 '발송 늦음', 주말·org.json holidays 제외, `mail_approvals.personal_mail_deadline`, `/personal-mail`·`/thanks`의 `personalMailDeadline`·홈 공통)
 - 맞춤 콘텐츠 회차: 첫 행사일 + 7일부터 14일마다 (REQ-B04). T 이후(T 포함) 가장 가까운 회차 하나, 보낼 추천이 있을 때만 일정에 넣습니다
 - 안 끝난 일은 기한이 지나도 남기고 `기한 지남`(`danger`)으로 표시합니다. 기한 시각이 지나야 지남입니다. `tone`은 `frontend/DESIGN_RULES.md` 3-2장 값
 - 표 정렬: 기한 지난 행사(최근 행사 먼저) → 남은 기한이 가까운 순 → 최근 행사. 뉴스레터 카드는 `newsletters` 표의 검토 대기 + 발송 예정 수(지난 호 제외)
@@ -139,7 +139,7 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 
 ### 시연 초기화
 시연(명단 업로드·승인·가져오기)을 여러 번 반복할 때, DB를 기준일 9/24 기준본 상태로 되돌립니다.
-- **기준본** = 빈 DB에 00~04 파일을 화면 업로드(API)로만 넣은 상태입니다 (E01~E05, `backend/db/build_base.py`가 만듦). 승인·발송·제외·편집·부서 요청·새 뉴스레터·[분석하기] 같은 사람이 한 작업은 없습니다. 맞춤 메일 초안·영업 후보 등 업로드 뒤 자동 실행 결과와, 고객 회신 24건(문의 미확인 19: 기한 지남 3·답변 늦음 5·기한 전 11, 답변 불필요 5)만 기본값으로 들어 있습니다.
+- **기준본** = 빈 DB에 00~04 파일을 화면 업로드(API)로만 넣은 상태입니다 (E01~E05, `backend/db/build_base.py`가 만듦). 승인·발송·제외·편집·부서 요청·새 뉴스레터·[분석하기] 같은 사람이 한 작업은 없습니다. 맞춤 메일 초안·영업 후보 등 업로드 뒤 자동 실행 결과와, 고객 회신 24건(문의 미확인 19: 기한 지남 7·답변 늦음 1·기한 전 11 (12/2 기한 지남 7 → 5영업일 반영, 회신 날짜는 링크용 DB를 만들 때 다시 맞춤), 답변 불필요 5)만 기본값으로 들어 있습니다.
 - E06은 기준본에 없습니다. 시연 때 화면에서 행사를 등록하고 명단·설문을 올립니다. 기준일 뒤 날짜의 기록(E06 감사 메일 발송일, 9/26·9/28 발행 글, 9/30 이후 연락)도 없습니다.
 - 파일은 `data/processed/ieum_demo_base.db`입니다(`data/processed/`는 git에 올라가지 않음).
 ```bash

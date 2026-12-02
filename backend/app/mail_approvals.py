@@ -25,7 +25,7 @@ from backend.inquiry.rules import add_business_days
 
 SCHEDULE_FORMAT = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
 # 맞춤 메일 기한 두 단계 (REQ-A16, 인터뷰 7 "일주일 안에 한 번, 목표는 영업일 3일" — 12/2 팀 결정, 문의 답변의 늦음·기한 지남과 같은 방식)
-PERSONAL_MAIL_TARGET_BUSINESS_DAYS = 3   # 목표: 행사 다음 날부터 영업일 3일째 → 지나면 '목표 지남'(주의)
+PERSONAL_MAIL_TARGET_BUSINESS_DAYS = 3   # 목표: 행사 다음 날부터 영업일 3일째 → 지나면 '발송 늦음'(주의)
 PERSONAL_MAIL_BUSINESS_DAYS = 5          # 발송 기한: 영업일 5일째(= 일주일) → 지나면 '기한 지남'(경고). 11/27의 7영업일은 일주일을 넘어서 바꿈
 
 
@@ -38,7 +38,7 @@ def personal_mail_deadline(event_date):
 
 
 def personal_mail_target(event_date):
-    """맞춤 메일 목표일 (date): 행사 다음 날부터 영업일 3일째. 예: 9/10(목) → 9/15(화). 지나도 발송은 되고 화면에 '목표 지남'(주의)만."""
+    """맞춤 메일 목표일 (date): 행사 다음 날부터 영업일 3일째. 예: 9/10(목) → 9/15(화). 지나도 발송은 되고 화면에 '발송 늦음'(주의)만."""
     if not event_date:
         return None
     return add_business_days(date.fromisoformat(event_date[:10]), PERSONAL_MAIL_TARGET_BUSINESS_DAYS)

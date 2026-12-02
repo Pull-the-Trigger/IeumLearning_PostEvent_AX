@@ -15,7 +15,7 @@ import type { StatusTone } from "@/lib/dashboard-data";
 export const INQUIRY_TODAY = "2026-12-01";
 
 /** 기한 규칙 — backend/config/org.json 의 deadline 과 같은 값 */
-export const INQUIRY_DEADLINE = { lateBusinessDays: 3, overdueBusinessDays: 7 } as const;
+export const INQUIRY_DEADLINE = { lateBusinessDays: 3, overdueBusinessDays: 5 } as const;
 /** 공휴일(YYYY-MM-DD) — backend/config/org.json 의 deadline.holidays 와 같은 값. 지금은 자리만 */
 export const HOLIDAYS: string[] = [];
 
@@ -183,7 +183,7 @@ export function inPeriod(value: string, period: Period) {
 export function isPeriodSet(period: Period) { return Boolean(period.from || period.to); }
 
 export type InquiryDeadline = "late" | "overdue" | null;
-/** 접수 후 3영업일이 지나면 답변 늦음, 7영업일이 지나면 기한 지남. 답변 완료·답변 불필요면 없음 */
+/** 접수 후 3영업일이 지나면 답변 늦음, 5영업일이 지나면 기한 지남. 답변 완료·답변 불필요면 없음 */
 export function inquiryDeadline(inquiry: Pick<Inquiry, "receivedAt" | "status">, today = INQUIRY_TODAY): InquiryDeadline {
   if (inquiry.status === "answered" || inquiry.status === "no_reply") return null;
   if (today > addBusinessDays(inquiry.receivedAt, INQUIRY_DEADLINE.overdueBusinessDays)) return "overdue";

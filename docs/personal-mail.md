@@ -63,7 +63,7 @@ CSV는 옵션 없이 `python backend/custom_mail/build_mails.py`로 만듭니다
 
 ### 발송 기한
 
-- 행사 다음 날부터 **영업일 7일째 23:59** (REQ-A16, 팀 결정으로 3영업일 → 7영업일로 변경). 영업일 = 주말과 `backend/config/org.json` `deadline.holidays`를 뺀 날 (문의 처리와 같은 `backend/inquiry/rules.py add_business_days`). 예: 9/10(목) → 9/21(월), 9/24(목) → 10/5(월).
+- 행사 다음 날부터 **영업일 5일째 23:59** = 기한 (REQ-A16, 12/2 7 → 5영업일). 영업일 3일째 목표가 지나면 화면에 '발송 늦음'(주의), 5일째 기한이 지나면 '기한 지남'(경고). 영업일 = 주말과 `backend/config/org.json` `deadline.holidays`를 뺀 날 (문의 처리와 같은 `backend/inquiry/rules.py add_business_days`). 예: 9/10(목) → 9/17(목), 9/24(목) → 10/1(목).
 - `backend/app/mail_approvals.py` `personal_mail_deadline` 하나로 계산하고, 이 화면(`sendBy`)·감사 메일 하단 "다음 할 일"(`personalMailDeadline`)·홈 맞춤 메일 줄과 일정이 모두 씁니다. (예전 "행사일 + 7일" `PERSONAL_MAIL_DAYS`는 없앰)
 
 ### 발송 (시뮬레이션)
