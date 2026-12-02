@@ -14,14 +14,13 @@ import { MailContentPreview } from "@/components/thank-you-mail-preview";
 import { SurveySyncBox, type SyncNotice } from "@/components/survey-sync-box";
 import { MailSettingsForm, type SettingsDraft } from "@/components/thank-you-settings-tab";
 import { useModalClose } from "@/lib/use-modal-close";
-import { useMetricFlash, DatePicker, EventList, LoadError, Metric, NoticeBanner, RecipientEditorDialog, STAGE_LABEL, STAGE_TONE, SendConfirmationDialog, TimeSelect, errorMessage, koDateTime, md, mdTime, shortTime, type EventRow, type Load, type MailStage, type Schedule, type StageFilter } from "@/components/mail-common";
+import { useMetricFlash, DatePicker, EventList, LoadError, Metric, NoticeBanner, RecipientEditorDialog, STAGE_LABEL, STAGE_TONE, SendConfirmationDialog, TimeSelect, errorMessage, isOverdue, koDateTime, md, mdTime, shortTime, stageOf, type EventRow, type Load, type Schedule, type StageFilter } from "@/components/mail-common";
 
 /** 다른 화면(부서 요청·문의 답변·데이터 관리)이 이 파일에서 가져다 쓰던 날짜 선택. 위치만 mail-common 으로 옮김 */
 export { DatePicker };
 
 const DEFAULT_SCHEDULE_TIME = "09:00";
 
-type Stage = MailStage;
 type Notice = { eventId: string; area: "approval" | "template" | "upload" | "settings" | "sync"; tone: "complete" | "warning" | "danger"; lines: string[] };
 /** 화면 단계: 행사 전(phase before)은 API 상태와 따로 표시 */
 /** 업로드 창: all = 참석 명단(+설문 응답), survey = 설문 응답 파일만, replace = 대상 편집의 [참석 명단 수정] */
@@ -43,9 +42,6 @@ function pullNotice(result: SurveyPullResult): SyncNotice {
 }
 function sameFields(a: ThanksTemplateInput, b: ThanksTemplateInput, fields: readonly ThanksTemplateField[]) { return fields.every((key) => a[key] === b[key]); }
 
-function stageOf(row: ThanksSummary): Stage { return row.phase === "before" ? "before" : row.status; }
-/** 기한 지남: 끝난 행사이고 아직 안 보냈는데 발송 기한(sendBy)이 지남 (sendByPassed 는 API 값) */
-function isOverdue(row: ThanksSummary) { return row.phase === "after" && row.status !== "sent" && !!row.sendByPassed; }
 function rowMeta(row: ThanksSummary) {
   if (row.phase === "before") return `${md(row.eventDate)} 개최 예정`;
   if (!row.attendance.uploaded) return `${md(row.eventDate)} · 참석 명단 없음`;

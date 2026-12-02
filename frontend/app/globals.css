@@ -959,6 +959,10 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .data-table th:first-child, .data-table td:first-child { position: sticky; left: 0; z-index: 3; min-width: 120px; background: var(--bg-subtle); }
 .data-table th:nth-child(2), .data-table td:nth-child(2) { min-width: 190px; }
 .data-table td { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.data-status-cell { display: grid; gap: 4px; justify-items: start; }
+.data-status-cell strong { font-size: 14px; }
+.data-status-cell small { color: var(--muted); font-size: 13px; }
+.data-status-badges { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .data-table tbody tr { cursor: pointer; }
 .data-table tbody tr:hover, .data-table tbody tr:focus-visible { background: var(--active); outline: none; }
 .data-table tbody tr:hover td:first-child, .data-table tbody tr:focus-visible td:first-child { background: var(--active); }

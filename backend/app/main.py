@@ -375,14 +375,60 @@ def health():
     return {"status": "ok", "db": "ok", "today": today().isoformat(), "demo": demo_today() is not None}
 
 
+def _thanks_mail_summary(e, s, now):
+    send_by, passed = thanks.send_by_info(e, s, now)
+    return drop_none({"status": s["status"], "phase": s["phase"], "sendBy": send_by, "sendByPassed": passed,
+                      "sentAt": s.get("sentAt"), "sentSource": s.get("sentSource")})
+
+
+def _personal_mail_summary(s):
+    return drop_none({"status": s["status"], "phase": s["phase"], "attendanceUploaded": s["attendanceUploaded"],
+                      "finalCount": s["finalCount"], "sentCount": s["sentCount"],
+                      "targetBy": s["targetBy"], "targetPassed": s["targetPassed"],
+                      "sendBy": s["sendBy"], "sendByPassed": s["sendByPassed"], "sentAt": s.get("sentAt")})
+
+
+def event_mail_summaries(t, now):
+    """행사별 감사 메일·맞춤 메일 현황 ({event_id: ...} 둘). /thanks·/personal-mail·홈(/dashboard)과 같은 함수로 계산하고
+    저장은 하지 않음 (맞춤 메일 부서 요청 동기화는 부르지 않음). 메일 표를 못 읽으면 빈 dict."""
+    thanks_out, personal_out = {}, {}
+    try:
+        con = mail_approvals.open_db()
+    except HTTPException:
+        return thanks_out, personal_out
+    try:
+        try:
+            rows, by_event, uploads = thanks.load_context(con)
+            for e in rows:
+                eid = e["event_id"]
+                s = thanks.event_status(e, by_event.get(eid, []), uploads.get(eid), t, now)
+                thanks_out[eid] = _thanks_mail_summary(e, s, now)
+        except sqlite3.OperationalError:
+            pass
+        try:
+            personal_out = {s["eventId"]: _personal_mail_summary(s) for s in event_summaries(con, t, now)}
+        except (HTTPException, sqlite3.OperationalError):
+            pass
+    finally:
+        con.close()
+    return thanks_out, personal_out
+
+
 @app.get("/events")
 def events():
-    return query("""
-        SELECT event_id AS eventId, event_name AS eventName, event_date AS eventDate, event_type AS eventType,
-               applied_count AS appliedCount, attended_count AS attendedCount,
-               thanks_mail_date AS thanksMailDate, survey_count AS surveyCount, note
-        FROM events ORDER BY event_id
-    """)
+    t, now = today(), mail_approvals.now_str()
+    rows = query("""
+        SELECT e.event_id AS eventId, e.event_name AS eventName, e.event_date AS eventDate, e.event_type AS eventType,
+               e.applied_count AS appliedCount, e.attended_count AS attendedCount,
+               e.thanks_mail_date AS thanksMailDate, e.note,
+               (SELECT COUNT(*) FROM surveys s WHERE s.event_id = e.event_id AND s.response_date <= ?) AS surveyCount
+        FROM events e ORDER BY e.event_id
+    """, (t.isoformat(),))   # 설문 응답 수 = 감사 메일 화면과 같은 셈 (기준일까지 DB 에 들어온 응답)
+    thanks_mail, personal_mail = event_mail_summaries(t, now)
+    for r in rows:
+        r["thanksMail"] = thanks_mail.get(r["eventId"])
+        r["personalMail"] = personal_mail.get(r["eventId"])
+    return rows
 
 
 @app.get("/event-performance/{event_id}")

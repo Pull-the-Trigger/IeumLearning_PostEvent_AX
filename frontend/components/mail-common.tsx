@@ -20,6 +20,13 @@ export type StageFilter = "all" | MailStatus;
 
 export const STAGE_LABEL: Record<MailStage, string> = { before: "행사 전", draft: "작성 대기", review: "검토 대기", scheduled: "발송 예정", sent: "발송 완료" };
 export const STAGE_TONE: Record<MailStage, StatusTone> = { before: "muted", draft: "warning", review: "pending", scheduled: "pending", sent: "complete" };
+/** 단계·기한 판정 (감사 메일·맞춤 메일·데이터 관리 행사 표 공통). 값은 모두 API 가 계산해 준 것 */
+type MailJudge = { phase: "before" | "after"; status: MailStatus; sendByPassed?: boolean | null; targetPassed?: boolean | null };
+export function stageOf(row: Pick<MailJudge, "phase" | "status">): MailStage { return row.phase === "before" ? "before" : row.status; }
+/** 기한 지남: 끝난 행사이고 다 보내지 않았는데 발송 기한(sendBy)이 지남 */
+export function isOverdue(row: MailJudge) { return row.phase === "after" && row.status !== "sent" && !!row.sendByPassed; }
+/** 발송 늦음(맞춤 메일): 기한 전이지만 목표일(행사 다음 날부터 영업일 3일)이 지남 — 주의만 */
+export function isPastTarget(row: MailJudge) { return row.phase === "after" && row.status !== "sent" && !row.sendByPassed && !!row.targetPassed; }
 export const FILTERS: StageFilter[] = ["all", "draft", "review", "scheduled", "sent"];
 
 export function errorMessage(error: unknown) { return error instanceof Error ? error.message : String(error); }

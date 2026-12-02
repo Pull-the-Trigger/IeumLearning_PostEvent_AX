@@ -1,26 +1,23 @@
 import { apiGet } from "@/lib/api";
 import type { CustomerProfile } from "@/lib/thank-you-mail-data";
 import type { SurveyResponse } from "@/lib/survey-data";
+import type { MailStatus } from "@/components/mail-common";
 
 export type DataManagementKind = "events" | "people" | "content";
 export type DataTab = "customers" | "participation" | "surveys" | "interactions";
 
-export type EventRow = { eventId: string; eventName: string; eventDate: string; eventType: string; appliedCount: number; attendedCount: number; thanksMailDate: string; surveyCount: number; note: string; thanksGoalDate: string; personalGoalDate: string; personalMailStatus: string };
+/** GET /events 의 메일 현황. 상태·기한·지남 여부는 서버가 감사 메일·맞춤 메일 화면과 같은 함수로 계산한 값 */
+type EventMailBase = { status: MailStatus; phase: "before" | "after"; sendBy?: string | null; sendByPassed?: boolean | null; sentAt?: string };
+export type EventThanksMail = EventMailBase & { sentSource?: "approval" | "record" };
+export type EventPersonalMail = EventMailBase & { attendanceUploaded: boolean; finalCount: number; sentCount: number; targetBy?: string | null; targetPassed?: boolean | null };
+export type EventRow = { eventId: string; eventName: string; eventDate: string; eventType: string; appliedCount: number; attendedCount: number; thanksMailDate: string; surveyCount: number; note: string; thanksMail: EventThanksMail | null; personalMail: EventPersonalMail | null };
 export type CustomerRow = CustomerProfile & { industry: string; existingCustomer: string; firstEventId: string; lastEventId: string; appliedCount: number; attendedCount: number; interests: string };
 export type ParticipationRow = CustomerProfile & { eventId: string; eventName: string; preQuestion: string; note: string };
 export type SurveyRow = Omit<SurveyResponse, "surveyId" | "submittedAt"> & { eventName: string; responseDate: string; linkedState: string };
 export type InteractionRow = { id: string; eventId: string; eventName: string; name: string; company: string; email: string; contactDate: string; method: string; memo: string; result: string };
 export type ContentRow = { contentId: string; publishedDate: string; channel: string; title: string; topic: string; audience: string; url: string };
 
-type EventBase = Omit<EventRow, "thanksGoalDate" | "personalGoalDate" | "personalMailStatus">;
-
-function addDays(value: string, days: number) { const date = new Date(`${value}T12:00:00`); date.setDate(date.getDate() + days); return date.toISOString().slice(0, 10); }
-function addBusinessDays(value: string, days: number) { const date = new Date(`${value}T12:00:00`); let remaining = days; while (remaining > 0) { date.setDate(date.getDate() + 1); if (date.getDay() !== 0 && date.getDay() !== 6) remaining -= 1; } return date.toISOString().slice(0, 10); }
-function withGoals(row: EventBase): EventRow { return { ...row, thanksGoalDate: addDays(row.eventDate, 1), personalGoalDate: addBusinessDays(row.eventDate, 3), personalMailStatus: "미연동" }; }
-
-export { addDays };
-
-export async function getEventRows(): Promise<EventRow[]> { return (await apiGet<EventBase[]>("/events")).map(withGoals); }
+export function getEventRows() { return apiGet<EventRow[]>("/events"); }
 export function getCustomerRows() { return apiGet<CustomerRow[]>("/customers"); }
 export function getParticipationRows() { return apiGet<ParticipationRow[]>("/participation"); }
 export function getSurveyRows() { return apiGet<SurveyRow[]>("/surveys"); }

@@ -13,7 +13,7 @@ import { AlertCircle, AlertTriangle, CalendarCheck, CalendarDays, Check, Chevron
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { StatusText } from "@/components/status-text";
-import { ConfirmDialog, useMetricFlash, DatePicker, EventList, LoadError, Metric, NoticeBanner, RecipientEditorDialog, STAGE_LABEL, STAGE_TONE, SendConfirmationDialog, TimeSelect, errorMessage, koDateTime, md, mdTime, type EventRow, type Load, type MailStage, type NoticeTone, type Schedule, type StageFilter } from "@/components/mail-common";
+import { ConfirmDialog, useMetricFlash, DatePicker, EventList, LoadError, Metric, NoticeBanner, RecipientEditorDialog, STAGE_LABEL, STAGE_TONE, SendConfirmationDialog, TimeSelect, errorMessage, isOverdue, isPastTarget, koDateTime, md, mdTime, stageOf, type EventRow, type Load, type MailStage, type NoticeTone, type Schedule, type StageFilter } from "@/components/mail-common";
 import type { StatusTone } from "@/lib/dashboard-data";
 import { branchFilters, questionTypes, type BranchFilter } from "@/lib/personal-mail-data";
 import { STALE_DRAFT_MESSAGE, approvePersonalMail, approvePersonalMailSelected, cancelPersonalMail, isStaleDraftError, unapprovePersonalMail, unapprovePersonalMailAll, getPersonalMailDetail, getPersonalMailList, restorePersonalMailDraft, savePersonalMailDraft, savePersonalMailExclusions, savePersonalMailRequest, sendPersonalMail, setPersonalMailExcluded, type PersonalMailDetail, type PersonalMailSummary, type PersonalRecipient } from "@/lib/personal-mail-api";
@@ -31,11 +31,6 @@ type DraftText = { subject: string; body: string };
 
 // ---- 행사 목록 ----
 
-function stageOf(row: PersonalMailSummary): MailStage { return row.phase === "before" ? "before" : row.status; }
-/** 기한 지남: 끝난 행사이고 다 보내지 않았는데 발송 기한(sendBy)이 지남 (sendByPassed 는 API 값) */
-function isOverdue(row: PersonalMailSummary) { return row.phase === "after" && row.status !== "sent" && !!row.sendByPassed; }
-/** 발송 늦음: 기한 전이지만 목표일(행사 다음 날부터 영업일 3일)이 지남 — 주의만 (인터뷰 7 '목표는 영업일 3일') */
-function isPastTarget(row: PersonalMailSummary) { return row.phase === "after" && row.status !== "sent" && !row.sendByPassed && !!row.targetPassed; }
 function rowMeta(row: PersonalMailSummary) {
   if (row.phase === "before") return `${md(row.eventDate)} 개최 예정`;
   if (!row.attendanceUploaded) return `${md(row.eventDate)} · 참석 명단 없음`;
