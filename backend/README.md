@@ -138,22 +138,25 @@ uvicorn backend.app.main:app --reload  # http://127.0.0.1:8000 (문서 페이지
 - 다른 코드에서 기준일·현재 시각 쓰기: `from backend.db.conn import today, now`
 
 ### 시연 초기화
-시연(명단 업로드·승인·가져오기)을 여러 번 반복할 때, DB를 기준일 9/24 상태(승인·화면 업로드·설문 시트 연결 없음, E06 행사·명단·설문 없음, 설문 응답 41건)로 되돌립니다. E01~E05 와 화면에서 만든 작업 상태(문의 처리, 맞춤 메일 초안, 뉴스레터, 맞춤 콘텐츠 초안)는 그대로 돌아옵니다.
-기준본은 `data/processed/ieum_demo_base.db`입니다(`data/processed/`는 git에 올라가지 않음).
+시연(명단 업로드·승인·가져오기)을 여러 번 반복할 때, DB를 기준일 9/24 기준본 상태로 되돌립니다.
+- **기준본** = 빈 DB에 00~04 파일을 화면 업로드(API)로만 넣은 상태입니다 (E01~E05, `backend/db/build_base.py`가 만듦). 승인·발송·제외·편집·부서 요청·새 뉴스레터·[분석하기] 같은 사람이 한 작업은 없습니다. 맞춤 메일 초안·영업 후보 등 업로드 뒤 자동 실행 결과와, 고객 회신 24건(문의 미확인 19: 기한 지남 3·답변 늦음 5·기한 전 11, 답변 불필요 5)만 기본값으로 들어 있습니다.
+- E06은 기준본에 없습니다. 시연 때 화면에서 행사를 등록하고 명단·설문을 올립니다. 기준일 뒤 날짜의 기록(E06 감사 메일 발송일, 9/26·9/28 발행 글, 9/30 이후 연락)도 없습니다.
+- 파일은 `data/processed/ieum_demo_base.db`입니다(`data/processed/`는 git에 올라가지 않음).
 ```bash
 # 1. API 서버 끄기 (Ctrl+C)
 python backend/db/reset_demo.py          # 2. 기준본 → ieum.db 복사 + .env DEMO_TODAY=2026-09-24 (직전 DB 는 ieum_before_reset.db 로 남김)
 source .venv/bin/activate && uvicorn backend.app.main:app --reload   # 3. 서버 다시 켜기
 ```
 - 스크립트 없이 하려면: 서버 끄기 → `data/processed/ieum_demo_base.db`를 `data/processed/ieum.db`로 복사 → `.env`의 `DEMO_TODAY=2026-09-24` → 서버 켜기
-- `newsletters` 표가 없는 기준본으로 되돌려도 서버를 켜면 표와 지난 호(5·6월호)가 생깁니다. 초기화하면 작성한 뉴스레터는 지워집니다.
-- 기준본을 바꿀 때만: 깨끗한 DB에서 `python backend/db/reset_demo.py --save`
+- 초기화하면 시연 중 만든 것(승인·업로드·뉴스레터·문의 처리 등)은 모두 지워지고 기준본 상태가 됩니다.
+- 기준본을 다시 만들기: 아래 "기준본 다시 만들기" (`python -m backend.db.build_base --db <새 경로>`, 엑셀 폴더는 `--in`). 만든 DB를 기준본으로 쓰려면 `ieum_demo_base.db`로 복사하세요.
+- 기준본을 지금 `ieum.db` 상태로 바꿀 때만(권장하지 않음, 작업 상태가 섞임): `python backend/db/reset_demo.py --save`
 
 ### 기준본 다시 만들기: `backend/db/build_base.py`
 빈 DB에 파일 업로드만 해서(사람이 한 작업 없이) 기준일 9/24 기준본을 만듭니다. 서버 없이 업로드 API 함수를 그대로 부르므로 서버는 끄거나 켜 둬도 상관없지만, 만드는 DB 파일은 새 경로여야 합니다.
 ```bash
 python -m backend.db.build_base --db data/processed/new_base.db          # [--in data/raw] [--today 2026-09-24] [--exclude E06] [--skip-replies]
-python backend/db/reset_demo.py --save                                    # 쓰려면: 새 DB 를 ieum.db 로 둔 뒤 기준본으로 저장 (DB_PATH 를 새 DB 로 하고 실행해도 됨)
+cp data/processed/new_base.db data/processed/ieum_demo_base.db            # 쓰려면: 기준본 파일로 복사한 뒤 reset_demo.py (서버는 끄고)
 ```
 - 순서: 빈 DB(`init`) → 00 행사목록(E06 행은 메모리에서 뺌, 원본 파일은 그대로) → 01 명단 E01~E05 → 02 설문 → 03 발행 글 → 04 후속 연락 기록 → 자동 실행(사전 질문 분류·키워드 후보·맞춤 메일 초안·영업 후보) 끝날 때까지 기다림 → 고객 회신 들여오기(`out/reply_results.json`, `data/test/test_replies.json`).
 - [분석하기](설문 희망 주제·영업 수요)는 돌리지 않고, 승인·발송·편집 같은 작업도 없습니다.
