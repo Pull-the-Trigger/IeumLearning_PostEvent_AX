@@ -122,9 +122,9 @@ def draft_reply(cat, p, today):
     name = f"{p['name']} {p['title']}님" if p else "고객님"
     sign = "\n\n" + signature()
     if cat == "SALES":
-        due = add_business_days(today, SALES_REPLY_BUSINESS_DAYS)
-        return (f"{name}, 회신 주셔서 감사합니다.\n말씀하신 내용은 담당자가 확인해 "
-                f"{due.month}월 {due.day}일까지 직접 연락드리겠습니다." + sign)
+        # 고객에게 날짜를 약속하지 않는다 (내부 목표 기한은 별도로 계산·표시).
+        return (f"{name}, 회신 주셔서 감사합니다.\n"
+                "말씀하신 내용은 담당자가 확인해 직접 연락드리겠습니다." + sign)
     if cat == "MATERIAL":
         return f"{name}, 요청하신 자료를 첨부해 드립니다.\n[자료 첨부/링크]" + sign
     if cat == "STAFF":
