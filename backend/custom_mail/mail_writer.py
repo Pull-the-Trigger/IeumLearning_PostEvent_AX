@@ -143,9 +143,11 @@ def make_subject(branch, q, topic, survey_topic, event_name, art, trigger_line):
     if branch == "CUSTOM_TOPIC":
         return f"[이음러닝] 관심 주제 ‘{survey_topic or '관심 주제'}’ 관련 글을 보내드립니다"
     if q:
+        # 질문 요약을 못 만든 경우(AI 키 없음 + 처음 보는 질문)는 요약 없이 쓴다 — '남겨 주신 ‘남겨 주신 질문’' 중복 방지
+        about = f"남겨 주신 ‘{topic}’ 질문" if topic and topic != "남겨 주신 질문" else "남겨 주신 질문"
         if branch == "ARTICLE" and art:
-            return f"[이음러닝] 남겨 주신 ‘{topic}’ 질문에 참고하실 글을 보내드립니다"
-        return f"[이음러닝] 남겨 주신 ‘{topic}’ 질문 관련 안내드립니다"
+            return f"[이음러닝] {about}에 참고하실 글을 보내드립니다"
+        return f"[이음러닝] {about} 관련 안내드립니다"
     if "담당자 연결을 요청" in trigger_line:
         return "[이음러닝] 설문에서 요청해 주신 상담 관련 안내드립니다"
     if "도입을 검토" in trigger_line:
