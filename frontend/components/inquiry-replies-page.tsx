@@ -242,7 +242,7 @@ function DirectContactCard({ requests }: { requests: DepartmentRequest[] }) {
     <div className="inquiry-direct-list">{direct.map(({ department, reply }) => <dl key={department} className="inquiry-evidence">
       <div><dt>부서</dt><dd>{department}</dd></div>
       <div><dt>연락한 날</dt><dd>{reply.contactedAt.replaceAll("-", ".")}</dd></div>
-      <div><dt>결과</dt><dd>{reply.result}{reply.salesLead ? " · 영업 문의 집계" : ""}</dd></div>
+      <div><dt>결과</dt><dd>{reply.result}</dd></div>
       {reply.memo && <div><dt>메모</dt><dd>{reply.memo}</dd></div>}
     </dl>)}</div>
   </div>;

@@ -116,7 +116,8 @@ def link_source_records(con: sqlite3.Connection) -> dict[str, int]:
     counts = Counter()
     rows = con.execute(
         """SELECT ev.evidence_id, ev.source_type,
-                  sc.event_id, sc.customer_email
+                  sc.event_id, sc.customer_email,
+                  ev.source_record_key, ev.source_payload_json, ev.source_response_hash
              FROM sales_candidate_evidence ev
              JOIN sales_candidates sc ON sc.candidate_id = ev.candidate_id
             ORDER BY ev.evidence_id"""
@@ -124,7 +125,16 @@ def link_source_records(con: sqlite3.Connection) -> dict[str, int]:
     for row in rows:
         payload: dict[str, Any] | None = None
         source_key: str | None = None
-        if row["source_type"] == "pre_question":
+        if (row["source_record_key"] or "").startswith("performance:") and row["source_payload_json"]:
+            try:
+                payload = json.loads(row["source_payload_json"])
+                source_key = row["source_record_key"]
+            except (TypeError, json.JSONDecodeError):
+                payload = None
+                source_key = None
+        if payload is not None:
+            pass
+        elif row["source_type"] == "pre_question":
             matches = con.execute(
                 """SELECT p.event_id, p.email, p.pre_question,
                           e.event_name, e.event_date

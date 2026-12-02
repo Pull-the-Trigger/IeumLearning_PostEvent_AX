@@ -119,11 +119,10 @@ export const DIRECT_RESULTS = [
 export type DirectResult = (typeof DIRECT_RESULTS)[number]["value"];
 /** 연락이 안 닿으면 마케팅이 메일로 답변해야 함 */
 export const NO_CONTACT: DirectResult = "연락 안 닿음";
-export const SALES_LEAD_LABEL = "영업 문의로 집계";
 export type DepartmentReply =
   | { mode: "marketing"; text: string }
-  /** salesLead: 영업 문의로 집계. 지금은 저장만 하고 행사 성과 집계 연결은 백엔드 때 */
-  | { mode: "direct"; contactedAt: string; result: DirectResult; salesLead: boolean; memo: string };
+  /** salesLead는 과거 API/예시 데이터 호환용이며 신규 성과 판단에는 사용하지 않는다. */
+  | { mode: "direct"; contactedAt: string; result: DirectResult; salesLead?: boolean; memo: string };
 export const REPLY_MODE_LABEL: Record<DepartmentReply["mode"], string> = { marketing: "마케팅 팀에 회신", direct: "고객에게 직접 연락" };
 
 export type DepartmentRequest = {
@@ -225,9 +224,9 @@ export function caseStatus(requests: DepartmentRequest[], closed: boolean): Case
 
 export function honorific(subject: Pick<CaseSubject, "name" | "title">) { return `${subject.name}${subject.title ? ` ${subject.title}` : ""}님`; }
 export function interimText(subject: Pick<CaseSubject, "name" | "title">, signature = SIGNATURE) { return `${honorific(subject)}, 회신 주셔서 감사합니다. 문의 주신 내용은 담당 부서와 확인 후 안내드리겠습니다.\n\n${signature}`; }
-/** 직접 연락 결과 한 줄: "추가 진행 예정 · 영업 문의 집계 · 메모" */
+/** 직접 연락 결과 한 줄: "추가 진행 예정 · 메모" */
 export function directSummary(reply: Extract<DepartmentReply, { mode: "direct" }>, withDate = false) {
-  return [withDate ? `${md(reply.contactedAt)} 연락` : "", reply.result, reply.salesLead ? "영업 문의 집계" : "", reply.memo].filter(Boolean).join(" · ");
+  return [withDate ? `${md(reply.contactedAt)} 연락` : "", reply.result, reply.memo].filter(Boolean).join(" · ");
 }
 export function directNote(department: string, reply: Extract<DepartmentReply, { mode: "direct" }>) { return `${department} · ${md(reply.contactedAt)} 고객에게 직접 연락 · ${directSummary(reply)}`; }
 /** [답변에 반영]: 부서가 마케팅에 회신한 내용으로 정식 답변 초안. 연락 안 닿음이 있으면 첫 문단에 메일로 안내한다는 말 + 부서 메모 */

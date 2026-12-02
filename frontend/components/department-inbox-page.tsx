@@ -12,7 +12,7 @@ import { DatePicker } from "@/components/mail-common";
 import { PageHeader } from "@/components/page-header";
 import { StatusText } from "@/components/status-text";
 import {
-  DEPARTMENTS, DIRECT_RESULTS, REPLY_MODE_LABEL, REQUEST_STATUS_LABEL, REQUEST_STATUS_TONE, SALES_LEAD_LABEL, EMPTY_PERIOD, inPeriod, isPeriodSet, md, requestOverdue,
+  DEPARTMENTS, DIRECT_RESULTS, REPLY_MODE_LABEL, REQUEST_STATUS_LABEL, REQUEST_STATUS_TONE, EMPTY_PERIOD, inPeriod, isPeriodSet, md, requestOverdue,
   type CaseSubject, type DepartmentName, type DepartmentReply, type DepartmentRequest, type DirectResult, type Period, type RequestStatus,
 } from "@/lib/inquiry-data";
 import { useModalClose } from "@/lib/use-modal-close";
@@ -143,12 +143,11 @@ function ReplyForm({ today, busy, onTransfer, onSend }: { today: string; busy: b
   const [text, setText] = useState("");
   const [contactedAt, setContactedAt] = useState("");
   const [result, setResult] = useState<DirectResult | "">("");
-  const [salesLead, setSalesLead] = useState(false);
   const [memo, setMemo] = useState("");
   const ready = mode === "marketing" ? Boolean(text.trim()) : mode === "direct" ? Boolean(contactedAt && result) : false;
   const send = () => {
     if (mode === "marketing") onSend({ mode, text: text.trim() });
-    else if (mode === "direct" && result) onSend({ mode, contactedAt, result, salesLead, memo: memo.trim() });
+    else if (mode === "direct" && result) onSend({ mode, contactedAt, result, memo: memo.trim() });
   };
   return <>
     <div className="inquiry-mode-buttons" role="radiogroup" aria-label="처리 방식">
@@ -166,7 +165,6 @@ function ReplyForm({ today, busy, onTransfer, onSend }: { today: string; busy: b
           </select>
         </label>
       </div>
-      <label className="inquiry-direct-check"><input type="checkbox" checked={salesLead} onChange={(event) => setSalesLead(event.target.checked)} /> {SALES_LEAD_LABEL}</label>
       <label className="inquiry-form-field"><span>메모</span><textarea rows={3} value={memo} onChange={(event) => setMemo(event.target.value)} placeholder="연락 결과나 마케팅 팀에 전달할 내용을 적어 주세요." /></label>
     </div>}
     <div className="inquiry-compose-actions">
@@ -182,7 +180,7 @@ function ReplySummary({ reply, repliedAt }: { reply: DepartmentReply; repliedAt?
     <div><dt>처리 방식</dt><dd>{REPLY_MODE_LABEL[reply.mode]}</dd></div>
     {reply.mode === "marketing" ? <div><dt>회신 내용</dt><dd>{reply.text}</dd></div> : <>
       <div><dt>연락한 날</dt><dd>{reply.contactedAt.replaceAll("-", ".")}</dd></div>
-      <div><dt>결과</dt><dd>{reply.result}{reply.salesLead ? " · 영업 문의 집계" : ""}</dd></div>
+      <div><dt>결과</dt><dd>{reply.result}</dd></div>
       {reply.memo && <div><dt>메모</dt><dd>{reply.memo}</dd></div>}
     </>}
     <div><dt>회신한 날</dt><dd>{repliedAt ? repliedAt.replaceAll("-", ".") : "—"}</dd></div>

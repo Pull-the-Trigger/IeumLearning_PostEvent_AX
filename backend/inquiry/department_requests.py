@@ -63,9 +63,8 @@ def _md(value: str) -> str:
 
 
 def direct_summary(row) -> str:
-    """직접 연락 결과 한 줄: '추가 진행 예정 · 영업 문의 집계 · 메모'."""
-    return " · ".join(p for p in [row["contact_result"] or "", "영업 문의 집계" if row["sales_lead"] else "",
-                                  (row["contact_memo"] or "").strip()] if p)
+    """직접 연락 결과 한 줄: '추가 진행 예정 · 메모'."""
+    return " · ".join(p for p in [row["contact_result"] or "", (row["contact_memo"] or "").strip()] if p)
 
 
 def direct_note(row) -> str:

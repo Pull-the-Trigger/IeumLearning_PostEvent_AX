@@ -78,6 +78,7 @@ type PerformanceEvent = ThankYouEvent & {
   questionTypeAnalysis?: { status: string; validRespondents: number; questionInputCount: number; classifiedCount: number; unclassifiedCount: number; unanalyzedCount: number; topTypes: QuestionTypeItem[]; allTypes: QuestionTypeItem[] };
   thankYouStats?: ThankYouStats;
   salesInquiryCount?: number | null;
+  salesPerformanceCount?: number | null;
   followupStats?: FollowupStats;
 };
 type EventOption = { eventId: string; eventName: string; eventDate: string; appliedCount: number; attendedCount: number; surveyCount: number };
@@ -94,8 +95,9 @@ type PerformanceResponse = EventOption & {
   roleDistribution: RoleDistributionItem[];
   questionTypeAnalysis: NonNullable<PerformanceEvent["questionTypeAnalysis"]>;
   thankYouStats: ThankYouStats;
-  /** department_requests.sales_lead = 1, 문의/맞춤 메일 건 하나당 1건 */
+  /** 과거 명시적 견적·확정 미팅 + department_requests.sales_lead 집계 */
   salesInquiryCount?: number | null;
+  salesPerformanceCount?: number | null;
   followupStats?: FollowupStats;
   recipients: CustomerProfile[];
   surveyResponses: Array<{ responseId: string; eventId: string; responseDate: string; q1: number | null; q2: number | null; q3: number | null; q4: string | null; q5: string | null; q6: string | null; q7: string | null; email: string | null; identified: boolean }>;
@@ -153,6 +155,7 @@ function toPerformanceEvent(data: PerformanceResponse): PerformanceEvent {
     questionTypeAnalysis: data.questionTypeAnalysis,
     thankYouStats: data.thankYouStats,
     salesInquiryCount: data.salesInquiryCount,
+    salesPerformanceCount: data.salesPerformanceCount,
     followupStats: data.followupStats,
   };
 }
@@ -280,13 +283,13 @@ function followupCompletion(event: PerformanceEvent) {
 function buildMetrics(event: PerformanceEvent): Metric[] {
   const consentCount = event.customerStats?.consentCount ?? event.recipients.filter((item) => item.consent === "Y").length;
   const followup = followupCompletion(event);
-  const salesInquiry = event.salesInquiryCount;
+  const salesPerformance = event.salesPerformanceCount ?? event.salesInquiryCount;
   return [
     { label: "참석률", value: event.appliedCount ? percent(event.attendedCount, event.appliedCount) : undefined, detail: `참석 ${event.attendedCount}명 / 신청 ${event.appliedCount}명`, empty: "신청자가 없어요" },
     { label: "설문 응답률", value: event.attendedCount ? percent(event.surveyCount, event.attendedCount) : undefined, detail: `응답 ${event.surveyCount}건 / 참석 ${event.attendedCount}명`, empty: "참석자가 없어요" },
     { label: "마케팅 수신 동의", value: `${consentCount}명`, detail: event.attendedCount ? `참석자의 ${percent(consentCount, event.attendedCount)}` : undefined },
     { label: "후속 연락 완료", value: followup ? percent(followup.done, followup.total) : undefined, detail: followup ? `완료 ${followup.done}건 / 대상 ${followup.total}건` : undefined, empty: NOT_READY },
-    { label: "영업 문의 집계", value: salesInquiry == null ? undefined : `${salesInquiry}건`, detail: "부서 회신에서 영업 문의로 집계한 건", empty: NOT_READY },
+    { label: "영업성과", value: salesPerformance == null ? undefined : `${salesPerformance}건`, detail: "추가 진행 예정·과거 명시 성과", empty: NOT_READY },
   ];
 }
 function MetricCard({ metric }: { metric: Metric }) { return <article className="event-performance-metric-card"><span>{metric.label}</span>{metric.value == null ? <EmptyState message={metric.empty ?? NOT_READY} /> : <><strong>{metric.value}</strong>{metric.detail && <small>{metric.detail}</small>}</>}</article>; }
@@ -437,16 +440,13 @@ function StatCard({ label, value, detail, note }: { label: string; value: string
 function Stat({ label, value }: { label: string; value: string }) { return <div><span>{label}</span><strong>{value}</strong></div>; }
 function Progress({ label, value, count, muted = false }: { label: string; value: number; count?: string; muted?: boolean }) { const safeValue = Math.max(0, Math.min(100, value)); return <div className={`event-performance-progress ${muted ? "muted" : ""}`}><div><span>{label}</span><strong>{count ?? `${safeValue.toFixed(1)}%`}</strong></div><div className="event-performance-progress-track"><i style={{ width: `${safeValue}%` }} /></div></div>; }
 
-const SALES_STATUSES = [["발송 대기", "waiting"], ["검토 대기", "reviewable"], ["전달 완료", "transferred"], ["전달 제외", "excluded"], ["처리 보류", "hold"], ["상태 미확인", "unknown"]] as const;
+const SALES_STATUSES = [["확인 중", "checking"], ["회신 완료", "replied"], ["이관됨", "transferred"], ["과거 기록", "historical_unknown"]] as const;
 function SalesPerformancePanel({ salesPerformance, failed }: { salesPerformance: SalesPerformance | null; failed: boolean }) {
   if (!salesPerformance) return <EmptyState message={failed ? "영업 성과를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요." : "불러오는 중…"} />;
-  const candidateRate = salesPerformance.attendedCount ? (salesPerformance.uniqueCustomerCount / salesPerformance.attendedCount) * 100 : null;
-  const transferred = salesPerformance.handoffStatus.transferred ?? 0;
-  const transferredRate = salesPerformance.candidateCount ? (transferred / salesPerformance.candidateCount) * 100 : null;
-  const total = salesPerformance.candidateCount;
-  const statuses = SALES_STATUSES.map(([label, key]) => [label, salesPerformance.processingStatus[key] ?? 0, key] as const).filter(([, count]) => count > 0);
+  const total = salesPerformance.totalRequestCount;
+  const statuses = SALES_STATUSES.map(([label, key]) => [label, salesPerformance.processingStatus[key] ?? 0, key] as const);
   return <div className="event-performance-sales-panel">
-    <div className="event-performance-sales-metrics"><StatCard label="영업 후보 참가자" value={`${salesPerformance.uniqueCustomerCount}명`} detail={candidateRate == null ? "참석자가 없어요" : `참석자 대비 ${candidateRate.toFixed(1)}%`} /><StatCard label="영업 후보 기업" value={`${salesPerformance.uniqueCompanyCount}개`} detail="기업 기준 중복 제거" /><StatCard label="영업 전달 완료" value={`${transferred}명`} detail={transferredRate == null ? "영업 후보가 없어요" : `전체 후보 대비 ${transferredRate.toFixed(1)}%`} /></div>
-    <div className="event-performance-sales-status"><div className="event-performance-subsection-heading"><h4>영업 후보 처리 현황</h4><span>전체 {total}명</span></div>{total ? <><div className="event-performance-status-bar">{statuses.map(([label, count, tone]) => <i key={tone} className={`status-${tone}`} style={{ width: `${(count / total) * 100}%` }} title={`${label} ${count}명`} />)}</div><div className="event-performance-chart-legend">{statuses.map(([label, count, tone]) => <span key={tone}><i className={`status-${tone}`} />{label} · {count}명 · {((count / total) * 100).toFixed(1)}%</span>)}</div></> : <EmptyState message="영업 후보가 없어요" />}</div>
+    <div className="event-performance-sales-metrics sales-performance-overview-metrics"><StatCard label="전체 영업 요청" value={`${salesPerformance.totalRequestCount}건`} detail="영업팀 전달 건수" /><StatCard label="영업 처리 완료" value={`${salesPerformance.completedRequestCount}건`} detail="회신 완료 기준" /><StatCard label="영업성과" value={`${salesPerformance.salesPerformanceCount}건`} detail="추가 진행 예정" /><StatCard label="영업성과 전환율" value={salesPerformance.salesPerformanceConversionRate == null ? "—" : `${salesPerformance.salesPerformanceConversionRate.toFixed(1)}%`} detail="전체 영업 요청 대비" /></div>
+    <div className="event-performance-sales-status"><div className="event-performance-subsection-heading"><h4>영업 처리 현황</h4><span>전체 {total}건</span></div><div className="event-performance-status-bar" aria-label={`영업 처리 현황 전체 ${total}건`}>{statuses.map(([label, count, tone]) => <i key={tone} className={`status-${tone}`} style={{ width: total ? `${(count / total) * 100}%` : "0%" }} title={`${label} ${count}건`} />)}</div><div className="event-performance-chart-legend sales-performance-status-legend">{statuses.map(([label, count, tone]) => <span key={tone}><i className={`status-${tone}`} />{label}<strong>{count}건{total ? ` · ${((count / total) * 100).toFixed(1)}%` : ""}</strong></span>)}</div>{!total && <p className="event-performance-empty-copy">영업 전달 기록이 없어요.</p>}<p className="event-performance-note">과거 후속 연락 기록과 부서별 요청함을 통합 집계합니다.</p></div>
   </div>;
 }
