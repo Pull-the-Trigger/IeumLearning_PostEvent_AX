@@ -1209,6 +1209,8 @@ a.event-performance-followup-row:hover { background: var(--bg-subtle); }
 .upload-picked { display: flex; flex-direction: column; gap: 12px; padding: 16px; background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 8px; }
 .upload-file-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .upload-file-row strong { min-width: 0; overflow-wrap: anywhere; color: var(--text); font-size: 14px; }
+.upload-section { display: flex; flex-direction: column; gap: 8px; }
+.upload-section h3 { margin: 0; color: var(--heading); font-size: 15px; }
 .upload-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
 .upload-facts .fact { background: var(--bg-card); }
 .upload-messages { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 13px; }

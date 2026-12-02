@@ -72,7 +72,7 @@ class UploadHistoryTest(unittest.TestCase):
         self.assertEqual(set(by_kind), {"events", "attendance", "interactions"})
         self.assertEqual(by_kind["events"]["result"], "저장됨 · 새 1 · 바뀜 0 · 그대로 0")
         self.assertEqual((by_kind["attendance"]["eventId"], by_kind["attendance"]["eventName"], by_kind["attendance"]["result"]),
-                         ("E08", "시험 특강", "저장됨 · 새 2"))
+                         ("E08", "시험 특강", "저장됨 · 새 2 · 바뀜 0 · 그대로 0"))
         self.assertEqual(by_kind["interactions"]["fileName"], "upload.xlsx")
         self.assertEqual([r["kind"] for r in self.history("attendance,survey")], ["attendance"])
 
@@ -84,7 +84,7 @@ class UploadHistoryTest(unittest.TestCase):
         con.close()
         uploads.attendance_save("E08", attendance_file(("김하나", "")))   # event_uploads 와 upload_history 에 모두 남음
         rows = self.history("attendance")
-        self.assertEqual([r["result"] for r in rows], ["저장됨 · 새 1", "처음 적재"])   # 새 저장은 한 번만 (겹치지 않음)
+        self.assertEqual([r["result"] for r in rows], ["저장됨 · 새 1 · 바뀜 0 · 그대로 0", "처음 적재"])   # 새 저장은 한 번만 (겹치지 않음)
         self.assertEqual(rows[1]["fileName"], "원본.xlsx")
 
     def test_unknown_kind_is_rejected(self):

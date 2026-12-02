@@ -2,6 +2,14 @@
 import type { AutoAnalysis } from "@/lib/thanks-api";
 import { apiGet, apiPost, apiPostForm } from "@/lib/api";
 
+/** 참가자 명단·후속 연락 기록·발행 글 미리보기의 행 단위 안내. 저장 결과에도 같은 값이 들어 있음 (backend/app/upload_rows.py) */
+export type RowChange = { field: string; before: string; after: string };
+export type RowsPreview = {
+  fileRows: number; newRows: number; changedRows: number; sameRows: number; skippedRows: number; saveRows: number;
+  newSamples: { line: number; label: string }[]; changedSamples: { line: number; label: string; changes: RowChange[] }[];
+  skipped: { line: number; label: string; reason: string }[];
+};
+
 type FilePreviewBase = { fileName: string; rowCount: number; errors: string[]; warnings: string[]; canSave: boolean };
 
 export type EventInput = { eventName: string; eventDate: string; eventType?: string; appliedCount?: number; attendedCount?: number; note?: string };
@@ -15,7 +23,7 @@ export function previewEventsFile(file: File) { return apiPostForm<EventsFilePre
 export function saveEventsFile(file: File) { return apiPostForm<EventsFilePreview>("/events/upload", fileForm(file)); }
 
 /** 03 발행 글 · 04 후속 연락 기록 (같은 기록은 갱신, 없으면 추가) */
-export type RecordsFilePreview = FilePreviewBase & { newRows: number; updatedRows: number; unchangedRows: number };
+export type RecordsFilePreview = FilePreviewBase & { newRows: number; updatedRows: number; unchangedRows: number; rowsPreview?: RowsPreview };
 export type InteractionsFilePreview = RecordsFilePreview & { linkedRows: number; unlinkedRows: number };
 
 export function previewContentsFile(file: File) { return apiPostForm<RecordsFilePreview>("/contents/upload/preview", fileForm(file)); }

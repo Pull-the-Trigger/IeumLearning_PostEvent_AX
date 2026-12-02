@@ -16,6 +16,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from backend.app import auto_analysis
 from backend.app import mail_approvals as ma
 from backend.app import upload_history as uh
+from backend.app import upload_rows as ur
 from backend.app import uploads as up
 from backend.db import event_data as ed
 from backend.db.conn import today
@@ -51,62 +52,107 @@ def _future_warning(count, label, t):
     return f"{label}이 기준일({t.isoformat()}) 뒤인 {count}행은 넣지 않아요."
 
 
-def _preview(fname, rows, columns, missing, errors, warnings, kinds, file_rows=None, future=0):
+def _preview(fname, rows, columns, missing, errors, warnings, kinds, file_rows=None, future=0, block=None):
     unused = [c for c, f in columns.items() if not f]
     if unused:
         warnings = [f"쓰지 않는 열: {', '.join(unused)}", *warnings]
     errors = [*(f"{label} 열을 찾지 못했어요." for label in missing), *errors]
     if not errors and not rows:
         errors.append("저장할 수 있는 행이 없어요.")
-    return {"fileName": fname, "rowCount": len(rows) if file_rows is None else file_rows, "newRows": kinds.count("new"),
-            "updatedRows": kinds.count("update"), "unchangedRows": kinds.count("same"), "futureRows": future,
-            "columns": columns, "missingColumns": missing, "errors": errors, "warnings": warnings, "canSave": not errors}
+    out = {"fileName": fname, "rowCount": len(rows) if file_rows is None else file_rows, "newRows": kinds.count("new"),
+           "updatedRows": kinds.count("update"), "unchangedRows": kinds.count("same"), "futureRows": future,
+           "columns": columns, "missingColumns": missing, "errors": errors, "warnings": warnings, "canSave": not errors}
+    if block is not None:
+        out["rowsPreview"] = ur.build(out["rowCount"], *block, savable=not errors)
+    return out
+
+
+CONTENT_LABELS = {"published_date": "발행일", "channel": "채널", "title": "제목", "topic": "주제", "audience": "대상 독자", "url": "링크"}
+INTERACTION_LABELS = {"memo": "메모", "result": "결과"}
 
 
 def _analyze_contents(con, fname, data):
     rows, columns, missing = _read(ed.content_rows, fname, data, CONTENT_REQUIRED)
-    rows = [r for r in rows if any(r.values())]
-    errors, seen = [], set()
+    numbered = list(enumerate([r for r in rows if any(r.values())], start=2))   # (엑셀 줄, 행)
+    errors, seen, skipped = [], set(), {}   # skipped: 줄 → 넣지 않는 이유들
     if not missing:
-        for line, r in enumerate(rows, start=2):
+        for line, r in numbered:
+            def bad(message, reason):
+                errors.append(f"{line}행: {message}")
+                skipped.setdefault(line, []).append(reason)
             if not r["content_id"]:
-                errors.append(f"{line}행: 번호가 비었거나 숫자가 아니에요.")
+                bad("번호가 비었거나 숫자가 아니에요.", "번호가 비었거나 숫자가 아님")
             elif r["content_id"] in seen:
-                errors.append(f"{line}행: 번호가 두 번 나와요 ({r['content_id']}).")
+                bad(f"번호가 두 번 나와요 ({r['content_id']}).", "번호가 앞에 이미 나옴")
             seen.add(r["content_id"])
             if not r["title"]:
-                errors.append(f"{line}행: 제목이 비어 있어요.")
+                bad("제목이 비어 있어요.", "제목 빈 칸")
             if not r["published_date"] or not _is_date(r["published_date"]):
-                errors.append(f"{line}행: 발행일은 2026-07-09 처럼 적어 주세요.")
-    t, warnings, file_rows = today(), [], len(rows)
+                bad("발행일은 2026-07-09 처럼 적어 주세요.", "발행일 형식이 맞지 않음")
+    t, warnings, file_rows = today(), [], len(numbered)
     future = 0
-    if not errors and not missing:   # 기준일 뒤 발행일(형식 검사를 통과한 값)은 넣지 않음
-        keep = [r for r in rows if r["published_date"] <= t.isoformat()]
-        future, rows = len(rows) - len(keep), keep
+    ok = not errors and not missing
+    label = lambda r: f"{r['content_id']} {r['title']}".strip()
+    new_items, changed_items, same, skip_items = [], [], 0, [
+        {"line": line, "label": label(dict(r)) or "(빈 행)", "reason": " · ".join(skipped[line])} for line, r in numbered if line in skipped]
+    if ok:   # 기준일 뒤 발행일(형식 검사를 통과한 값)은 넣지 않음
+        later = [(line, r) for line, r in numbered if r["published_date"] > t.isoformat()]
+        numbered = [(line, r) for line, r in numbered if r["published_date"] <= t.isoformat()]
+        future = len(later)
+        skip_items += [{"line": line, "label": label(r), "reason": f"발행일이 기준일({t.isoformat()}) 뒤"} for line, r in later]
         if future:
             warnings.append(_future_warning(future, "발행일", t))
-    kinds = [kind for _, kind in ed.plan_contents(con, rows)] if not errors and not missing else []
-    return _preview(fname, rows, columns, missing, errors, warnings, kinds, file_rows, future), rows
+    rows = [r for _, r in numbered]
+    kinds = [kind for _, kind in ed.plan_contents(con, rows)] if ok else []
+    if ok:
+        have = {r["content_id"]: dict(r) for r in con.execute(f"SELECT {', '.join(ed.CONTENT_COLS)} FROM contents")}
+        for (line, r), kind in zip(numbered, kinds):
+            if kind == "new":
+                new_items.append({"line": line, "label": label(r)})
+            elif kind == "update":
+                changed_items.append({"line": line, "label": label(r), "changes": ur.changes(have[r["content_id"]], r, CONTENT_LABELS)})
+            else:
+                same += 1
+    return _preview(fname, rows, columns, missing, errors, warnings, kinds, file_rows, future,
+                    block=(new_items, changed_items, same, skip_items) if not missing else None), rows
 
 
 def _analyze_interactions(con, fname, data):
     rows, columns, missing = _read(ed.interaction_rows, fname, data, INTERACTION_REQUIRED)
-    rows = [r for r in rows if any(r.values())]
-    errors, warnings = [], []
+    numbered = list(enumerate([r for r in rows if any(r.values())], start=2))
+    errors, warnings, skipped = [], [], {}
     if not missing:
-        for line, r in enumerate(rows, start=2):
+        for line, r in numbered:
             if not r["source_event_id"]:
                 errors.append(f"{line}행: 행사 ID 가 비어 있어요.")
+                skipped.setdefault(line, []).append("행사 ID 빈 칸")
             if r["contact_date"] and not _is_date(r["contact_date"]):
                 errors.append(f"{line}행: 연락일은 2026-07-09 처럼 적어 주세요: {r['contact_date']}")
+                skipped.setdefault(line, []).append("연락일 형식이 맞지 않음")
     ok = not errors and not missing
-    t, file_rows, future = today(), len(rows), 0
+    t, file_rows, future = today(), len(numbered), 0
+    label = lambda r: " · ".join(x for x in (r["source_event_id"], r["name"], r["company"], r["contact_date"]) if x) or "(빈 행)"
+    skip_items = [{"line": line, "label": label(r), "reason": " · ".join(skipped[line])} for line, r in numbered if line in skipped]
     if ok:   # 기준일 뒤 연락일은 넣지 않음 (연락일이 빈 기록은 그대로)
-        keep = [r for r in rows if not r["contact_date"] or r["contact_date"] <= t.isoformat()]
-        future, rows = len(rows) - len(keep), keep
+        later = [(line, r) for line, r in numbered if r["contact_date"] and r["contact_date"] > t.isoformat()]
+        numbered = [(line, r) for line, r in numbered if not r["contact_date"] or r["contact_date"] <= t.isoformat()]
+        future = len(later)
+        skip_items += [{"line": line, "label": label(r), "reason": f"연락일이 기준일({t.isoformat()}) 뒤"} for line, r in later]
         if future:
             warnings.append(_future_warning(future, "연락일", t))
-    kinds = [kind for _, kind, _ in ed.plan_interactions(con, rows)] if ok else []
+    rows = [r for _, r in numbered]
+    plans = ed.plan_interactions(con, rows) if ok else []
+    kinds = [kind for _, kind, _ in plans]
+    new_items, changed_items, same = [], [], 0
+    if ok:
+        have = {r["interaction_id"]: dict(r) for r in con.execute("SELECT interaction_id, memo, result FROM interactions")}
+        for (line, r), (_, kind, old_id) in zip(numbered, plans):
+            if kind == "new":
+                new_items.append({"line": line, "label": label(r)})
+            elif kind == "update":
+                changed_items.append({"line": line, "label": label(r), "changes": ur.changes(have[old_id], r, INTERACTION_LABELS)})
+            else:
+                same += 1
     linked = 0
     if ok:
         index = ed.participants(con)
@@ -118,7 +164,8 @@ def _analyze_interactions(con, fname, data):
         if len(rows) > linked:
             warnings.append(f"참석 명단에서 한 사람으로 찾지 못한 {len(rows) - linked}건은 고객 연결 없이 저장해요"
                             " (명단을 업로드하면 다시 찾아요).")
-    preview = _preview(fname, rows, columns, missing, errors, warnings, kinds, file_rows, future)
+    preview = _preview(fname, rows, columns, missing, errors, warnings, kinds, file_rows, future,
+                       block=(new_items, changed_items, same, skip_items) if not missing else None)
     return {**preview, "linkedRows": linked, "unlinkedRows": len(rows) - linked if ok else 0}, rows
 
 

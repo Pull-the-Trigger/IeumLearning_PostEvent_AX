@@ -1,9 +1,9 @@
 /** 데이터 관리에 올린 파일 → 미리보기·저장 창(components/data-upload-dialog.tsx)에 넘길 일.
  *  참가자 명단·설문 응답은 감사 메일 업로드 API 를 그대로 씀 (행사 단위). */
 import * as XLSX from "xlsx";
-import type { UploadPlan } from "@/components/data-upload-dialog";
+import type { UploadPlan, UploadSection } from "@/components/data-upload-dialog";
 import { getEventRows } from "@/lib/data-management-data";
-import { previewContentsFile, previewEventsFile, previewInteractionsFile, saveContentsFile, saveEventsFile, saveInteractionsFile, type RecordsFilePreview } from "@/lib/data-upload-api";
+import { previewContentsFile, previewEventsFile, previewInteractionsFile, saveContentsFile, saveEventsFile, saveInteractionsFile, type RecordsFilePreview, type RowsPreview } from "@/lib/data-upload-api";
 import { previewAttendance, previewSurveyFile, saveAttendance, saveSurveyFile, type AutoAnalysis, type SurveyFilePreview } from "@/lib/thanks-api";
 
 export type UploadKind = "events" | "participation" | "surveys" | "interactions" | "contents";
@@ -23,20 +23,38 @@ async function eventsPlan(file: File): Promise<UploadPlan> {
   };
 }
 
+/** 행 단위 안내 (참가자 명단·후속 연락 기록·발행 글 공통): 숫자 칸과 새·바뀐·넣지 않는 행 표 */
+const FILE_FACTS = (rows: RowsPreview): [string, string][] => [["파일 행", `${rows.fileRows}행`], ["새로 들어옴", `${rows.newRows}행`], ["바뀜", `${rows.changedRows}행`], ["그대로", `${rows.sameRows}행`], ["넣지 않음", `${rows.skippedRows}행`]];
+const changeText = (changes: { field: string; before: string; after: string }[]) => (changes.length ? changes.map((change) => `${change.field} ${change.before || "빈 칸"} → ${change.after || "빈 칸"}`).join(", ") : "—");
+function rowSections(rows: RowsPreview): UploadSection[] {
+  const more = (shown: number, total: number) => (total > shown ? [[`… 외 ${total - shown}행`, ""]] : []);
+  return [
+    { title: "새로 들어오는 행", head: ["줄", "내용"], rows: [...rows.newSamples.map((item) => [`${item.line}행`, item.label]), ...more(rows.newSamples.length, rows.newRows)] },
+    { title: "바뀌는 행", head: ["줄", "내용", "바뀌는 칸"], rows: [...rows.changedSamples.map((item) => [`${item.line}행`, item.label, changeText(item.changes)]), ...more(rows.changedSamples.length, rows.changedRows).map((row) => [...row, ""])] },
+    { title: "넣지 않는 행", head: ["줄", "내용", "이유"], rows: [...rows.skipped.map((item) => [`${item.line}행`, item.label, item.reason]), ...more(rows.skipped.length, rows.skippedRows).map((row) => [...row, ""])] },
+  ];
+}
+/** 저장 결과 줄에도 같은 숫자를 씀 (미리보기와 저장 결과가 같은 분석 함수의 값) */
+const savedText = (label: string, rows: RowsPreview | undefined, fallback: string) => (rows ? `${label} ${rows.saveRows}행을 저장했어요 (새로 ${rows.newRows}, 바뀜 ${rows.changedRows}, 그대로 ${rows.sameRows}${rows.skippedRows ? `, 넣지 않음 ${rows.skippedRows}` : ""}).` : fallback);
+
 function recordsPlan<P extends RecordsFilePreview>(preview: P, label: string, save: () => Promise<P & { autoAnalysis?: AutoAnalysis }>, extra: [string, string][] = []): UploadPlan {
+  const rows = preview.rowsPreview;
   return {
-    facts: [["행 수", `${preview.rowCount}행`], ["새 기록", `${preview.newRows}건`], ["갱신", `${preview.updatedRows}건`], ["변화 없음", `${preview.unchangedRows}건`], ...extra],
+    facts: rows ? [...FILE_FACTS(rows), ...extra] : [["행 수", `${preview.rowCount}행`], ["새 기록", `${preview.newRows}건`], ["갱신", `${preview.updatedRows}건`], ["변화 없음", `${preview.unchangedRows}건`], ...extra],
     errors: preview.errors, warnings: preview.warnings, canSave: preview.canSave,
-    save: async () => { const saved = await save(); return { lines: [`${label} ${saved.newRows}건 추가, ${saved.updatedRows}건 갱신했어요.`, ...(saved.autoAnalysis?.lines ?? [])], failed: false }; },
+    sections: rows ? rowSections(rows) : undefined, saveCount: rows?.saveRows,
+    save: async () => { const saved = await save(); return { lines: [savedText(label, saved.rowsPreview, `${label} ${saved.newRows}건 추가, ${saved.updatedRows}건 갱신했어요.`), ...(saved.autoAnalysis?.lines ?? [])], failed: false }; },
   };
 }
 
 async function attendancePlan(file: File, eventId: string): Promise<UploadPlan> {
   const preview = await previewAttendance(eventId, file);
+  const rows = preview.rowsPreview;
   return {
-    facts: [["행 수", `${preview.rowCount}행`], ["저장할 행", `${preview.validRows}행`], ["출석", `${preview.attendedCount}명`], ["수신 동의", `${preview.consentCount}명`], ["처음 보는 참가자", `${preview.newPeople}명`]],
+    facts: [...(rows ? FILE_FACTS(rows) : [["행 수", `${preview.rowCount}행`], ["저장할 행", `${preview.validRows}행`]] as [string, string][]), ["출석", `${preview.attendedCount}명`], ["수신 동의", `${preview.consentCount}명`], ["처음 보는 참가자", `${preview.newPeople}명`]],
     errors: preview.errors, warnings: preview.warnings, canSave: preview.canSave,
-    save: async () => { const saved = await saveAttendance(eventId, file); return { lines: [`${eventId} 참가자 명단 ${saved.validRows}행을 저장했어요.`, ...saved.warnings, ...saved.autoAnalysis.lines], failed: false }; },
+    sections: rows ? rowSections(rows) : undefined, saveCount: rows?.saveRows,
+    save: async () => { const saved = await saveAttendance(eventId, file); return { lines: [savedText(`${eventId} 참가자 명단`, saved.rowsPreview, `${eventId} 참가자 명단 ${saved.validRows}행을 저장했어요.`), ...saved.warnings, ...saved.autoAnalysis.lines], failed: false }; },
   };
 }
 

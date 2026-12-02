@@ -1,5 +1,6 @@
 /** 감사 메일 승인 API (/thanks) 호출 함수와 타입. 응답 형식은 backend/app/thanks.py 기준. */
 import { apiGet, apiPost, apiPostForm, apiPut } from "@/lib/api";
+import type { RowsPreview } from "@/lib/data-upload-api";
 
 export type ThanksStatus = "draft" | "review" | "scheduled" | "sent";
 export type ThanksApprovalStatus = "none" | "scheduled" | "sent" | "excluded";
@@ -88,6 +89,8 @@ export type AttendancePreview = {
   /** 찾지 못한 필수 열 이름 (이메일·이름·출석) */
   missingColumns: string[];
   errors: string[]; warnings: string[]; canSave: boolean;
+  /** 새로 들어옴 / 바뀜 / 그대로 / 넣지 않음 (행 단위) */
+  rowsPreview?: RowsPreview;
 };
 export type AttendanceSaveResult = AttendancePreview & { uploadId: number; uploadedAt: string; drafts: ThanksDraftChange; status: ThanksStatus; draftCount: number; phase: ThanksPhase; autoAnalysis: AutoAnalysis };
 

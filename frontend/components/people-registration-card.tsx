@@ -11,6 +11,8 @@ type PeopleRegistrationCardProps = {
   onHistory: () => void;
   onFiles: (key: UploadSchemaKey, files: File[]) => void;
   onInteraction: () => void;
+  /** 업로드 결과 줄 (✕로 닫기) */
+  results?: ReactNode;
 };
 
 function RegistrationUploadZone({
@@ -70,6 +72,7 @@ export function PeopleRegistrationCard({
   onHistory,
   onFiles,
   onInteraction,
+  results,
 }: PeopleRegistrationCardProps) {
   const cards: CardDefinition[] = [
     {
@@ -130,6 +133,7 @@ export function PeopleRegistrationCard({
       <p className="form-help registration-common-note">
         파일의 컬럼 구조를 검증한 후, 미리보기에서 저장합니다.
       </p>
+      {results}
     </section>
   );
 }
