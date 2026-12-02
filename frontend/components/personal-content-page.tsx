@@ -107,8 +107,10 @@ export function PersonalContentPage() {
   }
   function resetFilters() { setQuery(""); setTopic("all"); setStatusFilter("all"); setFrom(""); setTo(""); setPage(1); }
   function openPublication(publication: Publication) { setSelectedPublication(publication); setSelectedRecommendation(null); }
-  // 같은 고객에게 다른 글 콘텐츠 메일이 이미 발송·예약됐는지 (2주에 1편, REQ-B04)
-  const otherSentTitle = (recommendation: Recommendation) => { const found = Object.entries(drafts).find(([key, item]) => key !== recommendation.id && key.endsWith(`:${recommendation.customer.id}`) && (item.status === "sent" || item.status === "scheduled")); return found ? publications.find((item) => item.id === found[0].split(":")[0])?.title ?? "다른 글" : undefined; };
+  // 같은 고객에게 다른 글 콘텐츠 메일이 기준일 앞뒤 14일 안에 발송·예약됐는지 (2주에 1편, REQ-B04)
+  // 발송·예약 날짜를 모르거나 기준일을 못 불러왔으면 안전하게 막는다
+  const withinTwoWeeks = (item: ContentMailDraft) => { const day = (item.sentAt || item.scheduledAt || "").slice(0, 10); if (!day || !today) return true; const gap = Math.abs(Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000; return Number.isNaN(gap) || gap < 14; };
+  const otherSentTitle = (recommendation: Recommendation) => { const found = Object.entries(drafts).find(([key, item]) => key !== recommendation.id && key.endsWith(`:${recommendation.customer.id}`) && (item.status === "sent" || item.status === "scheduled") && withinTwoWeeks(item)); return found ? publications.find((item) => item.id === found[0].split(":")[0])?.title ?? "다른 글" : undefined; };
   const selectedRecommendations = selectedPublication ? recommendationsFor(selectedPublication).filter(isThisRound) : [];
 
   const allRecommendations = publicationRows.flatMap((row) => row.recommendations);
