@@ -10,7 +10,7 @@ import { nowOn } from "@/components/newsletter-wizard";
 import { LoadError } from "@/components/mail-common";
 import { StatusText } from "@/components/status-text";
 import { PageHeader } from "@/components/page-header";
-import { createContentDraft, getRecommendationType, recommendationTypes, type ContentMailDraft, type ContentMailStatus, type ContentPublication, type Recommendation, type RecommendationType, hasStory } from "@/lib/personal-content-data";
+import { createContentDraft, setContentSignature, getRecommendationType, recommendationTypes, type ContentMailDraft, type ContentMailStatus, type ContentPublication, type Recommendation, type RecommendationType, hasStory } from "@/lib/personal-content-data";
 import type { Publication } from "@/lib/newsletter-data";
 import { CONTENT_SAVE_FAILED, getPersonalContent, listContentDrafts, migrateLegacyContentDrafts, saveContentDraft, saveContentDrafts } from "@/lib/personal-content-api";
 import type { StatusTone } from "@/lib/dashboard-data";
@@ -65,6 +65,7 @@ export function PersonalContentPage() {
       try {
         const [data, saved] = await Promise.all([getPersonalContent(controller.signal), listContentDrafts(controller.signal)]);
         if (cancelled) return;
+        setContentSignature(data.signature ?? "");
         setPublications(data.publications);
         setApiRecommendations(data.recommendations);
         setDrafts(Object.fromEntries(saved.items.map((item) => [item.recommendationId, item])));

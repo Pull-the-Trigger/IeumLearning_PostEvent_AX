@@ -55,16 +55,19 @@ function whyLine(recommendation: Recommendation, publication: ContentPublication
   if (recommendation.type === "R06" && event) return `신청해 주셨던 ${event}${gwaWa(event)} 이어지는 내용이라 보내 드립니다.`;
   return "관심 가지실 만한 글이 있어 보내 드립니다.";
 }
+/** 서명 블록 (backend/thanks_mail/signature.txt, GET /personal-content 의 signature). 감사·맞춤 메일과 같은 맺음말을 쓰려고 둠 */
+let contentSignature = "";
+export function setContentSignature(signature: string) { contentSignature = signature.trim(); }
 export function createContentDraft(recommendation: Recommendation, publication: ContentPublication): ContentMailDraft {
   const { customer } = recommendation;
   const who = `${customer.name || "고객"} ${customer.title ? `${customer.title}님` : "님"}`.replace(" 님", "님");
-  const greeting = `${who}, 안녕하세요. 이음러닝 한서윤입니다.`;
+  const greeting = `${who}, 안녕하세요. 이음러닝 마케팅본부장 한서윤입니다.`;
   const note = publication.note;
   const story = hasStory(publication);
   const middle = story
     ? `${note!.scene}\n\n${`${note!.key_point} ${note!.closing || ""}`.trim()}\n\n${whyLine(recommendation, publication, true)}`
     : whyLine(recommendation, publication, false);
   const linkTitle = publication.external && note?.source ? `${publication.title} (${note.source})` : publication.title;
-  return { recommendationId: recommendation.id, sender: SENDER, subject: `[이음러닝] ${note?.subject || publication.title}`, body: `${greeting}\n\n${middle}\n\n${linkTitle}\n${publication.link}\n\n${SENDER} 드림`, status: "draft", reviewed: false, excluded: false };
+  return { recommendationId: recommendation.id, sender: SENDER, subject: `[이음러닝] ${note?.subject || publication.title}`, body: `${greeting}\n\n${middle}\n\n${linkTitle}\n${publication.link}\n\n감사합니다.\n\n이음러닝 한서윤 드림${contentSignature ? `\n\n${contentSignature}` : ""}`, status: "draft", reviewed: false, excluded: false };
 }
 export { publicationCatalog };

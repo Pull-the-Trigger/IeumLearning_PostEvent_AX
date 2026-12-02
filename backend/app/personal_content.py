@@ -39,6 +39,7 @@ router = APIRouter()
 HANDOFF_REASON = "영업 담당 전달 — 도입 검토 고객은 영업 담당이 연락하므로 상담 때 함께 보낼 글로 넘김"
 SALES_REASON = "영업 담당 전달 — 맞춤 메일에서 영업으로 넘어간 고객이라 정기 발송을 멈춤 (영업 상담 때 함께 보낼 글)"
 NOTES_PATH = ROOT / "backend" / "personal_content" / "content_notes.json"
+SIGNATURE_PATH = ROOT / "backend" / "thanks_mail" / "signature.txt"  # 감사·맞춤 메일과 같은 서명 블록 (12/2 세 메일 말투 통일)
 ADOPTION_TOPICS = {"AI 도입 우선순위", "AI 전환 로드맵"}
 ADOPTION_LABEL = {"Y": "예", "REVIEW": "검토 중", "N": "아니오"}
 YES_NO_LABEL = {"Y": "예", "N": "아니오"}
@@ -266,7 +267,8 @@ def build_personal_content(as_of=None):
     recommendations = {a["content_id"]: [] for a in contents}
     for row, a, role in candidates:
         recommendations[a["content_id"]].append(row)
-    return {"publications": publications, "recommendations": recommendations}
+    signature = SIGNATURE_PATH.read_text(encoding="utf-8").strip("\n") if SIGNATURE_PATH.exists() else ""
+    return {"publications": publications, "recommendations": recommendations, "signature": signature}
 
 
 @router.get("/personal-content")

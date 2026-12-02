@@ -524,12 +524,13 @@ function Evidence({ person, departments, today, busy, onHistory, onRequest }: { 
   if (survey) rows.push({ label: "설문 응답", value: survey });
   if (e.attendCount) rows.push({ label: "참석 이력", value: <button className="text-button" type="button" onClick={onHistory}>누적 행사 참석 {e.attendCount}회 ›</button> });
   // 담당자 연결: 담당자 이름·연락 방식은 보여 주지 않고 부서·요청함·회신 기한만. 메일이 발송되면 요청함에 요청이 만들어짐
+  // 영업 + 요청함에 보내기면 메일 발송 전에 요청이 먼저 생기므로(backend sync_sales_requests) 기한 기준은 요청일. 그 밖에는
   // 회신 기한을 비우면 발송일 + 3영업일 (고른 날이 발송일보다 이르면 그것도 발송일 + 3영업일, backend personal_mail.request_due)
   const request = e.staff ? <div className="personal-request">
     <span>담당자 연결 ·</span>
     <select className="select-sm" value={person.request.dept} disabled={busy} onChange={(ev) => onRequest({ ...person.request, dept: ev.target.value })} aria-label="요청할 부서">{departments.map((dept) => <option key={dept} value={dept}>{dept}</option>)}</select>
     <label className="personal-request-check"><input type="checkbox" checked={person.request.send} disabled={busy} onChange={(ev) => onRequest({ ...person.request, send: ev.target.checked })} /> 요청함에 보내기</label>
-    <span className="personal-request-due"><span className="personal-request-sep" aria-hidden="true">·</span>회신 기한<DatePicker value={person.request.due ?? ""} onChange={(due) => onRequest({ ...person.request, due: due || null })} min={today || undefined} placeholder="발송일 + 3영업일" ariaLabel="회신 기한" /></span>
+    <span className="personal-request-due"><span className="personal-request-sep" aria-hidden="true">·</span>회신 기한<DatePicker value={person.request.due ?? ""} onChange={(due) => onRequest({ ...person.request, due: due || null })} min={today || undefined} placeholder={person.request.send && person.request.dept === "영업" ? "요청일 + 3영업일" : "발송일 + 3영업일"} ariaLabel="회신 기한" /></span>
   </div> : null;
   if (e.article) rows.push({ label: "답한 방법", value: <>추천 글 「{e.article.title}」{e.article.publishedDate ? <small className="personal-evidence-sub"> {md(e.article.publishedDate)} 발행</small> : null}{request}</> });
   else if (e.staff || e.articleReason) rows.push({ label: "답한 방법", value: <>{request ?? "추천 글 없음"}{e.articleReason && <small className="personal-evidence-sub personal-evidence-reason">{e.articleReason}</small>}</> });
