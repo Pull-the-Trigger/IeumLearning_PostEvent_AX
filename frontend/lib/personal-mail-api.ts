@@ -18,8 +18,10 @@ export type PersonalMailSummary = {
   /** 검토 대기 중 승인한(유효) 메일 수 (individual = 중요 / bulk = 그 밖) */
   individualApproved: number; bulkApproved: number;
   scheduledCount: number; sentCount: number; pendingCount: number;
-  /** 'YYYY-MM-DD 23:59' (행사 다음 날부터 영업일 7일째) */
-  sendBy: string | null; sendByPassed: boolean | null; scheduledAt?: string; sentAt?: string;
+  /** 'YYYY-MM-DD 23:59' (행사 다음 날부터 영업일 5일째 = 일주일) */
+  sendBy: string | null; sendByPassed: boolean | null;
+  /** 목표일 'YYYY-MM-DD 23:59' (행사 다음 날부터 영업일 3일째). 지나면 '목표 지남'(주의) */
+  targetBy?: string | null; targetPassed?: boolean | null; scheduledAt?: string; sentAt?: string;
   /** 발송 완료 근거: 이 화면 승인(approval) / 기존 발송 기록(record, 행사별 설정 event_mail_settings.personal_mail_record_sent) */
   sentSource?: "approval" | "record" | null;
 };

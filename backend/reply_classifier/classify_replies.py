@@ -26,6 +26,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT))  # backend.* (기준일·조직 기준·사용자 이름)
 from rules import classify_by_rules  # noqa: E402
 from llm import classify_by_llm  # noqa: E402
+
+MIN_CONF = 0.6  # AI 확신도가 이보다 낮으면 담당자(STAFF)로 — 사전 질문 분류(pre_question/classify.py)와 같은 기준 (REQ-C03)
 from backend.app.users import current_user_name  # noqa: E402
 from backend.config import org  # noqa: E402
 from backend.db.conn import today as base_today  # noqa: E402
@@ -148,6 +150,9 @@ def run(in_path, out_stem, today=None, use_llm=True):
             llm = classify_by_llm(subject, body, profile_summary(p)) if use_llm else None
             if llm:
                 res = llm
+                if res["confidence"] < MIN_CONF and res["category"] != "STAFF":
+                    res = {**res, "category": "STAFF", "needs_human": True,
+                           "reasons": res["reasons"] + [f"AI 확신 낮음({res['confidence']:.2f}, {llm['category']}) → 담당자"]}
             else:
                 why = "AI 안 씀 (--no-llm)" if not use_llm else "AI 키 없음"
                 res = {**res, "category": "STAFF", "reasons": res["reasons"] + [f"{why} → 담당자"]}

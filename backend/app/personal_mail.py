@@ -11,8 +11,9 @@
   발송: [지금 발송] sent_at / [예약 발송] scheduled_at (예약 시각이 지나면 발송으로 봄). 승인이 유효한 메일만 보냄
   실제 메일은 보내지 않고 상태만 기록합니다 (발송 시뮬레이션).
 행사 상태: draft / review(안 보낸 사람이 있음) / scheduled(남은 사람이 모두 예약) / sent(포함한 사람 모두 발송)
-발송 기한: mail_approvals.personal_mail_deadline (행사 다음 날부터 영업일 7일째, 그날 23:59까지. 주말·org.json holidays 제외,
-  REQ-A16 팀 결정으로 3 → 7영업일로 변경). 홈(/dashboard)도 같은 함수.
+발송 기한 두 단계 (REQ-A16, 12/2): 목표 = mail_approvals.personal_mail_target (행사 다음 날부터 영업일 3일째, 지나면 '목표 지남' 주의),
+  기한 = mail_approvals.personal_mail_deadline (영업일 5일째 = 일주일, 그날 23:59까지, 지나면 '기한 지남'). 주말·org.json holidays 제외.
+  홈(/dashboard)도 같은 함수.
 중요 = 초안 approval '한 통씩 승인' (approvalType individual. 대표·임원 직함, 설문 연락 희망 — backend/pre_question/plan_followups.py 가 정함).
   화면 승인은 중요 여부와 상관없이 [승인 후 다음](한 명) / [선택 승인](고른 사람) / [승인 취소 n건](승인 완료 전체 해제).
 부서 요청 (요청함 연결): 담당자 연결 갈래(SALES·STAFF)이고 [요청함에 보내기]가 켜진 사람의 메일이 발송되면
@@ -166,6 +167,11 @@ def _states(con, event_id=None):
         raise HTTPException(503, f"맞춤 메일 상태 표를 읽지 못했어요 ({e}). API 서버를 다시 시작해 주세요.")
 
 
+def _target_by(event):
+    day = ma.personal_mail_target(event["event_date"])
+    return f"{day.isoformat()} 23:59" if day else None
+
+
 def _send_by(event):
     day = ma.personal_mail_deadline(event["event_date"])
     return f"{day.isoformat()} 23:59" if day else None
@@ -220,7 +226,7 @@ def _event_summary(con, ev, upload, pairs, unmatched, states, t, now):
         status = "scheduled"
     else:
         status = "review"
-    send_by = _send_by(ev)
+    send_by, target_by = _send_by(ev), _target_by(ev)
     rows = [states.get((ev["event_id"], email)) or {} for email, _, _ in pairs] if ready else []
     sent_times = [record if record else (r.get("sent_at") or r.get("scheduled_at")) for r, p in zip(rows, people) if p["status"] == "sent"]
     sched_times = [r.get("scheduled_at") for r, p in zip(rows, people) if p["status"] == "scheduled"]
@@ -239,6 +245,7 @@ def _event_summary(con, ev, upload, pairs, unmatched, states, t, now):
         "bulkApproved": sum(not p["individual"] and p["approved"] for p in unsent if p["status"] == "review"),
         "scheduledCount": len(sched_times), "sentCount": len(sent_times), "pendingCount": len(unsent),
         "sendBy": send_by, "sendByPassed": (now[:16] > send_by) if send_by else None,
+        "targetBy": target_by, "targetPassed": (now[:16] > target_by) if target_by else None,
     }
     if sched_times:
         out["scheduledAt"] = min(sched_times)
