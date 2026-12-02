@@ -36,6 +36,7 @@ from backend.app.personal_content_drafts import router as personal_content_draft
 from backend.app.personal_mail import _split_case_id, event_summaries, router as personal_mail_router, sync_personal_requests
 from backend.app.sales import router as sales_router
 from backend.app.thanks import router as thanks_router
+from backend.app.upload_history import router as upload_history_router
 from backend.app.uploads import router as uploads_router
 from backend.db.conn import connect, demo_today, read_env, today
 from backend.inquiry import department_requests as dept_rules
@@ -81,6 +82,7 @@ app.include_router(auto_analysis.router)  # 설문 희망 주제 [분석하기] 
 app.include_router(uploads_router)  # 참석 명단·설문 응답 업로드, 설문 응답 가져오기 (backend/app/uploads.py)
 app.include_router(event_registry_router)  # 행사 등록·00 행사목록 업로드 (backend/app/event_registry.py)
 app.include_router(data_uploads_router)  # 03 발행 글·04 후속 연락 기록 업로드 (backend/app/data_uploads.py)
+app.include_router(upload_history_router)  # 데이터 관리 등록 이력 (backend/app/upload_history.py)
 app.include_router(dashboard_router)  # 홈 화면 집계 (backend/app/dashboard.py)
 app.include_router(sales_router)  # 영업 후보 조회 및 행사별 성과 집계 (backend/app/sales.py)
 app.include_router(inquiries_router)  # 문의 답변 화면 (backend/app/inquiries.py)

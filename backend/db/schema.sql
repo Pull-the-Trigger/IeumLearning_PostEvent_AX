@@ -4,7 +4,7 @@
 -- - 여러 번 실행해도 됩니다 (CREATE ... IF NOT EXISTS).
 -- - 외래 키는 SQLite 연결마다 켜야 합니다:  PRAGMA foreign_keys = ON;
 -- - 데이터 넣는 순서: events → companies → customers → participation → surveys → interactions, contents → mail_drafts
--- - load.py 가 비우지 않는 표: mail_approvals, thanks_exclusions, thanks_settings, event_uploads, event_mail_settings, survey_connections, inquiries, inquiry_messages, department_requests,
+-- - load.py 가 비우지 않는 표: mail_approvals, thanks_exclusions, thanks_settings, event_uploads, upload_history, event_mail_settings, survey_connections, inquiries, inquiry_messages, department_requests,
 --   surveys(처음 한 번만 초기 적재), 화면에서 업로드한 행사의 participation(그대로 다시 넣음)
 -- - 날짜는 TEXT 'YYYY-MM-DD', Y/N 값은 TEXT 'Y' / 'N' (빈 값은 NULL)
 
@@ -672,3 +672,20 @@ CREATE TABLE IF NOT EXISTS analysis_jobs (
     started_at      TEXT NOT NULL,                                            -- 'YYYY-MM-DD HH:MM:SS'
     completed_at    TEXT
 );
+
+-- 데이터 관리 업로드 기록 (파일을 저장할 때마다 1행, 이력 보존. backend/app/upload_history.py). load.py 는 이 표를 비우지 않음, 외래 키 없음
+-- 행사·참석 명단·설문·후속 연락 기록·발행 글 업로드 모두. 참석 명단·설문은 event_uploads 에도 따로 남음 (감사 메일이 '업로드됨' 판정에 씀)
+-- new/changed/same_rows 가 NULL 이면 그 종류는 구분하지 않은 기록 (결과 글에 '저장됨 · n행')
+CREATE TABLE IF NOT EXISTS upload_history (
+    upload_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind         TEXT NOT NULL CHECK (kind IN ('events', 'attendance', 'survey', 'interactions', 'contents')),
+    event_id     TEXT,                                                         -- 참석 명단·설문만
+    file_name    TEXT,
+    file_rows    INTEGER NOT NULL DEFAULT 0,                                   -- 파일의 데이터 행 수
+    new_rows     INTEGER,
+    changed_rows INTEGER,
+    same_rows    INTEGER,
+    skipped_rows INTEGER NOT NULL DEFAULT 0,                                   -- 넣지 않은 행 (기준일 뒤 등)
+    uploaded_at  TEXT NOT NULL                                                 -- 'YYYY-MM-DD HH:MM:SS'
+);
+CREATE INDEX IF NOT EXISTS idx_upload_history_kind ON upload_history (kind, uploaded_at);

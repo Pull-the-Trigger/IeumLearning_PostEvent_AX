@@ -1,6 +1,6 @@
 /** 데이터 관리 화면의 등록·업로드 API. 파일 업로드는 미리보기(저장 안 함) → 같은 파일로 저장. */
 import type { AutoAnalysis } from "@/lib/thanks-api";
-import { apiPost, apiPostForm } from "@/lib/api";
+import { apiGet, apiPost, apiPostForm } from "@/lib/api";
 
 type FilePreviewBase = { fileName: string; rowCount: number; errors: string[]; warnings: string[]; canSave: boolean };
 
@@ -22,3 +22,8 @@ export function previewContentsFile(file: File) { return apiPostForm<RecordsFile
 export function saveContentsFile(file: File) { return apiPostForm<RecordsFilePreview & { autoAnalysis: AutoAnalysis }>("/contents/upload", fileForm(file)); }
 export function previewInteractionsFile(file: File) { return apiPostForm<InteractionsFilePreview>("/interactions/upload/preview", fileForm(file)); }
 export function saveInteractionsFile(file: File) { return apiPostForm<InteractionsFilePreview>("/interactions/upload", fileForm(file)); }
+
+/** 등록 이력 (GET /data-uploads). 결과 글은 서버가 한글로 만든 것 */
+export type UploadHistoryKind = "events" | "attendance" | "survey" | "interactions" | "contents";
+export type UploadHistoryItem = { uploadId: string; kind: UploadHistoryKind; kindLabel: string; eventId: string | null; eventName: string | null; fileName: string | null; uploadedAt: string; result: string };
+export function getUploadHistory(kinds: UploadHistoryKind[]) { return apiGet<UploadHistoryItem[]>(`/data-uploads?kinds=${kinds.join(",")}`); }

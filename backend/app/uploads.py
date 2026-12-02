@@ -22,6 +22,7 @@ from pydantic import BaseModel
 from backend.app import auto_analysis
 from backend.app import mail_approvals as ma
 from backend.app import thanks as th
+from backend.app import upload_history as uh
 from backend.db import event_data as ed
 from backend.db.conn import ROOT, today
 from backend.thanks_mail import build_thanks as bt
@@ -185,6 +186,8 @@ def attendance_save(event_id: str, file: UploadFile = File(...)):
             ed.link_interactions(con, event_id)   # 명단보다 먼저 들어온 후속 연락 기록 연결
             cur = con.execute("INSERT INTO event_uploads (event_id, kind, file_name, row_count, uploaded_at, source)"
                               " VALUES (?, 'attendance', ?, ?, ?, 'upload')", [event_id, fname, preview["rowCount"], now])
+            uh.record(con, "attendance", fname, preview["rowCount"], event_id=event_id, new=preview["validRows"],
+                      skipped=preview["rowCount"] - preview["validRows"], now=now)
             return cur.lastrowid, ed.sync_thanks_drafts(con, event_id, t, now)
 
         upload_id, drafts = _transaction(con, work)
@@ -294,6 +297,8 @@ def survey_file_save(event_id: str, file: UploadFile = File(...)):
             added, drafts = _apply_surveys(con, event_id, new, t, now)
             con.execute("INSERT INTO event_uploads (event_id, kind, file_name, row_count, uploaded_at, source)"
                         " VALUES (?, 'survey', ?, ?, ?, 'upload')", [event_id, fname, preview["eventRows"], now])
+            uh.record(con, "survey", fname, preview["eventRows"], event_id=event_id, new=preview["newRows"],
+                      same=preview["duplicateRows"], skipped=preview["futureRows"] + preview["otherEventRows"], now=now)
             return preview, added, drafts
 
         preview, added, drafts = _transaction(con, work)

@@ -940,6 +940,7 @@ select.select-sm, .pagination select { height: 32px; font-size: 13px; }
 .data-upload-area small, .data-upload-footer, .data-upload-result small, .data-history-row span { color: var(--muted); font-size: 11px; }
 .data-upload-footer { justify-content: space-between; margin-top: 10px; }
 .data-upload-results { display: grid; gap: 8px; margin-top: 12px; }
+.data-history-row span { display: block; font-size: 13px; }
 .data-upload-result, .data-history-row { min-width: 0; padding: 10px 12px; background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 6px; }
 .data-upload-result { display: flex; align-items: center; gap: 9px; }
 .data-upload-result > div, .data-history-row > div { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 4px; }

@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from backend.app import auto_analysis
 from backend.app import mail_approvals as ma
+from backend.app import upload_history as uh
 from backend.app import uploads as up
 from backend.db import event_data as ed
 from backend.db.conn import today
@@ -211,6 +212,8 @@ def events_file_save(file: UploadFile = File(...)):
                 if "thanks_mail_sent" not in r and ed.event_change(con, {"event_id": r["event_id"]}) == "new":
                     r = {**r, "thanks_mail_sent": "N"}
                 ed.upsert_event(con, r, t, now)
+            uh.record(con, "events", fname, preview["rowCount"], new=preview["newEvents"], changed=preview["updatedEvents"],
+                      same=preview["unchangedEvents"], now=now)
             return preview
 
         saved = up._transaction(con, work)

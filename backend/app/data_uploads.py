@@ -15,6 +15,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from backend.app import auto_analysis
 from backend.app import mail_approvals as ma
+from backend.app import upload_history as uh
 from backend.app import uploads as up
 from backend.db import event_data as ed
 from backend.db.conn import today
@@ -130,7 +131,7 @@ def _run_preview(analyze, file):
         con.close()
 
 
-def _run_save(analyze, save, file):
+def _run_save(analyze, save, file, kind):
     fname, data = up._read_upload(file)
     con = ma.open_db()
     try:
@@ -139,6 +140,8 @@ def _run_save(analyze, save, file):
             if preview["errors"]:
                 raise HTTPException(400, " / ".join(preview["errors"]))
             save(con, rows)
+            uh.record(con, kind, fname, preview["rowCount"], new=preview["newRows"], changed=preview["updatedRows"],
+                      same=preview["unchangedRows"], skipped=preview["futureRows"], now=ma.now_str())
             return preview
 
         return up._transaction(con, work)
@@ -153,7 +156,7 @@ def contents_preview(file: UploadFile = File(...)):
 
 @router.post("/contents/upload")
 def contents_save(file: UploadFile = File(...)):
-    saved = _run_save(_analyze_contents, ed.upsert_contents, file)
+    saved = _run_save(_analyze_contents, ed.upsert_contents, file, "contents")
     return {**saved, "autoAnalysis": auto_analysis.after_save()}
 
 
@@ -164,5 +167,5 @@ def interactions_preview(file: UploadFile = File(...)):
 
 @router.post("/interactions/upload")
 def interactions_save(file: UploadFile = File(...)):
-    saved = _run_save(_analyze_interactions, ed.upsert_interactions, file)
+    saved = _run_save(_analyze_interactions, ed.upsert_interactions, file, "interactions")
     return {**saved, "autoAnalysis": auto_analysis.after_save(keywords=False)}
