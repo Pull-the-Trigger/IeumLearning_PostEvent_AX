@@ -10,7 +10,7 @@ import { nowOn } from "@/components/newsletter-wizard";
 import { LoadError } from "@/components/mail-common";
 import { StatusText } from "@/components/status-text";
 import { PageHeader } from "@/components/page-header";
-import { createContentDraft, getRecommendationType, recommendationTypes, type ContentMailDraft, type ContentMailStatus, type ContentPublication, type Recommendation, type RecommendationType, hasStory } from "@/lib/personal-content-data";
+import { createContentDraft, setContentSignature, getRecommendationType, recommendationTypes, type ContentMailDraft, type ContentMailStatus, type ContentPublication, type Recommendation, type RecommendationType, hasStory } from "@/lib/personal-content-data";
 import type { Publication } from "@/lib/newsletter-data";
 import { CONTENT_SAVE_FAILED, getPersonalContent, listContentDrafts, migrateLegacyContentDrafts, saveContentDraft, saveContentDrafts } from "@/lib/personal-content-api";
 import type { StatusTone } from "@/lib/dashboard-data";
@@ -65,6 +65,7 @@ export function PersonalContentPage() {
       try {
         const [data, saved] = await Promise.all([getPersonalContent(controller.signal), listContentDrafts(controller.signal)]);
         if (cancelled) return;
+        setContentSignature(data.signature ?? "");
         setPublications(data.publications);
         setApiRecommendations(data.recommendations);
         setDrafts(Object.fromEntries(saved.items.map((item) => [item.recommendationId, item])));
@@ -127,7 +128,7 @@ export function PersonalContentPage() {
     <section className="mail-card personal-content-reasons">
       <div className="personal-content-reasons-head"><h2>추천 이유별 참가자</h2><p>누르면 그 이유가 있는 글만 남아요 · 한 사람이 여러 글에 추천될 수 있어요</p></div>
       <div className="personal-content-reason-cards">{recommendationTypes.map((item) => {
-        const handoff = item.code === "R03";
+        const handoff = false; // 12/2: 도입 검토형(R03)도 다른 유형처럼 이번 회차 추천으로 셈 (영업 전달 제외 없앰)
         const roleOnly = item.code === "R05";
         const matched = allRecommendations.filter((recommendation) => recommendation.type === item.code && (handoff ? recommendation.excludedReason?.startsWith("영업 담당 전달") : roleOnly ? recommendation.excludedReason?.startsWith("직무만") : isThisRound(recommendation)));
         const people = new Set(matched.map((recommendation) => recommendation.customer.id)).size;
@@ -212,7 +213,7 @@ function RecommendationModal({ publication, recommendations, drafts, onClose, on
   };
   const selectVisible = () => changeSelected((current) => [...current, ...visibleIds.filter((id) => !current.includes(id))]);
   const clearVisible = () => changeSelected((current) => current.filter((id) => !visibleIds.includes(id)));
-  const reasonCount = (code: RecommendationType) => code === "R03" ? recommendations.filter(isHandoff).length : eligible.filter((item) => item.type === code).length;
+  const reasonCount = (code: RecommendationType) => eligible.filter((item) => item.type === code).length;
 
   return createPortal(<div className="modal-backdrop" role="presentation"><div className="recipient-modal personal-content-recommendation-modal" role="dialog" aria-modal="true">
     <div className="modal-header"><div><h2>{publication.title}</h2><p>{publication.channel} · {publication.topic} · {publication.audience} · {shortDate(publication.publishedAt)} 발행 · <a href={publication.link} target="_blank" rel="noreferrer">원문 보기 ↗</a></p></div><button className="icon-button" type="button" onClick={onClose} aria-label="닫기"><X size={20} /></button></div>

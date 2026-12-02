@@ -3,7 +3,7 @@ import { LEGACY_CONTENT_STORAGE_KEY, type ContentMailDraft, type ContentPublicat
 
 export const CONTENT_SAVE_FAILED = "저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.";
 
-export function getPersonalContent(signal?: AbortSignal) { return apiGet<{ publications: ContentPublication[]; recommendations: Record<string, Recommendation[]> }>("/personal-content", { signal }); }
+export function getPersonalContent(signal?: AbortSignal) { return apiGet<{ publications: ContentPublication[]; recommendations: Record<string, Recommendation[]>; signature?: string }>("/personal-content", { signal }); }
 
 // ---- 메일 초안 저장 (backend/app/personal_content_drafts.py) ----
 export function listContentDrafts(signal?: AbortSignal) { return apiGet<{ items: ContentMailDraft[] }>("/personal-content/drafts", { signal }); }
