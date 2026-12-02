@@ -40,6 +40,7 @@ from backend.app.uploads import router as uploads_router
 from backend.db.conn import connect, demo_today, read_env, today
 from backend.inquiry import department_requests as dept_rules
 from backend.inquiry import rules as inquiry_rules
+from backend.sales import performance as sales_performance_data
 from backend.survey_analysis import topic_analysis
 
 DEFAULT_CORS_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
@@ -389,7 +390,7 @@ def event_performance(event_id: str):
     """행사성과 확인 화면의 01~03 영역에 필요한 DB 집계와 원자료를 반환합니다.
 
     후속 연락 숫자 (followup_numbers, 각 화면과 같은 규칙 함수):
-      salesInquiryCount  부서 요청 중 영업 문의로 집계(sales_lead = 1)한 문의·맞춤 메일 건 수 (여러 부서가 체크해도 1건)
+      salesPerformanceCount  실제 영업성과 건 수 (신규 업무는 직접 연락 + 추가 진행 예정 + 회신 완료)
       followupStats.personalMail        {targetCount, sentCount, overdueCount} 또는 null(참석 명단 업로드 전·행사 전)
       followupStats.inquiries           {totalCount(답변 불필요 제외), answeredCount, lateCount, overdueCount}
       followupStats.departmentRequests  {totalCount(이관됨 제외), repliedCount, checkingCount, overdueCount}
@@ -545,20 +546,23 @@ def _personal_mail_numbers(con, event_id, t, now):
 
 
 def followup_numbers(event_id):
-    """행사 성과 화면의 후속 연락 숫자 (후속 연락 완료 지표·05 표·영업 문의 집계)."""
+    """행사 성과 화면의 후속 연락 숫자 (후속 연락 완료 지표·05 표·영업성과)."""
     t, now = today(), mail_approvals.now_str()
     try:
         con = mail_approvals.open_db()
     except HTTPException:
-        return {"salesInquiryCount": None, "followupStats": {"personalMail": None, "inquiries": None, "departmentRequests": None}}
+        return {"salesPerformanceCount": None, "salesInquiryCount": None,
+                "followupStats": {"personalMail": None, "inquiries": None, "departmentRequests": None}}
     try:
         sync_personal_requests(con)  # 예약 시각이 지난 맞춤 메일의 부서 요청 (/dashboard·요청함과 같은 숫자)
         personal = _personal_mail_numbers(con, event_id, t, now)
         try:
             all_inquiries = con.execute("SELECT inquiry_id, event_id, received_at, status FROM inquiries").fetchall()
             requests = con.execute("SELECT * FROM department_requests").fetchall()
+            sales_summary = sales_performance_data.summary(sales_performance_data.records(con, event_id))
         except sqlite3.OperationalError:
-            return {"salesInquiryCount": None, "followupStats": {"personalMail": personal, "inquiries": None, "departmentRequests": None}}
+            return {"salesPerformanceCount": None, "salesInquiryCount": None,
+                    "followupStats": {"personalMail": personal, "inquiries": None, "departmentRequests": None}}
     finally:
         con.close()
 
@@ -568,9 +572,10 @@ def followup_numbers(event_id):
     inquiry_event = {r["inquiry_id"]: r["event_id"] for r in all_inquiries}
     event_requests = [r for r in requests if _request_event(r, inquiry_event) == event_id]
     live = dept_rules.active(event_requests)
-    sales_cases = {("inquiry", r["inquiry_id"]) if r["inquiry_id"] else ("case", r["case_id"]) for r in event_requests if r["sales_lead"]}
     return {
-        "salesInquiryCount": len(sales_cases),
+        "salesPerformanceCount": sales_summary["salesPerformanceCount"],
+        # Compatibility alias for older clients.
+        "salesInquiryCount": sales_summary["salesInquiryCount"],
         "followupStats": {
             "personalMail": personal,
             "inquiries": {"totalCount": sum(r["status"] != "no_reply" for r in mine),

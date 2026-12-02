@@ -282,7 +282,8 @@ def sales_analysis_start(event_id: str):
             job = _latest_job(con, event_id, "sales_ai")
             if job and job["status"] == "running":
                 raise HTTPException(409, "이미 분석하고 있어요.")
-            candidate_ids = sales.visible_candidate_ids(event_id)
+            # 사용자가 분석을 요청한 시점에만 실제 영업 전달 원천을 기존 분석 캐시에 연결한다.
+            candidate_ids = sales.prepare_analysis_candidate_ids(event_id)
             counts = sales_analyze.pending_counts(con, event_id, candidate_ids)
             if not counts["pending"]:
                 raise HTTPException(409, "새로 분석할 근거가 없어요.")

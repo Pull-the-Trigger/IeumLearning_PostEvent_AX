@@ -67,6 +67,20 @@ class SalesAnalysisTest(unittest.TestCase):
                  " VALUES ('S1', 'E08', '2026-09-02', 'Y', 'a@x.example', 'Y')")
         generate.run()
         self.mark_sent([("E08", "a"), ("E08", "b"), ("E09", "d")])   # c 는 메일을 안 보냄 → 영업 목록에 안 보임
+        self.handoff("E08", "a", "Q001", "R001")
+        self.handoff("E08", "b", "Q002", "R002")
+        self.handoff("E09", "d", "Q003", "R003")
+
+    def handoff(self, event_id, name, request_id, inquiry_id):
+        email = f"{name}@x.example"
+        self.sql("""INSERT INTO inquiries
+            (inquiry_id,email,name,company,event_id,channel,body,received_at,category,status,created_at,updated_at)
+            VALUES (?,?,?,'가나',?,'기타','교육 도입 조건을 문의합니다.','2026-09-03 09:00','영업 문의','department','x','x')""",
+            [inquiry_id, email, name, event_id])
+        self.sql("""INSERT INTO department_requests
+            (request_id,inquiry_id,origin,requester,department,ask,due_date,requested_at,status,unread,created_at,updated_at)
+            VALUES (?,?,'문의 답변','마케팅','영업','고객 문의 확인','2026-09-20','2026-09-04 09:00','checking',1,'x','x')""",
+            [request_id, inquiry_id])
 
     def mark_sent(self, people):
         for event_id in {event_id for event_id, _ in people}:
@@ -106,7 +120,7 @@ class SalesAnalysisTest(unittest.TestCase):
 
     def test_counts_only_visible_candidates_of_that_event(self):
         status = auto.sales_analysis_status("E08")
-        self.assertEqual((status["pendingCount"], status["aiCount"], status["aiAvailable"], status["job"]), (3, 2, True, None))   # a: 사전 질문+설문, b: 사전 질문 (c 는 안 보임)
+        self.assertEqual((status["pendingCount"], status["aiCount"], status["aiAvailable"], status["job"]), (3, 2, True, None))
         self.assertEqual(auto.sales_analysis_status("E09")["pendingCount"], 1)
 
     def test_without_key_ai_work_is_refused(self):
@@ -120,16 +134,16 @@ class SalesAnalysisTest(unittest.TestCase):
         self.assertEqual(status["job"]["status"], "running")
         auto.wait_idle()
         status = auto.sales_analysis_status("E08")
-        self.assertEqual((status["pendingCount"], status["job"]["status"], status["job"]["requestedCount"]), (0, "completed", 3))
+        self.assertEqual((status["pendingCount"], status["job"]["status"], status["job"]["requestedCount"]), (0, "completed", 5))
         self.assertEqual(self.client.calls, 1)
-        self.assertEqual(self.types(), {("a@x.example", "S01"), ("a@x.example", "S03"), ("b@x.example", "S03")})   # c(안 보임)·E09 는 그대로
+        self.assertEqual(self.types(), {("a@x.example", "S01"), ("a@x.example", "S03"), ("b@x.example", "S03")})
         self.assertEqual(auto.sales_analysis_status("E09")["pendingCount"], 1)
         self.assertEqual(self.refused(), (409, "새로 분석할 근거가 없어요."))
         self.assertEqual(self.client.calls, 1)
         row = self.sql("SELECT result_json FROM analysis_jobs WHERE kind = 'sales_ai'")[0]
-        self.assertEqual(json.loads(row["result_json"]), {"analyzed": 3, "failed": 0, "llmCalls": 1})
+        self.assertEqual(json.loads(row["result_json"]), {"analyzed": 5, "failed": 0, "llmCalls": 1})
 
-    def test_rule_only_work_runs_without_a_key(self):
+    def test_actual_handoff_text_requires_key_even_when_survey_is_rule_based(self):
         con = connect()
         ed.upsert_event(con, {"event_id": "E10", "event_name": "설문만 특강", "event_date": "2026-09-01"}, today(), "2026-09-01 00:00:00")
         con.commit()
@@ -139,12 +153,11 @@ class SalesAnalysisTest(unittest.TestCase):
                  " VALUES ('S2', 'E10', '2026-09-02', 'Y', 'e@x.example', 'Y')")
         generate.run()
         self.mark_sent([("E10", "e")])
+        self.handoff("E10", "e", "Q010", "R010")
         self.key = None
         status = auto.sales_analysis_status("E10")
         self.assertEqual((status["pendingCount"], status["aiCount"]), (1, 0))
-        auto.sales_analysis_start("E10")
-        auto.wait_idle()
-        self.assertEqual(auto.sales_analysis_status("E10")["job"]["status"], "completed")
+        self.assertEqual(self.refused("E10"), (409, auto.NO_KEY_MESSAGE))
         self.assertEqual(self.client.calls, 0)
 
     def test_second_start_while_running_is_refused(self):
@@ -163,8 +176,8 @@ class SalesAnalysisTest(unittest.TestCase):
         auto.wait_idle()
         status = auto.sales_analysis_status("E08")
         self.assertEqual(status["job"]["status"], "failed")
-        self.assertEqual(self.sql("SELECT error FROM analysis_jobs WHERE kind = 'sales_ai'")[0]["error"], "2건 분석 실패")
-        self.assertEqual(status["pendingCount"], 2)   # 실패한 근거는 다시 대상
+        self.assertEqual(self.sql("SELECT error FROM analysis_jobs WHERE kind = 'sales_ai'")[0]["error"], "4건 분석 실패")
+        self.assertEqual(status["pendingCount"], 4)   # 실패한 근거는 다시 대상
         self.client = FakeClient()
         auto.sales_analysis_start("E08")
         auto.wait_idle()
