@@ -20,6 +20,10 @@
   지금 발송 = 발송 트랜잭션 안에서, 예약 발송 = 예약 시각이 지난 뒤 처음 읽을 때 sync_personal_requests (requested_at = 예약 시각).
   회신 기한 = request_due 가 발송일 이후면 그 값, 아니면 발송일 + 3영업일 (주말·org.json holidays 제외).
   발송 전·예약 취소·발송 제외·기존 발송 기록 행사는 만들지 않음. 요청함·모아보기의 고객 요약은 request_subjects.
+  예외 — 영업 고객 (12/2 팀 결정): 영업 갈래(SALES)이고 부서가 '영업'·요청함에 보내기 켜짐·발송 제외 아님이면
+  메일 발송을 기다리지 않고 영업 고객으로 정해진 때 바로 요청 1건 (sync_sales_requests, 읽을 때 맞춤).
+  기존 발송 기록 행사도 포함 (requested_at = 기록 발송일). 그 뒤 영업에서 빠지면(끄기·부서 변경·발송 제외)
+  아직 아무도 손대지 않은 요청만 거둬들임. 영업 성과는 요청함 기준으로 세므로 맞춤 메일 영업 고객이 빠지지 않게 하려는 것.
 기존 발송 기록: 행사별 설정 event_mail_settings.personal_mail_record_sent = 'Y' 인 행사는 발송 기한 날짜가 기준일 이하이면 받는 사람 모두 발송 완료로 봄
   (감사 메일 events.thanks_mail_sent 처럼 읽을 때 판정, DB 에 쓰지 않음. 원본에 맞춤 메일 발송 칸이 없어 시연용 가정)
 """
@@ -454,6 +458,8 @@ def _detail(con, event_id):
 
 STAFF_BRANCHES = ("SALES", "STAFF")
 REQUEST_ASK = "맞춤 메일에서 담당자 연결을 안내했어요. 연락 부탁드려요."
+SALES_ASK = "맞춤 메일 영업 고객이에요 (영업 신호·도입 관련 질문). 연락 부탁드려요."
+SALES_DEPT = "영업"
 REQUEST_REPLY_BUSINESS_DAYS = 3   # 회신 기한 기본값 = 발송일 + 3영업일
 CASE_PREFIX = "PM-"
 
@@ -506,6 +512,80 @@ def _create_request(con, event_id, email, m, p, st, sent_at):
 
 
 def sync_personal_requests(con):
+    """읽을 때 부서 요청을 맞춤: ① 예약 발송이 끝난 메일 (_sync_scheduled) ② 영업 고객 (sync_sales_requests).
+    부르는 곳·연결 조건은 _sync_scheduled 와 같음. 만든 개수를 돌려줌."""
+    made = _sync_scheduled(con)
+    try:
+        made += sync_sales_requests(con)
+    except HTTPException:
+        pass
+    return made
+
+
+def _untouched_sql():
+    """아직 아무도 손대지 않은 요청 조건 (거둬들여도 되는 것)."""
+    return ("status = 'checking' AND contacted_at IS NULL AND replied_at IS NULL"
+            " AND transferred_to IS NULL AND closed_at IS NULL")
+
+
+def sync_sales_requests(con):
+    """영업 고객은 메일 발송을 기다리지 않고 영업 요청함에 1건 (12/2 팀 결정, 모듈 설명 참고).
+    대상: 행사일 ≤ 기준일 · 참석 명단에 있음 · 갈래 SALES · 요청함 값 = 영업 + 보내기 켜짐 · 발송 제외 아님.
+    대상에서 빠졌고 SALES_ASK 로 만든 요청이 아직 손대지 않은 상태면 지움. 표가 없으면 조용히 건너뜀."""
+    t = today()
+    try:
+        existing = {r["case_id"]: dict(r) for r in con.execute(
+            "SELECT case_id, ask, department, " + _untouched_sql() + " AS untouched FROM department_requests WHERE case_id LIKE ?",
+            [CASE_PREFIX + "%"])}
+        states = _states(con)
+    except sqlite3.OperationalError:
+        return 0
+    csv_mails = load_mails(con)
+    attended = _attended(con)
+    events = {ev["event_id"]: ev for ev in _events(con)}
+    wanted = {}
+    for (event_id, email), m in csv_mails.items():
+        ev = events.get(event_id)
+        if m.get("branch") != "SALES" or not ev or ev["event_date"][:10] > t.isoformat():
+            continue
+        p = attended.get(event_id, {}).get(email)
+        st = states.get((event_id, email)) or {}
+        if p is None or st.get("excluded"):
+            continue
+        req = _request(st, m["branch"], _question(p, m))
+        if req["send"] and req["dept"] == SALES_DEPT:
+            wanted[case_id(event_id, email)] = (ev, email, m, p, req)
+    now = ma.now_str()
+    add = [cid for cid in wanted if cid not in existing]
+    drop = [cid for cid, r in existing.items()
+            if cid not in wanted and r["untouched"] and (r["ask"] or "").startswith(SALES_ASK)]
+    if not add and not drop:
+        return 0
+    made = 0
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        for cid in add:
+            ev, email, m, p, req = wanted[cid]
+            record = _record_day(con, ev, t)
+            at = f"{record} 09:00:00" if record else now
+            question = _question(p, m)
+            con.execute(
+                "INSERT INTO department_requests (request_id, case_id, origin, requester, department, ask, due_date, requested_at,"
+                " status, unread, created_at, updated_at) VALUES (?, ?, '맞춤 메일', ?, ?, ?, ?, ?, 'checking', 1, ?, ?)",
+                [_next_id(con, "department_requests", "request_id", "Q"), cid, f"마케팅 · {current_user_name()}".rstrip(" ·"),
+                 SALES_DEPT, SALES_ASK + (f"\n남긴 질문: {question}" if question else ""),
+                 request_due(req["due"], date.fromisoformat(at[:10])), at, now, now])
+            made += 1
+        for cid in drop:
+            con.execute("DELETE FROM department_requests WHERE case_id = ? AND " + _untouched_sql(), [cid])
+        con.execute("COMMIT")
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+    return made
+
+
+def _sync_scheduled(con):
     """예약 시각이 지나 발송 완료가 된 메일의 부서 요청을 만듦 (읽을 때 판정하는 예약 발송과 같은 방식).
     부르는 곳: GET /personal-mail(·/{id}), /department-requests, /department-replies(·/{id}), /dashboard.
     con 은 자동 커밋 연결 (ma.open_db · inquiries._open). 초안 표가 없으면 조용히 건너뜀. 만든 개수를 돌려줌."""
@@ -856,7 +936,8 @@ def personal_mail_restore(event_id: str, email: str):
 
 @router.put("/personal-mail/{event_id}/recipients/{email}/request")
 def personal_mail_request(event_id: str, email: str, body: RequestBody):
-    """요청함 연결 값 저장. 실제 부서 요청은 그 메일이 발송될 때 만듦 (_create_request). due 는 회신 기한 (비우면 발송일 + 3영업일)."""
+    """요청함 연결 값 저장. 실제 부서 요청은 그 메일이 발송될 때 만듦 (_create_request). 영업 고객(영업 + 보내기 켜짐)은
+    다음에 읽을 때 바로 만들어지고, 끄거나 부서를 바꾸면 손대지 않은 요청은 거둬들임 (sync_sales_requests). due 는 회신 기한 (비우면 발송일 + 3영업일)."""
     def fn(con, ev, mails, states, now):
         e, _ = _person(mails, email)
         names = org.department_names()

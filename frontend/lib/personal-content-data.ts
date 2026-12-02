@@ -9,7 +9,7 @@ export type Recommendation = { id: string; publicationId: string; customer: Cust
 export type ContentMailDraft = { recommendationId: string; sender: string; subject: string; body: string; status: ContentMailStatus; reviewed: boolean; excluded?: boolean; scheduledAt?: string; sentAt?: string };
 
 export const recommendationTypes: { code: RecommendationType; label: string; description: string }[] = [
-  { code: "R01", label: "질문 연계형", description: "사전 질문·현장 질문" }, { code: "R02", label: "관심 주제형", description: "설문 관심 주제" }, { code: "R03", label: "도입 검토형", description: "도입 검토 응답 → 영업 담당 전달" }, { code: "R04", label: "교류 이력형", description: "문의·상담·자료 요청" }, { code: "R05", label: "직무 연계형", description: "직무 (여러 글 중 고를 때 참고)" }, { code: "R06", label: "행사 연계형", description: "신청 후 불참한 행사의 후기" },
+  { code: "R01", label: "질문 연계형", description: "사전 질문·현장 질문" }, { code: "R02", label: "관심 주제형", description: "설문 관심 주제" }, { code: "R03", label: "도입 검토형", description: "설문 도입 검토 응답" }, { code: "R04", label: "교류 이력형", description: "문의·상담·자료 요청" }, { code: "R05", label: "직무 연계형", description: "직무 (여러 글 중 고를 때 참고)" }, { code: "R06", label: "행사 연계형", description: "신청 후 불참한 행사의 후기" },
 ];
 /** 예전에 초안을 두던 브라우저 키. DB 로 옮길 때만 읽음 (lib/personal-content-api.ts) */
 export const LEGACY_CONTENT_STORAGE_KEY = "ieum-learning-personal-content-v1";
@@ -45,11 +45,12 @@ export function hasStory(publication: ContentPublication) { return Boolean(publi
  *  - 쉬운 말, 링크는 하나, 외부 글은 출처를 밝힌다 */
 function gwaWa(word: string) { const ch = [...word].pop() ?? ""; const code = ch.charCodeAt(0); if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 ? "과" : "와"; return "과(와)"; }
 function whyLine(recommendation: Recommendation, publication: ContentPublication, story: boolean) {
-  const event = recommendation.relatedEvent?.name?.replace(/\s*·.*$/u, "").trim();
+  const event = recommendation.relatedEvent?.name?.replace(/\s*(·.*|\([^)]*\))$/u, "").trim();
   const topic = (recommendation.type === "R02" ? recommendation.supportingEvidence[0] || publication.topic : publication.topic).replace(/['"‘’“”]/gu, "");
   const also = story ? "도" : "";
   if (recommendation.type === "R01") return `${event ? `${event}${eulReul(event)} 신청하시며 ` : ""}남겨 주신 질문과${also} 이어지는 ${story ? "이야기라 먼저" : "글이 있어"} 보내 드립니다.`;
   if (recommendation.type === "R02") return `지난 설문에서 다음에 듣고 싶은 주제로 ${topic}${eulReul(topic)} 골라 주셔서 보내 드립니다.`;
+  if (recommendation.type === "R03") return "지난 설문에서 AI 교육 도입을 검토하고 있다고 답해 주셔서, 도움이 될 만한 글을 보내 드립니다.";
   if (recommendation.type === "R04") return `지난번 나눠 주신 이야기와${also} 이어지는 내용이라 보내 드립니다.`;
   if (recommendation.type === "R06" && event) return `신청해 주셨던 ${event}${gwaWa(event)} 이어지는 내용이라 보내 드립니다.`;
   return "관심 가지실 만한 글이 있어 보내 드립니다.";

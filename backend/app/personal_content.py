@@ -8,12 +8,13 @@
   R04 교류 이력형  후속 연락 기록이 있고, 그 사람의 질문·관심 주제가 이 글 주제                       → 마케팅 발송
   R02 관심 주제형  설문 Q5 '듣고 싶은 주제'가 이 글 주제                                              → 마케팅 발송
   R03 도입 검토형  설문 Q6 도입 검토 '예'·'검토 중' + 글 주제가 도입 우선순위·전환 로드맵
-                   → 이 사람들은 영업 전달 대상(S01)이라 마케팅이 보내지 않고 '영업 담당 전달'로 표시 (B06)
+                   → 12/2 팀 결정: 수신 동의자면 다른 유형처럼 보낸다 (인터뷰에 영업 고객 정기 발송 중단 요구 없음)
   R05 직무 연계형  직함으로 본 직무 = 글의 대상 독자. 이것만으로는 보내지 않고(B05 '짐작 금지'),
                    한 사람이 여러 글에 걸릴 때 어느 글을 줄지 고르는 데만 쓴다
   R06 행사 연계형  행사에 신청했지만 오지 않은 사람에게, 행사 '이후' 발행된 그 행사 후기 글
 공통: 수신 동의자만 (B01) / 맞춤 메일에서 이미 보낸 글은 빼기 / 2주에 1편(B04)은 화면에서 보낼 때 막음
-     / 맞춤 메일에서 영업으로 넘어간 사람은 빼기 (B06, 11/30) — 영업 담당이 연락 중이라 정기 발송을 멈춘다
+     / 영업 고객이라는 이유로는 빼지 않음 (12/2 팀 결정 — 11/30의 '맞춤 메일 영업 고객 제외'·R03 영업 전달을 없앰.
+       인터뷰에 영업 고객의 정기 콘텐츠를 멈추라는 요구가 없고, 맞춤 콘텐츠는 수신 동의자 대상 기능)
      → 여러 글에 걸린 사람은 이번 회차 1편을 추천 표시 (11/30 순서 변경):
        유형(R02 설문 관심사 > R04 교류 > R01 사전 질문 > R06) → 자사 글 먼저 → 대상 독자가 직무와 맞는 글 → 최근 발행 글
        설문에서 직접 고른 관심사가 선정 이유로 가장 분명하고, 사전 질문은 맞춤 메일에서 이미 답했으므로 그다음.
@@ -128,14 +129,11 @@ def build_personal_content(as_of=None):
     if as_of:
         profiles = [_until(p, as_of) for p in profiles]
     sent = {}  # 맞춤 메일에서 이미 보낸 글: email → {content_id}
-    sales = set()  # 맞춤 메일에서 영업으로 넘어간 사람 (B06)
     for m in mails:
         if as_of and (m.get("send_by") or "9999")[:10] > as_of:
             continue
         if m.get("article"):
             sent.setdefault(m["email"].strip().lower(), set()).add(m["article"].split(" ")[0])
-        if m.get("branch") == "SALES":
-            sales.add(m["email"].strip().lower())
 
     def question_rule(q):
         return next((r for r in rules if r["match"] in q and r.get("article") in arts), None)
@@ -216,7 +214,7 @@ def build_personal_content(as_of=None):
                 label = ADOPTION_LABEL[q6["q6_adoption"]]
                 sections = ev(eid, "name") + [{"label": "설문 응답일", "value": q6.get("response_date") or "확인 필요"}, {"label": "도입 검토 응답 내용", "value": label}]
                 values, sources = [label], ["만족도 설문 · Q6"]
-                reason = f"설문에서 AI 교육·진단 도입 검토를 '{label}'(으)로 답했습니다. 영업 담당이 상담할 때 함께 보낼 글로 넘깁니다."
+                reason = f"설문에서 AI 교육·진단 도입 검토를 '{label}'(으)로 답했고, 이 글이 도입 검토 주제({topic})입니다."
             elif no_show:
                 typ, eid = "R06", review_eid
                 sections = ev(eid, "name", "date", "type") + [{"label": "참석 여부", "value": "신청 후 불참"}]
@@ -240,18 +238,14 @@ def build_personal_content(as_of=None):
                 row["excludedReason"] = "마케팅 수신 미동의" if c["consent"] == "N" else "마케팅 수신 동의 여부 미확인"
             elif a["content_id"] in sent.get(c["id"], set()):
                 row["excludedReason"] = "맞춤 메일에서 이미 보낸 글"
-            elif typ == "R03":
-                row["excludedReason"] = HANDOFF_REASON
-            elif c["id"] in sales:
-                row["excludedReason"] = SALES_REASON
             elif typ == "R05":
                 row["excludedReason"] = "직무만으로는 보내지 않음 (질문·설문·교류·불참 기록 없음)"
             candidates.append((row, a, x["role"]))
 
     # 2주에 1편(B04)은 '보낼 때' 막는다 (화면의 중복 발송 검사). 추천 단계에서는 관련 있는 사람을 모두 보여 주고,
     # 한 사람이 여러 글에 걸리면 이번 회차에 보낼 1편을 추천(primary)으로 표시한다:
-    # 유형(R02 > R04 > R01 > R06) → 자사 글 먼저 → 글 대상 독자가 직무와 맞는 글 → 최근 발행 글
-    rank = {"R02": 0, "R04": 1, "R01": 2, "R06": 3}
+    # 유형(R02 > R04 > R01 > R03 > R06) → 자사 글 먼저 → 글 대상 독자가 직무와 맞는 글 → 최근 발행 글
+    rank = {"R02": 0, "R04": 1, "R01": 2, "R03": 3, "R06": 4}
     eligible = {}
     for row, a, role in candidates:
         if "excludedReason" not in row:
