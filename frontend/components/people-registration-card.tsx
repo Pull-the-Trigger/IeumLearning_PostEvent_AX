@@ -88,7 +88,7 @@ export function PeopleRegistrationCard({
     {
       key: "interactions",
       title: "후속 연락 기록",
-      description: "기존 고객 연락 기록 등록",
+      description: "참가자 후속 연락 기록 등록",
       action: (
         <button className="text-button" type="button" onClick={onInteraction}>
           연락 기록 직접 등록

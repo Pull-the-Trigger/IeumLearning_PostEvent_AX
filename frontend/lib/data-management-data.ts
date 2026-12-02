@@ -32,4 +32,4 @@ export const uploadSchemas = {
   contents: { label: "발행 콘텐츠", files: ["03_발행글목록_2026년3분기.xlsx"], columns: [{ name: "번호", required: true, aliases: ["번호"] }, { name: "발행일", required: true, aliases: ["발행일"] }, { name: "채널", required: false, aliases: ["채널"] }, { name: "제목", required: true, aliases: ["제목"] }, { name: "주제", required: false, aliases: ["주제"] }, { name: "대상 독자", required: false, aliases: ["대상 독자"] }, { name: "링크", required: false, aliases: ["링크"] }] },
 } as const;
 
-export function getDataTitle(kind: DataManagementKind) { return kind === "events" ? "행사 정보" : kind === "people" ? "참가자 정보" : "콘텐츠 및 자료"; }
+export function getDataTitle(kind: DataManagementKind) { return kind === "events" ? "행사 정보" : kind === "people" ? "참가자 정보" : "콘텐츠 데이터"; }
