@@ -1,16 +1,13 @@
 from __future__ import annotations
 
 import json
-import shutil
 import sqlite3
-import tempfile
 import unittest
 from datetime import date
-from pathlib import Path
 from types import SimpleNamespace
 
-from backend.db.conn import db_path
 from backend.newsletter_content import classify_relevance, generate_content_recommendations, recommend_combinations, source_catalog
+from backend.tests.newsletter_fixture import FixtureDbMixin
 
 
 class FakeClient:
@@ -56,11 +53,9 @@ def candidate_payload(sources: dict, item_id: str, relevance: str = "direct", el
     }
 
 
-class NewsletterContentTests(unittest.TestCase):
+class NewsletterContentTests(FixtureDbMixin, unittest.TestCase):
     def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
-        self.fixture_db = Path(self.temp_dir.name) / "newsletter-content.db"
-        shutil.copy2(db_path(), self.fixture_db)
+        super().setUp()   # 임시 DB (행사 E01~E05, 발행 글 C001~C014). 실제 ieum.db 는 읽지 않음
         con = sqlite3.connect(self.fixture_db)
         try:
             con.execute("INSERT INTO events(event_id, event_name, event_date, event_type) VALUES (?, ?, ?, ?)", ("E90", "기업 AI 교육 포럼", "2027-03-15", "포럼"))
@@ -68,9 +63,6 @@ class NewsletterContentTests(unittest.TestCase):
             con.commit()
         finally:
             con.close()
-
-    def tearDown(self):
-        self.temp_dir.cleanup()
 
     def test_source_catalog_filters_dates_and_test_event(self):
         result = source_catalog(str(self.fixture_db), date(2026, 12, 1))
