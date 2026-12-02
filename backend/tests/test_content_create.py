@@ -45,15 +45,27 @@ class ContentCreateTest(unittest.TestCase):
         finally:
             con.close()
 
-    def test_ids_are_assigned_by_server_after_the_file_numbers(self):
-        du.contents_save(upload({**CONTENT, "번호": 7}))
+    def test_ids_start_at_c101_and_ignore_file_numbers(self):
+        du.contents_save(upload({**CONTENT, "번호": 36}))   # 03 파일 번호(1~100)는 직접 등록 번호에 영향 없음
         first, second = du.content_create(body()), du.content_create(body(title="또 새 글"))
-        self.assertEqual((first["contentId"], second["contentId"]), ("C008", "C009"))
-        self.assertEqual(self.rows()[1], ("C008", "2026-09-01", "블로그", "새 글", "주제", "교육 담당자", "https://example.com/new"))
+        self.assertEqual((first["contentId"], second["contentId"]), ("C101", "C102"))
+        self.assertEqual(self.rows()[1], ("C101", "2026-09-01", "블로그", "새 글", "주제", "교육 담당자", "https://example.com/new"))
 
-    def test_first_id_is_c001_and_blank_optional_fields_are_null(self):
+    def test_file_upload_cannot_use_direct_registration_numbers(self):
+        du.content_create(body())   # C101
+        later = {**CONTENT, "번호": 101, "제목": "겹치는 글"}
+        preview = du.contents_preview(upload(CONTENT, later))
+        self.assertFalse(preview["canSave"])
+        self.assertTrue(any("번호는 100 이하" in e for e in preview["errors"]))
+        self.assertEqual([(i["line"], i["reason"]) for i in preview["rowsPreview"]["skipped"]], [(3, "번호가 100 보다 큼")])
+        with self.assertRaises(HTTPException):
+            du.contents_save(upload(CONTENT, later))
+        self.assertEqual(self.rows("SELECT content_id, title FROM contents"), [("C101", "새 글")])   # 직접 등록한 글은 그대로
+        self.assertTrue(du.contents_preview(upload({**CONTENT, "번호": 100}))["canSave"])   # 100 은 파일 번호
+
+    def test_blank_optional_fields_are_null(self):
         du.content_create(body(channel=" ", topic="", audience=None, url=""))
-        self.assertEqual(self.rows(), [("C001", "2026-09-01", None, "새 글", None, None, None)])
+        self.assertEqual(self.rows(), [("C101", "2026-09-01", None, "새 글", None, None, None)])
 
     def test_keyword_candidates_refresh_like_file_upload(self):
         with mock.patch.object(auto_analysis, "schedule_keywords") as keywords:

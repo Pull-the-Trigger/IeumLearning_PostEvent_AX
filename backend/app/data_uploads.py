@@ -86,6 +86,9 @@ def _analyze_contents(con, fname, data):
                 skipped.setdefault(line, []).append(reason)
             if not r["content_id"]:
                 bad("번호가 비었거나 숫자가 아니에요.", "번호가 비었거나 숫자가 아님")
+            elif int(r["content_id"][1:]) > FILE_MAX_CONTENT_NUMBER:
+                bad(f"번호는 {FILE_MAX_CONTENT_NUMBER} 이하로 적어 주세요 ({int(r['content_id'][1:])}). 101 부터는 화면에서 직접 등록한 글의 번호예요.",
+                    f"번호가 {FILE_MAX_CONTENT_NUMBER} 보다 큼")
             elif r["content_id"] in seen:
                 bad(f"번호가 두 번 나와요 ({r['content_id']}).", "번호가 앞에 이미 나옴")
             seen.add(r["content_id"])
@@ -233,15 +236,18 @@ class ContentBody(BaseModel):
     url: Optional[str] = None
 
 
+FILE_MAX_CONTENT_NUMBER = 100   # 03 파일의 번호는 1~100 (C001~C100). 화면에서 직접 등록한 글은 101부터 (C101~)
+
+
 def next_content_id(con):
-    """C001 형식의 다음 번호 (03 파일의 번호 → bp.content_id 와 같은 모양)."""
+    """직접 등록한 글의 다음 번호: 직접 등록한 글(C101~) 중 최대값 + 1, 없으면 C101. 03 파일 번호와 겹치지 않음."""
     numbers = [int(m.group(1)) for (i,) in con.execute("SELECT content_id FROM contents") if (m := re.fullmatch(r"C(\d+)", i))]
-    return f"C{max(numbers, default=0) + 1:03d}"
+    return f"C{max([n for n in numbers if n > FILE_MAX_CONTENT_NUMBER], default=FILE_MAX_CONTENT_NUMBER) + 1:03d}"
 
 
 @router.post("/contents")
 def content_create(body: ContentBody):
-    """03 업로드와 같은 표·같은 규칙. 콘텐츠 ID 는 서버가 정함. 기준일 뒤 발행일은 받지 않음.
+    """03 업로드와 같은 표·같은 규칙. 콘텐츠 ID 는 서버가 정함 (C101 부터, 03 파일 번호 1~100 과 겹치지 않음). 기준일 뒤 발행일은 받지 않음.
     저장 뒤 업로드와 같은 자동 실행(뉴스레터 키워드 후보 다시 만들기 등)을 함."""
     clean = lambda v: (v or "").strip() or None
     title, day, url, t = clean(body.title), body.publishedDate.strip(), clean(body.url), today()
