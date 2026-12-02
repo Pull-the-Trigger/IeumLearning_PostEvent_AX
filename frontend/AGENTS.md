@@ -10,7 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # 프론트엔드 공통 개발 가이드
 
-이 문서는 `frontend/` 디렉터리의 화면 개발 및 수정에 적용한다. 프로젝트 전체 규칙은 루트 [AGENTS.md](../AGENTS.md)를 따르며, 이 문서는 현재 프론트엔드 구현에서 확인되는 규칙과 재사용 지점을 보완한다.
+이 문서는 `frontend/` 디렉터리의 화면 개발 및 수정에 적용한다. 디자인·용어 규칙은 [DESIGN_RULES.md](./DESIGN_RULES.md)가 우선이고, 이 문서는 현재 프론트엔드 구현에서 확인되는 규칙과 재사용 지점을 보완한다.
 
 ## 1. 적용 원칙
 
@@ -165,7 +165,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## 12. 신규 페이지 작업 순서 및 검증
 
-1. 루트 [AGENTS.md](../AGENTS.md)와 이 문서를 읽는다.
+1. [DESIGN_RULES.md](./DESIGN_RULES.md)와 이 문서를 읽는다.
 2. 가장 유사한 기존 페이지와 실제 브라우저 화면을 확인한다.
 3. 재사용 가능한 컴포넌트와 CSS 선택자를 확인한다.
 4. 데이터 타입·상태 전환·라우팅을 확인한다.
