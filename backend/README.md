@@ -149,6 +149,17 @@ source .venv/bin/activate && uvicorn backend.app.main:app --reload   # 3. 서버
 - `newsletters` 표가 없는 기준본으로 되돌려도 서버를 켜면 표와 지난 호(5·6월호)가 생깁니다. 초기화하면 작성한 뉴스레터는 지워집니다.
 - 기준본을 바꿀 때만: 깨끗한 DB에서 `python backend/db/reset_demo.py --save`
 
+### 기준본 다시 만들기: `backend/db/build_base.py`
+빈 DB에 파일 업로드만 해서(사람이 한 작업 없이) 기준일 9/24 기준본을 만듭니다. 서버 없이 업로드 API 함수를 그대로 부르므로 서버는 끄거나 켜 둬도 상관없지만, 만드는 DB 파일은 새 경로여야 합니다.
+```bash
+python -m backend.db.build_base --db data/processed/new_base.db          # [--in data/raw] [--today 2026-09-24] [--exclude E06] [--skip-replies]
+python backend/db/reset_demo.py --save                                    # 쓰려면: 새 DB 를 ieum.db 로 둔 뒤 기준본으로 저장 (DB_PATH 를 새 DB 로 하고 실행해도 됨)
+```
+- 순서: 빈 DB(`init`) → 00 행사목록(E06 행은 메모리에서 뺌, 원본 파일은 그대로) → 01 명단 E01~E05 → 02 설문 → 03 발행 글 → 04 후속 연락 기록 → 자동 실행(사전 질문 분류·키워드 후보·맞춤 메일 초안·영업 후보) 끝날 때까지 기다림 → 고객 회신 들여오기(`out/reply_results.json`, `data/test/test_replies.json`).
+- [분석하기](설문 희망 주제·영업 수요)는 돌리지 않고, 승인·발송·편집 같은 작업도 없습니다.
+- **AI 키(`OPENAI_API_KEY`)가 있으면** 맞춤 메일 초안 문장을 AI 로 만들고(약 3분, 호출 130여 회), **없으면** 기본 문장으로 진행합니다. 시연용은 키를 켜고 만드세요.
+- 기준일 뒤 날짜의 기록(E06 감사 메일 발송일, 9/26·9/28 발행 글, 9/30 이후 연락)은 업로드 규칙대로 들어가지 않습니다. 이미 있는 `--db` 경로는 거부하고, 실패하면 아무것도 남기지 않습니다.
+
 ### 2. 감사 메일: `backend/thanks_mail/` → `out/thanks_mails.csv` (검토용), DB 초안은 `load.py`
 ```bash
 python backend/thanks_mail/build_thanks.py   # 검토용 CSV (load.py 는 이 CSV 를 읽지 않음)

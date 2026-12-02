@@ -6,7 +6,7 @@
 - insert_new_surveys           아직 없는 설문 응답만 추가 (중복 판정 = survey_key)
 - upsert_event                 행사 한 건 등록·갱신 + 행사별 기본 설정·인원·연락 기록·초안 맞춤
 - seed_mail_settings           행사별 자료·설문 기본 설정 (load.py 와 같이 씀)
-- content_rows · interaction_rows  03·04 파일 → 저장할 행 (init.py 와 업로드 API 가 같이 씀)
+- content_rows · interaction_rows  03·04 파일 → 저장할 행 (업로드 API 가 씀)
 - upsert_contents · upsert_interactions  같은 기록은 갱신, 없으면 추가
 - link_interactions            나중에 등록된 행사·명단에 연락 기록 연결 (load.py 와 같은 규칙)
 - sync_thanks_drafts           그 행사 감사 메일 초안을 DB 기준으로 다시 맞춤 (바뀐 사람만 승인 무효)
