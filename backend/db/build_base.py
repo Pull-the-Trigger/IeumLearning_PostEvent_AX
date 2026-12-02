@@ -1,12 +1,12 @@
 """시연 기준본 만들기: 빈 DB + 파일 업로드만 한 상태 (사람이 한 작업은 하나도 없는 DB).
 
     python -m backend.db.build_base --db data/processed/new_base.db [--in data/raw] [--today 2026-09-24]
-                                    [--exclude E06] [--results out/reply_results.json] [--replies data/test/test_replies.json]
+                                    [--exclude E06 ...] [--results out/reply_results.json] [--replies data/test/test_replies.json]
                                     [--skip-replies]
 
 순서 (화면 흐름과 같음, 서버 없이 업로드 API 함수를 그대로 부릅니다):
   1 빈 DB 만들기 (backend.db.init: 표 + 지난 호 뉴스레터)
-  2 00 행사목록 (--exclude 행사의 행은 메모리에서 뺌. 원본 파일은 안 바꿈. 기본 E06 = 시연 때 화면에서 등록·업로드)
+  2 00 행사목록 (기본은 제외 없음: 00 파일의 행사 전부. --exclude 로 준 행사의 행만 메모리에서 뺌. 원본 파일은 안 바꿈)
   3 01 참석 명단: 00에 남은 행사마다 (파일 이름의 행사 ID로 찾음)
   4 02 설문 응답: 같은 파일을 행사마다
   5 03 발행 글, 04 후속 연락 기록
@@ -75,7 +75,7 @@ def events_file_without(path, excluded):
     return buf.getvalue(), kept
 
 
-def build(db, folder, today=DEFAULT_TODAY, exclude=("E06",), results=None, replies=None, skip_replies=False, log=print):
+def build(db, folder, today=DEFAULT_TODAY, exclude=(), results=None, replies=None, skip_replies=False, log=print):
     """db 에 기준본을 만듦. 돌려주는 값: {"ai_calls", "ai_seconds", "steps"}."""
     db, folder = Path(db).expanduser().resolve(), Path(folder).expanduser().resolve()
     if db.exists():
@@ -179,7 +179,7 @@ def main(argv=None):
     ap.add_argument("--db", required=True, help="만들 DB 파일 경로 (이미 있으면 거부)")
     ap.add_argument("--in", dest="folder", default=str(ROOT / "data" / "raw"), help="엑셀 폴더 (기본 data/raw)")
     ap.add_argument("--today", default=DEFAULT_TODAY, help=f"기준일 YYYY-MM-DD (기본 {DEFAULT_TODAY})")
-    ap.add_argument("--exclude", nargs="*", default=["E06"], help="00 행사목록에서 뺄 행사 (기본 E06)")
+    ap.add_argument("--exclude", nargs="*", default=[], help="00 행사목록에서 뺄 행사 (기본 없음)")
     ap.add_argument("--results", help="회신 분류 결과 JSON (기본 out/reply_results.json)")
     ap.add_argument("--replies", help="회신 원본 JSON (기본 data/test/test_replies.json)")
     ap.add_argument("--skip-replies", action="store_true", help="고객 회신 들여오기를 건너뜀")
