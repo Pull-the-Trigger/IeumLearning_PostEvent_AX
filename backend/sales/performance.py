@@ -14,7 +14,6 @@ are prepared separately and only when the user starts analysis.
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import sqlite3
 from collections import defaultdict
@@ -23,7 +22,7 @@ from datetime import date
 from typing import Any, Iterable
 
 from backend.config import org
-from backend.db.conn import now, today
+from backend.db.conn import today
 
 
 SALES_DEPARTMENT = "영업"
@@ -62,12 +61,6 @@ def _status_at_cutoff(row: sqlite3.Row, cutoff: date) -> str:
 def _case_parts(case_id: str | None) -> tuple[str | None, str | None]:
     match = re.match(r"^PM-([^-]+)-(.+)$", case_id or "")
     return (match.group(1), _email(match.group(2))) if match else (None, None)
-
-
-def _logical_key(row: sqlite3.Row) -> tuple[str, str]:
-    if row["inquiry_id"]:
-        return "inquiry", row["inquiry_id"]
-    return "case", row["case_id"]
 
 
 def historical_flags(memo: str | None, result: str | None) -> dict[str, bool]:
@@ -271,67 +264,3 @@ def summary(values: Iterable[SalesRecord]) -> dict[str, Any]:
 
 def _candidate_id(event_id: str, email: str) -> str:
     return f"SC:{event_id}:{hashlib.sha256(email.encode('utf-8')).hexdigest()[:24]}"
-
-
-def existing_analysis_candidate_ids(con: sqlite3.Connection, event_id: str) -> list[str]:
-    pairs = {(record.event_id, record.customer_email) for record in records(con, event_id)
-             if record.verified_handoff and record.event_id and record.customer_email}
-    result = []
-    for linked_event, email in sorted(pairs):
-        candidate_id = _candidate_id(linked_event, email)
-        if con.execute("SELECT 1 FROM sales_candidates WHERE candidate_id=?", (candidate_id,)).fetchone():
-            result.append(candidate_id)
-    return result
-
-
-def prepare_analysis_candidates(con: sqlite3.Connection, event_id: str) -> list[str]:
-    """Persist only the analysis cache needed for actual handed-off customers."""
-    timestamp = now().isoformat(timespec="seconds")
-    target_records = [record for record in records(con, event_id)
-                      if record.verified_handoff and record.event_id and record.customer_email]
-    candidate_ids: set[str] = set()
-    for record in target_records:
-        candidate_id = _candidate_id(record.event_id, record.customer_email)
-        candidate_ids.add(candidate_id)
-        customer = con.execute("SELECT company_key FROM customers WHERE lower(email)=lower(?)", (record.customer_email,)).fetchone()
-        con.execute(
-            """INSERT INTO sales_candidates (
-                 candidate_id,event_id,customer_email,company_key,source_type,sales_status_raw,contact_mode_raw,
-                 sales_triggers_raw,prerequisite_status,handoff_status,contact_status,current_assignee,created_at,updated_at
-               ) VALUES (?,?,?,?,?,?,?,?, 'reviewable','transferred','not_applicable',?,?,?)
-               ON CONFLICT(candidate_id) DO UPDATE SET
-                 current_assignee=COALESCE(sales_candidates.current_assignee,excluded.current_assignee),
-                 updated_at=excluded.updated_at""",
-            (candidate_id, record.event_id, record.customer_email, customer["company_key"] if customer else None,
-             "actual_handoff", "실제 영업 전달", record.route, record.customer_text or record.staff_context or "실제 영업 전달",
-             SALES_DEPARTMENT, timestamp, timestamp),
-        )
-        payload = {
-            "source_type": record.source_type,
-            "event_id": record.event_id,
-            "customer_text": record.customer_text,
-            "staff_action_or_result": record.staff_context,
-            "route": record.route,
-        }
-        payload_json = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        response_hash = hashlib.sha256(payload_json.encode("utf-8")).hexdigest()
-        evidence_id = "SPE:" + hashlib.sha256(record.source_record_key.encode("utf-8")).hexdigest()[:24]
-        previous = con.execute("SELECT response_hash FROM sales_candidate_evidence WHERE evidence_id=?", (evidence_id,)).fetchone()
-        if previous and previous["response_hash"] != response_hash:
-            con.execute("DELETE FROM sales_evidence_types WHERE evidence_id=?", (evidence_id,))
-            con.execute("DELETE FROM sales_demand_analysis_items WHERE evidence_id=?", (evidence_id,))
-        con.execute(
-            """INSERT INTO sales_candidate_evidence
-                 (evidence_id,candidate_id,source_type,source_record_key,reason_text,response_hash,
-                  source_payload_json,source_response_hash,created_at,updated_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?)
-               ON CONFLICT(evidence_id) DO UPDATE SET
-                 candidate_id=excluded.candidate_id, source_type=excluded.source_type,
-                 source_record_key=excluded.source_record_key, reason_text=excluded.reason_text,
-                 response_hash=excluded.response_hash, source_payload_json=excluded.source_payload_json,
-                 source_response_hash=excluded.source_response_hash, updated_at=excluded.updated_at""",
-            (evidence_id, candidate_id, record.source_type, record.source_record_key,
-             record.customer_text or record.staff_context or "실제 영업 전달", response_hash,
-             payload_json, response_hash, timestamp, timestamp),
-        )
-    return sorted(candidate_ids)

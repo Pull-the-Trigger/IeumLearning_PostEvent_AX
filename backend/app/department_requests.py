@@ -38,7 +38,6 @@ class ReplyBody(BaseModel):
     text: str = Field(default="", max_length=20000)
     contactedAt: str = ""
     result: str = ""
-    salesLead: bool = False
     memo: str = Field(default="", max_length=2000)
 
 
@@ -146,10 +145,10 @@ def reply_request(request_id: str, body: ReplyBody):
         marketing = body.mode == "marketing"
         con.execute(
             """UPDATE department_requests SET status = 'replied', unread = 0, reply_mode = ?, reply_text = ?, contacted_at = ?,
-                   contact_result = ?, sales_lead = ?, contact_memo = ?, replied_at = ?, replied_by = ?, updated_at = ?
+                   contact_result = ?, contact_memo = ?, replied_at = ?, replied_by = ?, updated_at = ?
                WHERE request_id = ?""",
             [body.mode, body.text.strip() if marketing else None, None if marketing else body.contactedAt,
-             None if marketing else body.result, None if marketing else int(body.salesLead),
+             None if marketing else body.result,
              None if marketing else body.memo.strip(), at, rules.replier_name(row["department"]), at, request_id])
         _auto_review(con, row["inquiry_id"], at)
         return [request_id]

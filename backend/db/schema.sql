@@ -393,7 +393,7 @@ CREATE TABLE IF NOT EXISTS sales_candidates (
     past_contacts_raw TEXT,
     sent_article_raw TEXT,
     sales_triggers_raw TEXT NOT NULL,
-    prerequisite_status TEXT NOT NULL CHECK (prerequisite_status IN ('waiting','reviewable','hold')) DEFAULT 'waiting',   -- 저장 값은 읽지 않음: 맞춤 메일 발송 여부로 읽을 때 계산 (backend/app/sales.py, personal_mail.mail_stages)
+    prerequisite_status TEXT NOT NULL CHECK (prerequisite_status IN ('waiting','reviewable','hold')) DEFAULT 'waiting',   -- 저장 값은 읽지 않음: 맞춤 메일 발송 여부로 읽을 때 계산 (backend/app/sales.py)
     handoff_status TEXT NOT NULL CHECK (handoff_status IN ('review_pending','transferred','excluded')) DEFAULT 'review_pending',
     contact_status TEXT NOT NULL CHECK (contact_status IN ('not_applicable','reply_pending','contact_pending','contact_completed')) DEFAULT 'not_applicable',
     current_assignee TEXT,
@@ -613,7 +613,7 @@ CREATE TABLE IF NOT EXISTS department_requests (
     reply_text       TEXT,                                                  -- 마케팅 팀에 회신한 내용
     contacted_at     TEXT,                                                  -- 직접 연락한 날 'YYYY-MM-DD'
     contact_result   TEXT,                                                  -- 안내 완료 / 추가 진행 예정 / 연락 안 닿음
-    sales_lead       INTEGER CHECK (sales_lead IN (0, 1)),                 -- 영업 문의로 집계
+    sales_lead       INTEGER CHECK (sales_lead IN (0, 1)),                 -- 안 씀 (예전 영업 문의 체크박스. 더 이상 저장·표시하지 않음. 기존 DB 호환으로 열만 둠)
     contact_memo     TEXT,
     replied_at       TEXT,
     replied_by       TEXT,                                                  -- 회신한 사람. 로그인 전까지 '<부서> 담당자' (backend/inquiry/department_requests.py replier_name)

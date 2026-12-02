@@ -47,60 +47,9 @@ export type SalesRequestListResponse = {
   pageSize: number;
   totalPages: number;
 };
-export type SalesApiCandidate = {
-  candidateId: string;
-  eventId: string;
-  eventName: string | null;
-  eventDate: string | null;
-  customerEmail: string | null;
-  customerName: string | null;
-  companyName: string | null;
-  companyKey: string | null;
-  title: string | null;
-  demandTypes: SalesApiType[];
-  evidenceSources: string[];
-  evidenceCount: number;
-  demandTypeCount: number;
-  analysisStatus: "completed" | "no_match" | "pending" | "failed" | "needs_review" | "not_available";
-  handoffRoutes: string[];
-  workStatuses: string[];
-  workStatus: string;
-  verifiedHandoff: boolean;
-  salesInquiry: boolean;
-  handoffRecordCount: number;
-  records: SalesApiRecord[];
-};
 
-export type SalesApiEvidence = {
-  evidenceId: string;
-  sourceType: string;
-  sourceRecordKey: string | null;
-  reasonText: string;
-  responseHash: string;
-  types: SalesApiType[];
-  analysisStatus: string;
-  analysisVersion: string | null;
-  classificationMethod: string | null;
-  classificationReason: string | null;
-  classifiedAt: string | null;
-};
 
-export type SalesApiDetail = SalesApiCandidate & {
-  evidence: SalesApiEvidence[];
-  participationHistory: Array<Record<string, unknown>>;
-  currentParticipation: Record<string, unknown> | null;
-  surveys: Array<Record<string, unknown>>;
-  interactions: Array<Record<string, unknown>>;
-  departmentRequests: SalesApiRecord[];
-};
 
-export type SalesCandidateListResponse = {
-  items: SalesApiCandidate[];
-  total: number;
-  page: number;
-  pageSize: number;
-  totalPages: number;
-};
 
 export type SalesPerformance = {
   eventId: string;
@@ -148,17 +97,7 @@ export type SalesPerformance = {
   evidenceSources: Array<{ source_type: string; candidateCount: number; evidenceCount: number }>;
 };
 
-export function getSalesCandidates(params: Record<string, string | number | boolean | undefined>, signal?: AbortSignal) {
-  const query = new URLSearchParams();
-  Object.entries(params).forEach(([key, value]) => {
-    if (value !== undefined && value !== "") query.set(key, String(value));
-  });
-  return apiGet<SalesCandidateListResponse>(`/sales/candidates?${query.toString()}`, { signal });
-}
 
-export function getSalesCandidate(candidateId: string, signal?: AbortSignal) {
-  return apiGet<SalesApiDetail>(`/sales/candidates/${encodeURIComponent(candidateId)}`, { signal });
-}
 
 export function getSalesPerformance(eventId: string, signal?: AbortSignal) {
   return apiGet<SalesPerformance>(`/sales/performance/${encodeURIComponent(eventId)}`, { signal });

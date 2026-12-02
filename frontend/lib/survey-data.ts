@@ -51,35 +51,15 @@ export const surveyDefinitions: SurveyDefinition[] = [
 ];
 
 export const SURVEY_RESPONSE_STORAGE_KEY = "ieum-learning-survey-responses-v1";
-export const LEGACY_SURVEY_RESPONSE_COUNT = 45;
 
 export function getSurveyDefinitionByToken(token: string) {
   return surveyDefinitions.find((item) => item.token === token);
 }
 
-export function getSurveyDefinitionForEvent(eventId: string) {
-  return surveyDefinitions.find((item) => item.eventId === eventId);
-}
 
-export function getSurveyPath(token: string, preview = false) {
-  return preview ? `/survey/preview/${token}` : `/survey/${token}`;
-}
 
-export function getPublicSurveyUrl(definition: SurveyDefinition, preview = false) {
-  const path = getSurveyPath(definition.token, preview);
-  const configuredOrigin = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
-  if (typeof window !== "undefined") return `${window.location.origin}${path}`;
-  return configuredOrigin ? `${configuredOrigin}${path}` : path;
-}
 
-export function getPublicSurveyUrlForEvent(eventId: string, preview = false) {
-  const definition = getSurveyDefinitionForEvent(eventId);
-  return definition ? getPublicSurveyUrl(definition, preview) : "";
-}
 
-export function normalizeSurveyEmail(value: string) {
-  return value.trim().toLowerCase();
-}
 
 export function readSurveyResponses(): SurveyResponse[] {
   if (typeof window === "undefined") return [];

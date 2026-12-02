@@ -118,11 +118,6 @@ def lines_for(branch, title, q, art, label):
     return res
 
 
-def _iga(word):
-    ch = word.strip()[-1]
-    return "이" if "가" <= ch <= "힣" and (ord(ch) - 0xAC00) % 28 else "가"
-
-
 def title_group(title):
     """같은 질문이라도 직함군이 다르면 문장을 따로 만든다 (경영진에게는 더 짧게 등)."""
     if any(k in title for k in ("대표", "CEO", "전무", "부사장", "상무", "본부장", "실장", "이사", "공장장", "CTO")):

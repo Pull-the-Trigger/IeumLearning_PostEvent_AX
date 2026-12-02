@@ -266,31 +266,6 @@ def event_summaries(con, t=None, now=None, csv_mails=None):
     return out
 
 
-def mail_stages(con, t=None, now=None):
-    """영업 후보가 볼 맞춤 메일 진행 단계 {(event_id, email): 'reviewable' | 'hold' | 'waiting'} (읽기 전용, 저장 안 함).
-    _event_summary 와 같은 판정: 참석 명단 업로드가 있는 행사 후(phase after)의 받는 사람만 보고,
-      발송 제외 → hold / 발송(지금 발송·예약 시각 지남) 또는 기존 발송 기록 행사 → reviewable / 그 밖 → waiting.
-    표에 없는 사람(받는 사람이 아님)은 키가 없음 = waiting. 초안 표가 없으면 빈 dict."""
-    t, now = t or today(), now or ma.now_str()
-    try:
-        csv_mails = load_mails(con)
-    except HTTPException:
-        return {}
-    uploads, attended, states = load_uploads(con), _attended(con), _states(con)
-    stages = {}
-    for ev in _events(con):
-        event_id = ev["event_id"]
-        if uploads.get(event_id) is None or ev["event_date"][:10] > t.isoformat():
-            continue
-        pairs, _ = _matched(csv_mails, attended, event_id)
-        record = _record_day(con, ev, t)
-        for email, m, _ in pairs:
-            p = person_state(m, states.get((event_id, email)), now)
-            stages[(event_id, email)] = ("hold" if p["excluded"]
-                                         else "reviewable" if record or p["status"] == "sent" else "waiting")
-    return stages
-
-
 # ---- 근거 ----
 
 def _article(con, value):

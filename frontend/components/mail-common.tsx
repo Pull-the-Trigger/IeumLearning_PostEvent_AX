@@ -38,7 +38,6 @@ export function mdTime(value?: string) { if (!value) return "—"; const time = 
 /** 'YYYY-MM-DD…' → '9월 10일' (+ 시간) */
 export function koDate(value: string) { const [, month, day] = value.slice(0, 10).split("-").map(Number); return `${month}월 ${day}일`; }
 export function koDateTime(value: string) { const time = value.slice(11, 16); return time ? `${koDate(value)} ${time}` : koDate(value); }
-export function daysBetween(from: string, to: string) { const utc = (v: string) => { const [y, m, d] = v.slice(0, 10).split("-").map(Number); return Date.UTC(y, m - 1, d); }; return Math.round((utc(to) - utc(from)) / 86400000); }
 
 /** 행사 목록 한 줄 (화면마다 단계·기한 지남·설명 줄을 계산해서 넘김) */
 export type EventRow = { eventId: string; eventName: string; stage: MailStage; overdue: boolean; meta: string };

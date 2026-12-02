@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import * as XLSX from "xlsx";
-import { Download, FilePlus2, FileSpreadsheet, Info, Link2, RotateCcw, Search, Upload, X } from "lucide-react";
+import { Download, FilePlus2, FileSpreadsheet, Info, RotateCcw, Search, Upload, X } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { DataUploadDialog, type UploadOutcome } from "@/components/data-upload-dialog";
 import { EventNameCell, PersonalMailCell, ThanksMailCell, attendanceText, eventNameText, personalMailText, thanksMailText } from "@/components/data-event-cells";
@@ -17,14 +17,10 @@ import { getHealth } from "@/lib/dashboard-data";
 import { classifyRole } from "@/lib/personal-content-data";
 import { useModalClose } from "@/lib/use-modal-close";
 
-// 3단계에서 코드째 삭제할 기능: 지금은 화면에서만 숨김
-const SHOW_PARTICIPANT_FORM = false;
-const SHOW_ASSETS = false;
 
 type Column = { key: string; label: string; render?: (row: Record<string, unknown>) => ReactNode; text?: (row: Record<string, unknown>) => string; hidden?: boolean; align?: "right" };
 type UploadSchemaKey = keyof typeof uploadSchemas;
 type UploadResult = { dismissed?: boolean; file: File; selected: UploadSchemaKey; detected: UploadSchemaKey | "unknown"; headers: string[]; rows: number; sheets: string[]; status: "valid" | "mismatch" | "unknown"; reason: string; outcome?: UploadOutcome };
-type AssetRow = { assetId: string; name: string; type: string; eventName: string; service: string; topic: string; description: string; fileName: string; format: string; size: string; url: string; registeredAt: string; source: string };
 type PublicationRow = { contentId: string; publishedDate: string; channel: string; title: string; topic: string; audience: string; url: string };
 type RemoteKey = "events" | "customers" | "participation" | "surveys" | "interactions" | "contents";
 type RemoteState = Partial<Record<RemoteKey, { status: "ready" | "error"; rows: Record<string, unknown>[] }>>;
@@ -57,7 +53,6 @@ const participationColumns = columns(["eventId|행사 ID", "eventName|행사명"
 const surveyColumns = columns(["eventId|행사 ID", "eventName|행사명", "responseDate|응답일", "answers.Q1|Q1 만족도", "answers.Q2|Q2 도움 정도", "answers.Q3|Q3 추천 의향", "answers.Q4|Q4 도움이 된 내용", "answers.Q5|Q5 듣고 싶은 주제", "answers.Q6|Q6 도입 검토", "answers.Q7|Q7 연락 희망", "email|Q8 이메일", "linkedState|참가자 연결 상태"]);
 const interactionColumns = columns(["eventId|행사 ID", "eventName|행사명", "name|이름", "company|회사", "email|이메일", "contactDate|연락일", "method|연락 방법", "memo|메모", "result|결과"]);
 const publicationColumns = columns(["contentId|글 번호", "publishedDate|발행일", "channel|발행 채널", "title|제목", "topic|주제", "audience|대상 독자", "url|원문"]);
-const assetColumns = columns(["assetId|자료 ID", "name|자료명", "type|자료 유형", "eventName|관련 행사", "service|관련 서비스", "topic|자료 주제", "description|자료 설명", "fileName|파일명", "format|파일 형식", "size|파일 크기", "url|외부 링크", "registeredAt|등록일"]);
 
 const examples: Record<string, string[]> = {
   participation: ["김예시", "예시테크", "팀장", "example@example.com", "AI 도입 관련 질문", "Y", "Y", "자료 요청 없음"],
@@ -85,9 +80,7 @@ function detectSchema(headers: string[]): { key: UploadSchemaKey | "unknown"; re
 
 export function DataManagementPageV2({ kind }: { kind: DataManagementKind }) {
   const [events, setEvents] = useState<EventRow[]>([]);
-  const [assets, setAssets] = useState<AssetRow[]>([]);
   const [publications, setPublications] = useState<PublicationRow[]>([]);
-  const [manualParticipants, setManualParticipants] = useState<Record<string, unknown>[]>([]);
   const [uploads, setUploads] = useState<UploadResult[]>([]);
   const [notice, setNotice] = useState<{ text: string; failed: boolean } | null>(null);   // 한 건 저장 결과 줄 (✕로 닫기)
   const [schemaKey, setSchemaKey] = useState<UploadSchemaKey | null>(null);
@@ -96,14 +89,11 @@ export function DataManagementPageV2({ kind }: { kind: DataManagementKind }) {
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
   const [eventModal, setEventModal] = useState(false);
   const [interactionModal, setInteractionModal] = useState(false);
-  const [participantModal, setParticipantModal] = useState(false);
   const [publicationModal, setPublicationModal] = useState(false);
-  const [assetModal, setAssetModal] = useState(false);
   const [query, setQuery] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [tab, setTab] = useState<DataTab>("customers");
-  const [contentTab, setContentTab] = useState<"publications" | "assets">("publications");
   const [eventType, setEventType] = useState("all");
   const [channel, setChannel] = useState("all");
   const [page, setPage] = useState(1);
@@ -113,7 +103,7 @@ export function DataManagementPageV2({ kind }: { kind: DataManagementKind }) {
   const requested = useRef(new Set<RemoteKey>());
   const [reloadCount, setReloadCount] = useState(0);
   const [jobs, setJobs] = useState<UploadJob[]>([]);
-  const primaryKey: RemoteKey | null = kind === "events" ? "events" : kind === "content" ? (contentTab === "assets" ? null : "contents") : tab;
+  const primaryKey: RemoteKey | null = kind === "events" ? "events" : kind === "content" ? "contents" : tab;
 
   useEffect(() => {
     const needed: RemoteKey[] = kind === "events" ? ["events"] : kind === "content" ? ["contents", "events"] : [tab, "events"];
@@ -146,15 +136,14 @@ export function DataManagementPageV2({ kind }: { kind: DataManagementKind }) {
 
   const current = useMemo<{ rows: Record<string, unknown>[]; cols: Column[] }>(() => {
     if (kind === "events") return { rows: events as unknown as Record<string, unknown>[], cols: eventColumns };
-    if (kind === "content" && contentTab === "assets") return { rows: assets as unknown as Record<string, unknown>[], cols: assetColumns };
     if (kind === "content") return { rows: publications as unknown as Record<string, unknown>[], cols: publicationColumns };
     const rows = remote[tab]?.rows ?? [];
     if (tab === "customers") return { rows: rows.map((row) => ({ ...row, role: classifyRole(String(row.title ?? "")), interests: row.interests || "미확인" })), cols: customerColumns };
-    if (tab === "participation") return { rows: [...rows, ...manualParticipants].map((row) => ({ ...row, attended: row.attended === true || row.attended === "Y" ? "참석" : "불참" })), cols: participationColumns };
+    if (tab === "participation") return { rows: rows.map((row) => ({ ...row, attended: row.attended === true || row.attended === "Y" ? "참석" : "불참" })), cols: participationColumns };
     if (tab === "surveys") return { rows, cols: surveyColumns };
     return { rows, cols: interactionColumns };
-  }, [assets, contentTab, events, kind, manualParticipants, publications, remote, tab]);
-  const filtered = current.rows.filter((row) => searchRow(row, query, current.cols)).filter((row) => { const date = String(row.eventDate ?? row.publishedDate ?? row.responseDate ?? row.contactDate ?? row.registeredAt ?? ""); return (!from || date >= from) && (!to || date <= to); }).filter((row) => kind !== "events" || eventType === "all" || row.eventType === eventType).filter((row) => kind !== "content" || contentTab === "assets" || channel === "all" || row.channel === channel);
+  }, [events, kind, publications, remote, tab]);
+  const filtered = current.rows.filter((row) => searchRow(row, query, current.cols)).filter((row) => { const date = String(row.eventDate ?? row.publishedDate ?? row.responseDate ?? row.contactDate ?? row.registeredAt ?? ""); return (!from || date >= from) && (!to || date <= to); }).filter((row) => kind !== "events" || eventType === "all" || row.eventType === eventType).filter((row) => kind !== "content" || channel === "all" || row.channel === channel);
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
   const typeOptions = [...new Set(events.map((row) => row.eventType))].filter(Boolean);
@@ -170,12 +159,11 @@ export function DataManagementPageV2({ kind }: { kind: DataManagementKind }) {
 
   return <div className="mail-page data-management-page">
     <PageHeader href={`/data/${kind}`} description={PAGE_DESCRIPTION[kind]} />
-    {kind === "people" ? <PeopleRegistrationCard onSchema={setSchemaKey} onHistory={() => setHistoryOpen(true)} onFiles={inspectFiles} onInteraction={() => setInteractionModal(true)} results={<UploadResults uploads={uploads} onDismiss={dismissUpload} />} /> : <RegistrationCard kind={kind} uploads={uploads} onSchema={setSchemaKey} onHistory={() => setHistoryOpen(true)} onChooseFile={chooseFile} onEvent={() => setEventModal(true)} onPublication={() => setPublicationModal(true)} onAsset={() => setAssetModal(true)} onDismiss={dismissUpload} />}
+    {kind === "people" ? <PeopleRegistrationCard onSchema={setSchemaKey} onHistory={() => setHistoryOpen(true)} onFiles={inspectFiles} onInteraction={() => setInteractionModal(true)} results={<UploadResults uploads={uploads} onDismiss={dismissUpload} />} /> : <RegistrationCard kind={kind} uploads={uploads} onSchema={setSchemaKey} onHistory={() => setHistoryOpen(true)} onChooseFile={chooseFile} onEvent={() => setEventModal(true)} onPublication={() => setPublicationModal(true)} onDismiss={dismissUpload} />}
     {notice && <div className="data-upload-results"><div className="data-upload-result"><FileSpreadsheet size={16} /><div><strong>{notice.failed ? "저장했지만 확인이 필요해요" : "저장 완료"}</strong><small>{notice.text}</small></div><button className="icon-button" type="button" onClick={() => setNotice(null)} aria-label="저장 결과 닫기"><X size={14} /></button></div></div>}
-    {kind === "content" && SHOW_ASSETS && <div className="data-tabs"><button type="button" className={contentTab === "publications" ? "active" : ""} onClick={() => { setContentTab("publications"); setPage(1); }}>발행 글</button><button type="button" className={contentTab === "assets" ? "active" : ""} onClick={() => { setContentTab("assets"); setPage(1); }}>전달 자료</button></div>}
     <section className="mail-card data-table-card">{kind === "people" ? <div className="data-tabs-row"><div className="data-tabs">{([["customers", "참가자 통합"], ["participation", "참가 기록"], ["surveys", "설문 응답"], ["interactions", "연락 기록"]] as [DataTab, string][]).map(([id, label]) => <button type="button" className={tab === id ? "active" : ""} key={id} onClick={() => { setTab(id); setPage(1); }}>{label}</button>)}</div>{exportButton}</div> : <div className="card-heading"><div><span className="card-kicker">02</span><h2>{kind === "events" ? "통합 행사 목록" : "발행 글 목록"}</h2></div>{exportButton}</div>}
-      <div className="data-toolbar"><label className="search-input"><Search size={16} /><input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="이름, 제목, 회사, 이메일 검색" /></label>{kind === "events" && <select aria-label="행사 유형" value={eventType} onChange={(event) => { setEventType(event.target.value); setPage(1); }}><option value="all">전체 행사 유형</option>{typeOptions.map((item) => <option key={item}>{item}</option>)}</select>}{kind === "content" && contentTab === "publications" && <select aria-label="발행 채널" value={channel} onChange={(event) => { setChannel(event.target.value); setPage(1); }}><option value="all">전체 발행 채널</option>{channelOptions.map((item) => <option key={item}>{item}</option>)}</select>}<div className="data-date-range"><DatePicker value={from} onChange={(value) => { setFrom(value); setPage(1); }} calendarIcon ariaLabel="시작일" /><span>~</span><DatePicker value={to} onChange={(value) => { setTo(value); setPage(1); }} calendarIcon ariaLabel="종료일" /></div><button className="inquiry-reset" type="button" onClick={resetFilters} disabled={!filterDirty} aria-label="필터 초기화" title="필터 초기화"><RotateCcw size={15} /></button></div>
-      <div className="data-table-wrap"><table className="recipient-table data-table"><thead><tr>{current.cols.filter((column) => !column.hidden).map((column) => <th key={column.key} className={column.align === "right" ? "num" : undefined}>{column.label}</th>)}</tr></thead><tbody>{visible.map((row, index) => <tr key={kind === "people" && tab === "participation" ? `${String(row.eventId)}-${String(row.id ?? `manual-${index}`)}` : `${String(row.id ?? row.eventId ?? row.contentId ?? row.assetId ?? index)}-${index}`} onClick={() => setDetail(row)} tabIndex={0}>{current.cols.filter((column) => !column.hidden).map((column) => <td key={column.key} className={column.align === "right" ? "num" : undefined} title={cellTitle(row, column)}>{cellView(row, column)}</td>)}</tr>)}</tbody></table>{loadStatus === "loading" ? <EmptyState message="데이터를 불러오는 중입니다." /> : loadStatus === "error" ? <EmptyState message={LOAD_ERROR_MESSAGE} /> : visible.length === 0 && <EmptyState message="조건에 맞는 데이터가 없습니다." />}</div>
+      <div className="data-toolbar"><label className="search-input"><Search size={16} /><input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="이름, 제목, 회사, 이메일 검색" /></label>{kind === "events" && <select aria-label="행사 유형" value={eventType} onChange={(event) => { setEventType(event.target.value); setPage(1); }}><option value="all">전체 행사 유형</option>{typeOptions.map((item) => <option key={item}>{item}</option>)}</select>}{kind === "content" && <select aria-label="발행 채널" value={channel} onChange={(event) => { setChannel(event.target.value); setPage(1); }}><option value="all">전체 발행 채널</option>{channelOptions.map((item) => <option key={item}>{item}</option>)}</select>}<div className="data-date-range"><DatePicker value={from} onChange={(value) => { setFrom(value); setPage(1); }} calendarIcon ariaLabel="시작일" /><span>~</span><DatePicker value={to} onChange={(value) => { setTo(value); setPage(1); }} calendarIcon ariaLabel="종료일" /></div><button className="inquiry-reset" type="button" onClick={resetFilters} disabled={!filterDirty} aria-label="필터 초기화" title="필터 초기화"><RotateCcw size={15} /></button></div>
+      <div className="data-table-wrap"><table className="recipient-table data-table"><thead><tr>{current.cols.filter((column) => !column.hidden).map((column) => <th key={column.key} className={column.align === "right" ? "num" : undefined}>{column.label}</th>)}</tr></thead><tbody>{visible.map((row, index) => <tr key={kind === "people" && tab === "participation" ? `${String(row.eventId)}-${String(row.id ?? `row-${index}`)}` : `${String(row.id ?? row.eventId ?? row.contentId ?? index)}-${index}`} onClick={() => setDetail(row)} tabIndex={0}>{current.cols.filter((column) => !column.hidden).map((column) => <td key={column.key} className={column.align === "right" ? "num" : undefined} title={cellTitle(row, column)}>{cellView(row, column)}</td>)}</tr>)}</tbody></table>{loadStatus === "loading" ? <EmptyState message="데이터를 불러오는 중입니다." /> : loadStatus === "error" ? <EmptyState message={LOAD_ERROR_MESSAGE} /> : visible.length === 0 && <EmptyState message="조건에 맞는 데이터가 없습니다." />}</div>
       <div className="pagination"><span>전체 {filtered.length}건</span><div><select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} aria-label="페이지당 표시 수"><option value="10">10건</option><option value="20">20건</option><option value="50">50건</option></select><button className="page-button" type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button><span>{page} / {pageCount}</span><button className="page-button" type="button" disabled={page >= pageCount} onClick={() => setPage(page + 1)}>›</button></div></div>
     </section>
     {kind !== "people" && <input ref={(node) => { fileRefs.current[kind === "events" ? "events" : "contents"] = node; }} type="file" accept=".xlsx" hidden aria-label={`${uploadLabel(kind === "events" ? "events" : "contents")} 파일 선택`} onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ""; inspectFiles(kind === "events" ? "events" : "contents", files); }} />}
@@ -185,17 +173,15 @@ export function DataManagementPageV2({ kind }: { kind: DataManagementKind }) {
     {detail && <DetailModal row={detail} columns={current.cols} onClose={() => setDetail(null)} />}
     {eventModal && <EventModal events={events} onClose={() => setEventModal(false)} onSave={registerEvent} />}
     {jobs[0] && <DataUploadDialog key={`${jobs[0].title}-${jobs[0].file.name}-${jobs[0].file.lastModified}`} title={jobs[0].title} fileName={jobs[0].file.name} prepare={jobs[0].prepare} events={jobs[0].needsEvent ? events : undefined} initialEventId={events.find((item) => item.eventId === jobs[0].file.name.normalize("NFC").match(/_(E\d+)_/)?.[1])?.eventId} onSaved={(outcome) => recordOutcome(jobs[0], outcome)} onClose={() => setJobs((current) => current.slice(1))} />}
-    {SHOW_PARTICIPANT_FORM && participantModal && <ParticipantModal events={events} onClose={() => setParticipantModal(false)} onSave={(row) => { setManualParticipants((current) => [...current, row]); setParticipantModal(false); }} />}
     {interactionModal && <InteractionModal events={events} onClose={() => setInteractionModal(false)} onSave={registerInteraction} />}
     {publicationModal && <PublicationModal channels={channelOptions} onClose={() => setPublicationModal(false)} onSave={registerContent} />}
-    {assetModal && <AssetModal events={events} onClose={() => setAssetModal(false)} onSave={(asset) => { setAssets((current) => [...current, { ...asset, assetId: `A${String(current.length + 1).padStart(3, "0")}`, registeredAt: new Date().toISOString().slice(0, 10), source: "현재 세션" }]); setAssetModal(false); }} />}
   </div>;
 }
 
-function RegistrationCard({ kind, uploads, onSchema, onHistory, onChooseFile, onEvent, onPublication, onAsset, onDismiss }: { kind: DataManagementKind; uploads: UploadResult[]; onSchema: (key: UploadSchemaKey) => void; onHistory: () => void; onChooseFile: (key: UploadSchemaKey) => void; onEvent: () => void; onPublication: () => void; onAsset: () => void; onDismiss: (file: File) => void }) {
+function RegistrationCard({ kind, uploads, onSchema, onHistory, onChooseFile, onEvent, onPublication, onDismiss }: { kind: DataManagementKind; uploads: UploadResult[]; onSchema: (key: UploadSchemaKey) => void; onHistory: () => void; onChooseFile: (key: UploadSchemaKey) => void; onEvent: () => void; onPublication: () => void; onDismiss: (file: File) => void }) {
   const isEvents = kind === "events";
   const key: UploadSchemaKey = isEvents ? "events" : "contents";
-  return <section className="mail-card data-registration-card"><div className="data-registration-row"><div className="data-registration-title"><span className="card-kicker">01</span><div><h2>{isEvents ? "행사 데이터 등록" : "콘텐츠 데이터 등록"}</h2><p>{isEvents ? "행사 목록 파일(00)을 업로드하거나 한 건씩 등록해요." : "발행 글 목록 파일(03)을 업로드하거나 한 건씩 등록해요."}</p></div></div><div className="data-management-actions"><button className="text-button" type="button" onClick={() => onSchema(key)}><Info size={13} /> 입력 양식</button><button className="secondary-button" type="button" onClick={onHistory}>등록 이력</button>{kind === "content" && SHOW_ASSETS && <button className="secondary-button" type="button" onClick={onAsset}><FilePlus2 size={14} /> 전달 자료 등록</button>}<button className="secondary-button" type="button" onClick={isEvents ? onEvent : onPublication}><FilePlus2 size={14} /> {isEvents ? "행사 한 건 등록" : "발행 글 한 건 등록"}</button><button className="primary-button" type="button" onClick={() => onChooseFile(key)}><Upload size={14} /> {isEvents ? "행사 목록 파일 업로드" : "발행 글 목록 파일 업로드"}</button></div></div><UploadResults uploads={uploads} onDismiss={onDismiss} /></section>;
+  return <section className="mail-card data-registration-card"><div className="data-registration-row"><div className="data-registration-title"><span className="card-kicker">01</span><div><h2>{isEvents ? "행사 데이터 등록" : "콘텐츠 데이터 등록"}</h2><p>{isEvents ? "행사 목록 파일(00)을 업로드하거나 한 건씩 등록해요." : "발행 글 목록 파일(03)을 업로드하거나 한 건씩 등록해요."}</p></div></div><div className="data-management-actions"><button className="text-button" type="button" onClick={() => onSchema(key)}><Info size={13} /> 입력 양식</button><button className="secondary-button" type="button" onClick={onHistory}>등록 이력</button><button className="secondary-button" type="button" onClick={isEvents ? onEvent : onPublication}><FilePlus2 size={14} /> {isEvents ? "행사 한 건 등록" : "발행 글 한 건 등록"}</button><button className="primary-button" type="button" onClick={() => onChooseFile(key)}><Upload size={14} /> {isEvents ? "행사 목록 파일 업로드" : "발행 글 목록 파일 업로드"}</button></div></div><UploadResults uploads={uploads} onDismiss={onDismiss} /></section>;
 }
 
 function UploadResults({ uploads, onDismiss }: { uploads: UploadResult[]; onDismiss: (file: File) => void }) {
@@ -249,7 +235,6 @@ function EventModal({ events, onClose, onSave }: { events: EventRow[]; onClose: 
   </div>{saveError && <p className="form-error" role="alert">{saveError}</p>}<div className="data-form-note"><span>감사 메일 · 행사 다음 날 12:00까지</span><span>맞춤 메일 · 목표 3영업일, 기한 5영업일 (주말·공휴일 제외)</span></div></div><Footer onClose={onClose} onSave={save} label="행사 등록" disabled={saving || invalid} /></Modal>;
 }
 
-function ParticipantModal({ events, onClose, onSave }: { events: EventRow[]; onClose: () => void; onSave: (row: Record<string, unknown>) => void }) { const [eventId, setEventId] = useState(""); const [name, setName] = useState(""); const [company, setCompany] = useState(""); const [title, setTitle] = useState(""); const [email, setEmail] = useState(""); const [attended, setAttended] = useState("Y"); const [consent, setConsent] = useState("Y"); return <Modal title="참가자 직접 등록" onClose={onClose}><div className="data-modal-body"><div className="data-form-grid"><Field label="행사 *"><select value={eventId} onChange={(event) => setEventId(event.target.value)}><option value="">선택하세요</option>{events.map((event) => <option key={event.eventId} value={event.eventId}>{event.eventId} · {event.eventName}</option>)}</select></Field><Field label="이름 *"><input value={name} onChange={(event) => setName(event.target.value)} /></Field><Field label="회사"><input value={company} onChange={(event) => setCompany(event.target.value)} /></Field><Field label="직함"><input value={title} onChange={(event) => setTitle(event.target.value)} /></Field><Field label="이메일 *"><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></Field><Field label="참석"><select value={attended} onChange={(event) => setAttended(event.target.value)}><option>Y</option><option>N</option></select></Field><Field label="마케팅 수신 동의"><select value={consent} onChange={(event) => setConsent(event.target.value)}><option>Y</option><option>N</option><option>UNKNOWN</option></select></Field></div><p className="data-form-note">직접 등록 기록은 현재 세션의 참가 기록 조회에만 반영됩니다.</p></div><Footer onClose={onClose} onSave={() => onSave({ eventId, eventName: events.find((event) => event.eventId === eventId)?.eventName ?? "", name: name.trim(), company: company.trim(), title: title.trim(), email: email.trim(), attended, consent, preQuestion: "", note: "" })} label="참가자 등록" disabled={!eventId || !name.trim() || !email.trim()} /></Modal>; }
 
 function InteractionModal({ events, onClose, onSave }: { events: EventRow[]; onClose: () => void; onSave: (body: InteractionInput) => Promise<void> }) {
   const [eventId, setEventId] = useState("");
@@ -301,4 +286,3 @@ function PublicationModal({ channels, onClose, onSave }: { channels: string[]; o
   </div>{saveError && <p className="form-error" role="alert">{saveError}</p>}<p className="data-form-note">저장하면 글 번호가 자동으로 정해지고, 뉴스레터 키워드 후보를 다시 만들어요. 기준일 뒤 발행일은 저장할 수 없어요.</p></div><Footer onClose={onClose} onSave={save} label="발행 글 등록" disabled={invalid || saving} /></Modal>;
 }
 
-function AssetModal({ events, onClose, onSave }: { events: EventRow[]; onClose: () => void; onSave: (asset: Omit<AssetRow, "assetId" | "registeredAt" | "source">) => void }) { const [name, setName] = useState(""); const [type, setType] = useState("행사 발표 자료"); const [eventName, setEventName] = useState(""); const [service, setService] = useState("공통 서비스 소개"); const [topic, setTopic] = useState(""); const [description, setDescription] = useState(""); const [file, setFile] = useState<File | null>(null); const [url, setUrl] = useState(""); const validUrl = !url || /^https?:\/\//i.test(url); return <Modal title="전달 자료 등록" onClose={onClose}><div className="data-modal-body"><div className="data-form-grid"><Field label="자료명 *"><input value={name} onChange={(event) => setName(event.target.value)} /></Field><Field label="자료 유형"><select value={type} onChange={(event) => setType(event.target.value)}><option>행사 발표 자료</option><option>행사 후속 자료</option><option>서비스 소개서</option><option>기타 참고 자료</option></select></Field><Field label="관련 행사"><select value={eventName} onChange={(event) => setEventName(event.target.value)}><option value="">공통 자료</option>{events.map((event) => <option key={event.eventId}>{event.eventName}</option>)}</select></Field>{type === "서비스 소개서" && <Field label="관련 서비스"><input value={service} onChange={(event) => setService(event.target.value)} /></Field>}<Field label="자료 주제"><input value={topic} onChange={(event) => setTopic(event.target.value)} /></Field><Field label="자료 설명" wide><textarea value={description} onChange={(event) => setDescription(event.target.value)} rows={4} /></Field><Field label="파일"><input type="file" onChange={(event) => { const selected = event.target.files?.[0] ?? null; setFile(selected); if (selected && !name) setName(selected.name.replace(/\.[^.]+$/, "")); }} /></Field><Field label="외부 링크"><div className="input-with-action"><input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://" /><button className="secondary-button compact-button" type="button" disabled={!/^https?:\/\//i.test(url)} onClick={() => window.open(url, "_blank", "noopener,noreferrer")}><Link2 size={14} /> 열기</button></div></Field></div>{!validUrl && <p className="form-error">HTTP 또는 HTTPS URL만 등록할 수 있습니다.</p>}</div><Footer onClose={onClose} onSave={() => onSave({ name: name.trim(), type, eventName: eventName || "공통 자료", service: type === "서비스 소개서" ? service : "해당 없음", topic, description, fileName: file?.name ?? "—", format: file?.name.split(".").pop()?.toUpperCase() ?? "URL", size: file ? `${(file.size / 1024 / 1024).toFixed(2)} MB` : "—", url })} label="자료 등록" disabled={!name.trim() || (!file && !url) || !validUrl} /></Modal>; }

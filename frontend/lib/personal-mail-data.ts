@@ -13,7 +13,6 @@ export const questionTypes = [
   ["Q08", "기타"],
 ] as const;
 
-export type QuestionTypeId = (typeof questionTypes)[number][0];
 
 /** 답변 방식 필터 (갈래 코드는 화면에 쓰지 않고 이 이름만 보여 준다). 담당자 연결 = SALES + STAFF */
 export type BranchFilter = "all" | "contact" | "article" | "topic";

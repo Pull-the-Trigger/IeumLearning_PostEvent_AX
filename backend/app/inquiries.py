@@ -178,7 +178,7 @@ def _request_out(r):
         reply = {"mode": "marketing", "text": r["reply_text"] or ""}
     elif r["reply_mode"] == "direct":
         reply = {"mode": "direct", "contactedAt": r["contacted_at"] or "", "result": r["contact_result"] or "",
-                 "salesLead": bool(r["sales_lead"]), "memo": r["contact_memo"] or ""}
+                 "memo": r["contact_memo"] or ""}
     return _drop_none({
         "id": r["request_id"], "caseId": r["inquiry_id"] or r["case_id"], "origin": r["origin"], "requester": r["requester"],
         "department": r["department"], "ask": r["ask"], "dueDate": r["due_date"], "sentAt": r["requested_at"][:10],

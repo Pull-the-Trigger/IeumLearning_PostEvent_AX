@@ -1,4 +1,3 @@
-import { initialThankYouEvents, isValidEmail, normalizeEmail, type CustomerProfile } from "@/lib/thank-you-mail-data";
 
 export type NewsletterStatus = "draft" | "review" | "scheduled" | "sent";
 export const newsletterStatusLabels: Record<NewsletterStatus, string> = { draft: "작성 대기", review: "검토 대기", scheduled: "발송 예정", sent: "발송 완료" };
@@ -129,8 +128,3 @@ export const publicationCatalog: Publication[] = publicationRows.map(([published
 /** DB 로 옮기기 전에 브라우저에 저장하던 키. 남은 초안을 옮길 때만 씀 (lib/newsletter-storage.ts) */
 export const legacyNewsletterStorageKey = "ieum-learning-newsletters-v1";
 
-export function getNewsletterProfiles(): CustomerProfile[] {
-  const map = new Map<string, CustomerProfile>();
-  initialThankYouEvents.flatMap((event) => event.recipients).forEach((person) => { const email = normalizeEmail(person.email); if (isValidEmail(email) && person.consent === "Y" && !map.has(email)) map.set(email, person); });
-  return [...map.values()];
-}
