@@ -1,4 +1,4 @@
-"""빈 DB 초기화(backend/db/init.py)와 후속 연락 기록 연결. 임시 폴더에 만든 세팅값 파일만 씀."""
+"""빈 DB 초기화(backend/db/init.py)와 후속 연락 기록 연결. 엑셀 없이 init 이 끝나는지, 04 파일은 임시 폴더에 만들어 업로드 저장 함수로 넣음."""
 import os
 import tempfile
 import unittest
@@ -13,13 +13,15 @@ from backend.db.conn import connect
 
 INTERACTION = {"행사 ID": "E01", "이름": "김하나", "회사": "(주)가나", "연락일": "2026-07-16",
                "방법": "전화", "메모": "첫 메모", "결과": "회신 없음"}
-CONTENT = {"번호": 1, "발행일": "2026-07-05", "채널": "블로그", "제목": "글 하나", "주제": "주제",
-           "대상 독자": "교육 담당자", "링크": "https://example.com/1"}
 
 
-def write_seed(folder, contents=(CONTENT,), interactions=(INTERACTION,)):
-    pd.DataFrame(list(contents)).to_excel(Path(folder) / "03_발행글목록.xlsx", index=False)
-    pd.DataFrame(list(interactions)).to_excel(Path(folder) / "04_후속연락기록.xlsx", index=False)
+def load_interactions(con, folder, rows=(INTERACTION,)):
+    """04 파일을 만들어 업로드 저장 함수(ed.upsert_interactions)로 넣음. init 은 04 를 넣지 않는다."""
+    path = Path(folder) / "04_후속연락기록.xlsx"
+    pd.DataFrame(list(rows)).to_excel(path, index=False)
+    parsed, _ = ed.interaction_rows(path, path.name)
+    ed.upsert_interactions(con, parsed)
+    con.commit()
 
 
 class InitTest(unittest.TestCase):
@@ -31,7 +33,6 @@ class InitTest(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"DB_PATH": str(self.db), "DEMO_TODAY": "2026-09-17"})
         env.start()
         self.addCleanup(env.stop)
-        write_seed(self.folder)
 
     def open(self):
         con = connect(self.db)
@@ -49,29 +50,37 @@ class InitTest(unittest.TestCase):
         con.execute("INSERT INTO participation (event_id, email, name, company, attended)"
                     " VALUES ('E01', ?, ?, '가나', 'Y')", [email, name])
 
-    def test_only_seed_tables_are_filled(self):
-        counts = init.init_db(self.db, self.folder)
-        self.assertEqual({t: n for t, n in counts.items() if n}, {"contents": 1, "interactions": 1, "newsletters": 2})
-        row = self.interaction(self.open())
-        self.assertEqual((row["interaction_id"], row["event_id"], row["source_event_id"], row["company"], row["email"]),
-                         ("I001", None, "E01", "가나", None))
+    def test_only_newsletter_history_is_filled_and_no_excel_needed(self):
+        self.assertEqual(list(self.folder.glob("*.xlsx")), [])
+        counts = init.init_db(self.db)
+        self.assertEqual({t: n for t, n in counts.items() if n}, {"newsletters": 2})
+        self.assertEqual(init.main(["--db", str(self.folder / "cli.db")]), 0)
 
     def test_refuses_db_with_data(self):
-        init.init_db(self.db, self.folder)
+        init.init_db(self.db)
         before = self.db.read_bytes()
         with self.assertRaises(init.InitError):
-            init.init_db(self.db, self.folder)
+            init.init_db(self.db)
         self.assertEqual(self.db.read_bytes(), before)
 
     def test_failure_leaves_nothing(self):
-        (self.folder / "04_후속연락기록.xlsx").unlink()
-        with self.assertRaises(init.InitError):
-            init.init_db(self.db, self.folder)
-        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ["03_발행글목록.xlsx"])
+        with mock.patch.object(init, "build", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                init.init_db(self.db)
+        self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_uploaded_interaction_keeps_source_event(self):
+        init.init_db(self.db)
+        con = self.open()
+        load_interactions(con, self.folder)
+        row = self.interaction(con)
+        self.assertEqual((row["interaction_id"], row["event_id"], row["source_event_id"], row["company"], row["email"]),
+                         ("I001", None, "E01", "가나", None))
 
     def test_links_when_event_and_roster_arrive(self):
-        init.init_db(self.db, self.folder)
+        init.init_db(self.db)
         con = self.open()
+        load_interactions(con, self.folder)
         self.add_event(con)
         self.assertEqual(ed.link_interactions(con, "E01"), 0)
         self.assertEqual(self.interaction(con)["event_id"], "E01")
@@ -80,8 +89,9 @@ class InitTest(unittest.TestCase):
         self.assertEqual(self.interaction(con)["email"], "hana@example.com")
 
     def test_two_people_with_same_name_are_not_linked(self):
-        init.init_db(self.db, self.folder)
+        init.init_db(self.db)
         con = self.open()
+        load_interactions(con, self.folder)
         self.add_event(con)
         self.add_participant(con, "a@example.com")
         self.add_participant(con, "b@example.com")

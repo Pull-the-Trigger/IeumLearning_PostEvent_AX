@@ -37,14 +37,12 @@ python backend/db/load.py                           # build_profile.py 다음에
 
 ### 빈 DB에서 시작하기 (업로드로 채우는 방식): `backend/db/init.py`
 ```bash
-python -m backend.db.init --db data/processed/new.db            # [--seed-dir <세팅값 폴더>]
+python -m backend.db.init --db data/processed/new.db
 DB_PATH=data/processed/new.db uvicorn backend.app.main:app
 ```
-- 모든 표를 만들고 **세팅값(기존 회사 기록)**만 넣습니다: 발행 글(`03_*.xlsx` → `contents`), 후속 연락 기록(`04_*.xlsx` → `interactions`), 지난 호 뉴스레터(`newsletters`). 행사·참가자·설문·감사 메일 초안은 비어 있습니다.
-- 세팅값 폴더: `--seed-dir` → 환경변수·`.env`의 `SEED_DIR` → `data/raw`. 상대 경로는 저장소 루트 기준입니다.
+- 모든 표를 만들고 **지난 호 뉴스레터(`newsletters`)만** 넣습니다. 엑셀 파일은 필요 없습니다 (`--seed-dir`·`SEED_DIR`는 없어졌습니다). 행사·참가자·설문·발행 글(03)·후속 연락 기록(04)·감사 메일 초안은 모두 비어 있고, 화면(업로드 API)으로 넣습니다. 기준일 뒤 날짜의 발행 글·연락 기록은 업로드 때 걸러지므로, 실무 흐름과 같게 03·04도 업로드로 넣습니다.
 - 이미 데이터가 있는 DB에는 실행을 거부합니다. 임시 파일에 만든 뒤 옮기므로 실패하면 아무것도 남지 않습니다.
 - 후속 연락 기록은 행사·명단보다 먼저 들어갈 수 있게 원본 행사 ID(`interactions.source_event_id`)·이름·회사를 저장합니다. 행사 등록·참석 명단 업로드 때 `event_id`와 `email`을 채웁니다 (연결 규칙은 `load.py`와 같음: (행사, 이름, 회사)가 같은 참가자가 1명일 때만).
-- 세팅값 폴더 이전 계획(아직 안 옮김): 원본 중 세팅값(03·04, 지난 호의 근거인 05)만 `data/seed/`로 옮기고 `SEED_DIR` 기본값을 `data/seed`로 바꿉니다. `build_profile.py`·`load.py` 경로를 정리하는 단계에서 같이 합니다.
 - 맞춤 메일·맞춤 콘텐츠는 이 DB의 데이터를 읽습니다. 참석 명단·설문·발행 글·후속 연락 기록·행사를 올리면(화면 업로드·행사 등록) 서버가 백그라운드로 맞춤 메일 초안을 맞춥니다 (`backend/custom_mail/generate.py`, 작업 상태는 `analysis_jobs` kind `custom_mails`).
   새로 생긴 사람·입력이 바뀐 사람만 다시 만들고(AI 문장도 그 사람들만), 승인·예약·발송·제외·직접 편집한 메일은 그대로 둡니다. 같은 파일을 다시 올리면 AI 를 부르지 않습니다. 키가 없으면 기본 문장입니다.
   지금 DB 에서 한 번 맞추기: `python -m backend.custom_mail.generate --db data/processed/ieum.db`. 예전 `out/custom_mails.csv` 를 한 번 옮기기: `python -m backend.custom_mail.store --db <DB> --import-csv out/custom_mails.csv` (표가 비어 있을 때만).
