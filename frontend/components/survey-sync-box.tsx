@@ -14,6 +14,8 @@ export type SyncNotice = { tone: "complete" | "warning" | "danger"; lines: strin
 type Load<T> = { status: "loading" } | { status: "error" } | { status: "ready"; data: T };
 
 function isHttpUrl(value: string) { return /^https?:\/\/[^\s@]+$/i.test(value.trim()); }
+// [동기화](응답 가져오기)는 외부 설문 시트 연동이 정해질 때까지 막아 둔다. 기능 코드(onPull·서버 API)는 그대로.
+const PULL_DISABLED_TIP = "외부 설문 시트와 연동하는 자리예요. 지금은 설문 파일 업로드를 써 주세요.";
 const connectBadge = <SimulationBadge label="연결 시뮬레이션" tip="실제 구글 시트와 연결되지 않아요" />;
 function mdTime(value: string) { return `${value.slice(5, 7)}.${value.slice(8, 10)} ${value.slice(11, 16)}`; }
 
@@ -36,7 +38,7 @@ export function SurveySyncBox({ sync, status, busy, notice, compact = false, onC
           {connectBadge}
           <span className="survey-sync-spacer" />
           <button className="text-button" type="button" onClick={onUploadFile} disabled={busy}>파일 업로드</button>
-          <button className="secondary-button" type="button" onClick={onPull} disabled={busy}><RefreshCw size={15} /> 동기화</button>
+          <button className="secondary-button" type="button" onClick={onPull} disabled title={PULL_DISABLED_TIP}><RefreshCw size={15} /> 동기화</button>
         </> : <>
           <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="응답 시트 주소 (https://docs.google.com/spreadsheets/…)" aria-label="응답 시트 주소" disabled={busy} />
           {connectBadge}
@@ -60,7 +62,7 @@ export function SurveySyncBox({ sync, status, busy, notice, compact = false, onC
           {data.sheetUrl && <a href={data.sheetUrl} target="_blank" rel="noopener noreferrer">{data.sheetUrl} ↗</a>}
           <small>응답 <strong>{data.responseCount}</strong>건{data.lastSyncedAt ? "" : " · 아직 동기화 안 함"}</small>
         </div>
-        <div className="survey-sync-action">{data.lastSyncedAt && <small>{mdTime(data.lastSyncedAt)} 동기화됨</small>}<button className="secondary-button" type="button" onClick={onPull} disabled={busy}><RefreshCw size={15} /> 동기화</button></div>
+        <div className="survey-sync-action">{data.lastSyncedAt && <small>{mdTime(data.lastSyncedAt)} 동기화됨</small>}<button className="secondary-button" type="button" onClick={onPull} disabled title={PULL_DISABLED_TIP}><RefreshCw size={15} /> 동기화</button></div>
       </div>
       {note && <p className="form-help">{note}</p>}
       <button className="text-button survey-sync-disconnect" type="button" onClick={onDisconnect} disabled={busy}>연결 끊기</button>
