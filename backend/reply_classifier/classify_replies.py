@@ -89,7 +89,6 @@ def decide_actions(cat, p, reasons):
     actions, flags = [], []
     if cat == "SALES":
         actions += ["영업에 부서 확인 요청 (근거: 참석 행사·사전 질문·설문·보낸 연락)",
-                    "이 참가자 정기 발송 중단",
                     f"영업 연락은 접수 후 {SALES_REPLY_BUSINESS_DAYS}영업일 안에"]
         if any("자료·소개서" in r for r in reasons):
             actions.append("요청한 자료·소개서는 답변에 첨부해 바로 발송")

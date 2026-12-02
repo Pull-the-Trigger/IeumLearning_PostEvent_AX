@@ -259,7 +259,7 @@ const SENT_OF: Record<Via, string[]> = { thank_you: ["감사 메일"], custom_fo
 const CATEGORY_OF = { SALES: "영업 문의", MATERIAL: "자료 요청", FACT: "사실 확인", STAFF: "담당자 확인", UNSUBSCRIBE: "수신 거부", AUTO_REPLY: "자동 회신", THANKS_ONLY: "감사 인사" } as const satisfies Record<string, InquiryCategory>;
 
 // 할 일 문구는 backend/reply_classifier/classify_replies.py decide_actions 와 같음
-const TODO_SALES = ["영업에 부서 확인 요청 (근거: 참석 행사·사전 질문·설문·보낸 연락)", "이 참가자 정기 발송 중단", "영업 연락은 접수 후 3영업일 안에"];
+const TODO_SALES = ["영업에 부서 확인 요청 (근거: 참석 행사·사전 질문·설문·보낸 연락)", "영업 연락은 접수 후 3영업일 안에"];
 const TODO_MATERIAL = ["요청 자료를 답변에 첨부해 발송"];
 const TODO_FACT = ["확보된 정보로 답변 초안 작성 → 검토 요청", "확보된 정보에 답이 없으면 부서 확인 요청 (AI가 지어내지 않음)"];
 const TODO_STAFF = ["부서 확인 요청 후 답변", "확인이 길어지면 중간 답변 보내기"];

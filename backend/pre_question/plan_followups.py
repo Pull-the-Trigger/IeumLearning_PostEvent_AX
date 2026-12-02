@@ -86,7 +86,7 @@ def main(out_stem):
             triggers.append(f"사전 질문: {q_why}")
 
         if triggers:
-            branch, mail = "SALES", "맞춤 메일(되짚기+참고 글+'담당자가 ○일까지 연락') + 영업 전달 + 정기 발송 중단"
+            branch, mail = "SALES", "맞춤 메일(되짚기+참고 글+'담당자가 ○일까지 연락') + 영업 전달"
         elif q:
             branch = q_branch
             mail = {"ARTICLE": "맞춤 메일(되짚기+글 1편, 맞는 글 없으면 담당자)",
