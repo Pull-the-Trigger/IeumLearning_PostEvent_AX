@@ -918,7 +918,7 @@ LLM 모델은 `.env`의 `OPENAI_MODEL` 하나로 정한다. API 키가 없어도
 
 ## 6. 관련 문서
 
-[README.md](../README.md) · [docs/data-schema.md](data-schema.md) · [docs/thank-you-mail.md](thank-you-mail.md) · [docs/custom-mail.md](custom-mail.md) · [docs/pre-question.md](pre-question.md) · [docs/reply-classifier.md](reply-classifier.md)
+[README.md](../README.md) · [data-management.md](data-management.md) · [data-schema.md](data-schema.md) · [api.md](api.md) · [thank-you-mail.md](thank-you-mail.md) · [personal-mail.md](personal-mail.md) · [personal-content.md](personal-content.md) · [reply-classifier.md](reply-classifier.md) · [inquiry-flow.md](inquiry-flow.md) · [org-standard.md](org-standard.md) · [sales-performance.md](sales-performance.md)
 
 ## 7. 변경 기록
 
