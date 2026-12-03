@@ -31,17 +31,18 @@ which python                                      # .../.venv/bin/python 이 나
 
 | 하고 싶은 일 | 명령 |
 |---|---|
-| 시연 DB 만들기(기준본) | `python -m backend.db.build_base --db data/processed/ieum_demo_base.db --in "<엑셀 폴더>"` |
+| 업로드만 한 DB 만들기 | `python -m backend.db.build_base --db data/processed/new_base.db --in "<엑셀 폴더>"` (사람이 한 처리는 없는 상태) |
+| 시연 DB 만들기(기준본, 일부 처리까지 채운 상태) | `python -m backend.db.build_demo --db data/processed/new_demo.db --in "<엑셀 폴더>"` (`--base <build_base로 만든 DB>`를 주면 업로드 단계를 건너뜀) |
 | 시연 DB로 되돌리기 | `python backend/db/reset_demo.py` (서버를 끈 뒤) |
 | 서버 켜기 | `uvicorn backend.app.main:app --reload` → http://127.0.0.1:8000 (문서 페이지 `/docs`) |
 | 빈 DB 만들기(업로드로 채우는 방식) | `python -m backend.db.init --db data/processed/new.db` → `DB_PATH=data/processed/new.db uvicorn backend.app.main:app` |
 | 맞춤 메일 초안 한 번 맞추기 | `python -m backend.custom_mail.generate --db data/processed/ieum.db` (업로드하면 서버가 알아서 하므로 보통 필요 없음) |
 | 뉴스레터 키워드 후보 만들기 | `python -m backend.newsletter_keywords --db data/processed/ieum.db --build-simple` (LLM 안 씀. 업로드 뒤 자동으로도 실행됨) |
-| 고객 회신을 문의 표로 들여오기 | `python -m backend.inquiry.import_replies` (`reset_demo` 뒤 한 번. `build_base`는 이미 들여옴) |
+| 고객 회신을 문의 표로 들여오기 | `python -m backend.inquiry.import_replies` (`reset_demo` 뒤 한 번. `build_base`·`build_demo`는 이미 들여옴) |
 | 테스트 | `DB_PATH=<임시 DB 경로> python -m unittest discover -s backend/tests -t .` (실제 `ieum.db`를 가리키지 않게) |
 
 - `init`은 모든 표를 만들고 지난 호 뉴스레터만 넣습니다. 행사·참가자·설문·발행 글·연락 기록은 화면 업로드로 넣습니다. 이미 데이터가 있는 DB에는 실행을 거부합니다.
-- `build_base`·`reset_demo`·기준본의 뜻은 [docs/data-management.md](../docs/data-management.md)를 보세요.
+- 기준본 = 업로드 + 일부 처리(`build_demo`)한 시연 상태입니다. `build_base`(업로드만)·`build_demo`(채운 상태)·`reset_demo`의 뜻은 [docs/data-management.md](../docs/data-management.md)를 보세요.
 - 주소(API)와 응답, 상태·집계 규칙은 [docs/api.md](../docs/api.md)에 있습니다.
 
 ## 폴더 역할
@@ -49,7 +50,7 @@ which python                                      # .../.venv/bin/python 이 나
 | 폴더 | 하는 일 | 문서 |
 |---|---|---|
 | `app/` | API 서버. 화면마다 파일 하나(`thanks.py`, `personal_mail.py`, `inquiries.py`, `sales.py`, `dashboard.py` …)와 `main.py`(앱·조회 API) | [docs/api.md](../docs/api.md) |
-| `db/` | 표 정의(`schema.sql`), 빈 DB(`init.py`), 기준본(`build_base.py`)·초기화(`reset_demo.py`), 공통 함수(`conn.py`, `event_data.py`, `live_inputs.py`) | [docs/data-schema.md](../docs/data-schema.md), [docs/data-management.md](../docs/data-management.md) |
+| `db/` | 표 정의(`schema.sql`), 빈 DB(`init.py`), 업로드만 한 DB(`build_base.py`)·채운 기준본(`build_demo.py`)·초기화(`reset_demo.py`), 공통 함수(`conn.py`, `event_data.py`, `live_inputs.py`) | [docs/data-schema.md](../docs/data-schema.md), [docs/data-management.md](../docs/data-management.md) |
 | `config/` | 부서 5개·직무 7개·기한 규칙(`org.json`, 읽는 함수 `org.py`) | [docs/org-standard.md](../docs/org-standard.md) |
 | `thanks_mail/` | 감사 메일 문안·설정(`template.txt`, `signature.txt`, `config.json`) | [docs/thank-you-mail.md](../docs/thank-you-mail.md) |
 | `custom_mail/` | 맞춤 메일 초안 만들기(`generate.py`, `build_mails.py`, `mail_writer.py`) | [docs/personal-mail.md](../docs/personal-mail.md) |

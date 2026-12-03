@@ -72,7 +72,7 @@ python backend/reply_classifier/evaluate.py data/test/test_replies.json --no-llm
 
 ## DB로 들여오기 (문의 답변 화면)
 
-분류 결과를 문의 표(`inquiries`, `inquiry_messages`, [data-schema.md](data-schema.md) "문의 표")에 넣어야 문의 답변 화면(`/requests/replies`)에 보입니다. 기준본에는 `build_base`가 이미 들여놨고([data-management.md](data-management.md)), 다른 DB에는 `python -m backend.inquiry.import_replies`로 한 번 들여옵니다. 이후 처리 흐름은 [inquiry-flow.md](inquiry-flow.md).
+분류 결과를 문의 표(`inquiries`, `inquiry_messages`, [data-schema.md](data-schema.md) "문의 표")에 넣어야 문의 답변 화면(`/requests/replies`)에 보입니다. 기준본에는 `build_base`(`build_demo`가 이어서 씀)가 이미 들여놨고([data-management.md](data-management.md)), 다른 DB에는 `python -m backend.inquiry.import_replies`로 한 번 들여옵니다. 이후 처리 흐름은 [inquiry-flow.md](inquiry-flow.md).
 
 ```
 python -m backend.inquiry.import_replies            # 저장
@@ -94,7 +94,7 @@ python -m backend.inquiry.import_replies --dry-run  # 저장하지 않고 결과
 - 답하는 메일이 나간 날:
   - 감사 메일: `events.thanks_mail_date` (기준일 이하)
   - 맞춤 메일: 화면에서 보낸 기록(`personal_mail_drafts`), 없으면 기존 발송 기록 행사(`event_mail_settings.personal_mail_record_sent`)의 발송 기한 날짜
-  - 뉴스레터: DB에 발송 기록이 없어 `import_config.json` `newsletter_sent_dates`(시연용 가정, 2주 간격)
+  - 뉴스레터: DB에 발송 기록이 없어 `import_config.json` `newsletter_sent_dates`(7/30·8/28, `build_demo.py`의 7월호·8월호 발송일과 같음)
 - 답하는 메일이 기준일까지 안 나간 회신(기준일 09.24이면 E06 행사 R09·R14·R25: 감사 메일이 아직 안 나감)은 건너뜁니다. 기준일을 바꿔 다시 돌리면 그때 들어갑니다.
 - 자동 회신 본문의 복귀 날짜("11월 28일까지 휴가", "until Dec 3")는 받은 날 + 3영업일로 바꿔 넣습니다. 원본 테스트 파일은 그대로입니다.
 

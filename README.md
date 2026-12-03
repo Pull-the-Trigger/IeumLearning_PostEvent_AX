@@ -12,13 +12,13 @@ python -m pip install -r backend/requirements.txt
 cd frontend && npm install && cd ..
 ```
 
-**2. 시연 DB(기준본) 준비**: 기준일 9/24, 행사 E01~E06, 문의 회신 24건이 들어 있는 DB입니다.
-- 이미 받은 `ieum_demo_base.db`가 있으면 `data/processed/`에 넣고 3번으로 갑니다. `build_base`는 필요 없습니다.
-- 없으면 가상데이터 엑셀(00~04)로 만듭니다. 엑셀은 GitHub에 없으니 받은 폴더를 `--in`으로 가리킵니다.
+**2. 시연 DB(기준본) 준비**: 기준일 9/24, 행사 E01~E06, 문의 회신 24건에 더해 승인·발송·회신·뉴스레터·설문 분석을 일부 처리해 둔 DB입니다.
+- 이미 받은 `ieum_demo_base.db`가 있으면 `data/processed/`에 넣고 3번으로 갑니다. `build_base`·`build_demo`는 필요 없습니다.
+- 없으면 가상데이터 엑셀(00~04)로 만듭니다. 엑셀은 GitHub에 없으니 받은 폴더를 `--in`으로 가리킵니다. `OPENAI_API_KEY`가 필요합니다(AI 호출 약 180회, 5~6분).
   ```bash
-  python -m backend.db.build_base --db data/processed/ieum_demo_base.db --in "<가상데이터 폴더>"
+  python -m backend.db.build_demo --db data/processed/ieum_demo_base.db --in "<가상데이터 폴더>"
   ```
-  `--in`을 빼면 `data/raw/`를 읽습니다. `OPENAI_API_KEY`가 없으면 맞춤 메일이 기본 문장으로 만들어집니다(있으면 AI 문장, 약 3분).
+  `--in`을 빼면 `data/raw/`를 읽습니다. 업로드만 한 DB는 `python -m backend.db.build_base`로 따로 만들 수 있습니다.
 - 자세한 내용: [docs/data-management.md](docs/data-management.md)
 
 **3. 기준본을 쓰는 DB로 복사하고 기준일 맞추기**
