@@ -34,6 +34,14 @@ cd frontend && npm run dev              # http://localhost:3000
 
 시연 중 만든 승인·업로드를 지우고 처음으로 돌리려면 서버를 끄고 3번을 다시 실행합니다. 환경 변수(`.env`)는 [backend/README.md](backend/README.md)에 있습니다. `.env`는 커밋하지 마세요.
 
+## 배포 (Vercel + Railway)
+
+- **백엔드 (Railway)**: 저장소 루트에서 실행. 루트 `requirements.txt`(→ `backend/requirements.txt`)·`.python-version`·`railway.json`(시작 명령 `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`, 헬스체크 `/health`)을 씁니다. 볼륨을 `/data`에 붙입니다.
+  - 환경변수: `DB_PATH=/data/ieum.db`, `SEED_DB_PATH=deploy/seed.db`, `CORS_ORIGINS=https://<프론트>.vercel.app`(쉼표로 여러 개), `DEMO_TODAY=2026-09-24`, `OPENAI_API_KEY`, `OPENAI_MODEL=gpt-5.4-mini`
+  - 첫 실행 때 볼륨에 DB가 없으면 `deploy/seed.db`(시연 기준본, 가상 데이터)를 복사합니다. 이미 있으면 그대로 둡니다. 처음으로 돌리려면 볼륨의 `ieum.db`를 지우고 재시작합니다.
+- **프론트 (Vercel)**: Root Directory `frontend`, 환경변수 `NEXT_PUBLIC_API_URL=https://<백엔드>.up.railway.app` (빌드 때 들어가므로 바꾸면 다시 배포).
+- API에 로그인이 없습니다. 시연용으로만 씁니다. 설문 응답 가져오기 시뮬레이션은 `data/raw/02_*.xlsx`(GitHub에 없음)가 필요해 배포 환경에선 안내 문구만 나옵니다.
+
 ## 폴더 구조
 
 ```
