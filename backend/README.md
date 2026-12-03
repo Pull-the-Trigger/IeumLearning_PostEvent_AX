@@ -39,7 +39,7 @@ which python                                      # .../.venv/bin/python 이 나
 | 맞춤 메일 초안 한 번 맞추기 | `python -m backend.custom_mail.generate --db data/processed/ieum.db` (업로드하면 서버가 알아서 하므로 보통 필요 없음) |
 | 뉴스레터 키워드 후보 만들기 | `python -m backend.newsletter_keywords --db data/processed/ieum.db --build-simple` (LLM 안 씀. 업로드 뒤 자동으로도 실행됨) |
 | 고객 회신을 문의 표로 들여오기 | `python -m backend.inquiry.import_replies` (`reset_demo` 뒤 한 번. `build_base`·`build_demo`는 이미 들여옴) |
-| 테스트 | `DB_PATH=<임시 DB 경로> python -m unittest discover -s backend/tests -t .` (실제 `ieum.db`를 가리키지 않게) |
+| 테스트 | `DB_PATH=<임시 DB 경로> .venv/bin/python -m unittest discover -s backend/tests` (실제 `ieum.db`를 가리키지 않게) |
 
 - `init`은 모든 표를 만들고 지난 호 뉴스레터만 넣습니다. 행사·참가자·설문·발행 글·연락 기록은 화면 업로드로 넣습니다. 이미 데이터가 있는 DB에는 실행을 거부합니다.
 - 기준본 = 업로드 + 일부 처리(`build_demo`)한 시연 상태입니다. `build_base`(업로드만)·`build_demo`(채운 상태)·`reset_demo`의 뜻은 [docs/data-management.md](../docs/data-management.md)를 보세요.

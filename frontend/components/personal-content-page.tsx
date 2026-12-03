@@ -2,7 +2,7 @@
 
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronLeft, ChevronRight, Pencil, RefreshCw, RotateCcw, Search, Send, X } from "lucide-react";
+import { CalendarCheck, Check, ChevronLeft, ChevronRight, Pencil, RefreshCw, RotateCcw, Search, Send, X } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { CountBoxes } from "@/components/inquiry-common";
 import { DateField as ScheduleDateField, TimeFields } from "@/components/newsletter-page";
@@ -12,6 +12,7 @@ import { StatusText } from "@/components/status-text";
 import { PageHeader } from "@/components/page-header";
 import { createContentDraft, setContentSignature, getRecommendationType, recommendationTypes, type ContentMailDraft, type ContentMailStatus, type ContentPublication, type Recommendation, type RecommendationType, hasStory } from "@/lib/personal-content-data";
 import type { Publication } from "@/lib/newsletter-data";
+import { ApiError } from "@/lib/api";
 import { CONTENT_SAVE_FAILED, getPersonalContent, listContentDrafts, migrateLegacyContentDrafts, saveContentDraft, saveContentDrafts } from "@/lib/personal-content-api";
 import type { StatusTone } from "@/lib/dashboard-data";
 import { getHealth } from "@/lib/thanks-api";
@@ -97,21 +98,29 @@ export function PersonalContentPage() {
     return saved;
   }
   const updateDraft = async (recommendation: Recommendation, change: Partial<ContentMailDraft>) => (await updateDrafts([recommendation], change))[0];
-  /** 일괄 생성: 발송 완료·발송 예정·발송 제외인 사람은 그대로 두고, 사유별로 건너뛴 수를 돌려줌 */
-  async function createMails(recommendations: Recommendation[]) {
-    const isSent = (item: Recommendation) => { const status = drafts[item.id]?.status; return status === "sent" || status === "scheduled"; };
-    const sent = recommendations.filter(isSent);
-    const excluded = recommendations.filter((item) => !isSent(item) && drafts[item.id]?.excluded);
-    const targets = recommendations.filter((item) => !isSent(item) && !drafts[item.id]?.excluded);
-    if (targets.length) await updateDrafts(targets, { status: "review", reviewed: false });
-    return { sent: sent.length, excluded: excluded.length };
-  }
   function resetFilters() { setQuery(""); setTopic("all"); setStatusFilter("all"); setFrom(""); setTo(""); setPage(1); }
   function openPublication(publication: Publication) { setSelectedPublication(publication); setSelectedRecommendation(null); }
   // 같은 고객에게 다른 글 콘텐츠 메일이 기준일 앞뒤 14일 안에 발송·예약됐는지 (2주에 1편, REQ-B04)
   // 발송·예약 날짜를 모르거나 기준일을 못 불러왔으면 안전하게 막는다
   const withinTwoWeeks = (item: ContentMailDraft) => { const day = (item.sentAt || item.scheduledAt || "").slice(0, 10); if (!day || !today) return true; const gap = Math.abs(Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000; return Number.isNaN(gap) || gap < 14; };
   const otherSentTitle = (recommendation: Recommendation) => { const found = Object.entries(drafts).find(([key, item]) => key !== recommendation.id && key.endsWith(`:${recommendation.customer.id}`) && (item.status === "sent" || item.status === "scheduled") && withinTwoWeeks(item)); return found ? publications.find((item) => item.id === found[0].split(":")[0])?.title ?? "다른 글" : undefined; };
+  /** 일괄 흐름: 고른 사람을 상태별로 나눔 (발송 완료·예정 / 발송 제외 / 검토 대기 / 검토 완료 / 검토 완료지만 2주 안에 다른 글) */
+  function classifyBulk(items: Recommendation[]): BulkGroups {
+    const groups: BulkGroups = { done: [], excluded: [], waiting: [], reviewed: [], twoWeeks: [] };
+    for (const item of items) {
+      const draft = drafts[item.id];
+      const status = viewStatus(draft);
+      if (status === "sent" || status === "scheduled") groups.done.push(item);
+      else if (draft?.excluded) groups.excluded.push(item);
+      else if (status === "review") (otherSentTitle(item) ? groups.twoWeeks : groups.reviewed).push(item);
+      else groups.waiting.push(item);
+    }
+    return groups;
+  }
+  /** 검토 대기(초안 없음 포함)인 사람만 검토 완료로 저장. 이미 저장된 초안은 문안 그대로 */
+  const reviewMany = async (items: Recommendation[]) => { await updateDrafts(items, { status: "review", reviewed: true }); };
+  /** 검토 완료인 사람만 지금 발송, scheduledAt 이 있으면 예약 */
+  const sendMany = async (items: Recommendation[], scheduledAt?: string) => { await updateDrafts(items, scheduledAt ? { status: "scheduled", scheduledAt } : { status: "sent" }); };
   const selectedRecommendations = selectedPublication ? recommendationsFor(selectedPublication).filter(isThisRound) : [];
 
   const allRecommendations = publicationRows.flatMap((row) => row.recommendations);
@@ -156,10 +165,13 @@ export function PersonalContentPage() {
       </table>{!visible.length && <EmptyState message="조건에 맞는 발행 콘텐츠가 없습니다." />}</div>
       <div className="pagination"><span>전체 {filtered.length}편</span><div><select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }} aria-label="페이지당 콘텐츠 수"><option value="10">10편</option><option value="20">20편</option><option value="50">50편</option></select><button className="page-button" type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} aria-label="이전 페이지"><ChevronLeft size={15} /></button><span>{page} / {Math.max(1, Math.ceil(filtered.length / pageSize))}</span><button className="page-button" type="button" disabled={page >= Math.ceil(filtered.length / pageSize)} onClick={() => setPage(page + 1)} aria-label="다음 페이지"><ChevronRight size={15} /></button></div></div>
     </section>
-    {selectedPublication && <RecommendationModal publication={selectedPublication} recommendations={recommendationsFor(selectedPublication)} drafts={drafts} onClose={() => { setSelectedPublication(null); setSelectedRecommendation(null); }} onOpenCustomer={setSelectedRecommendation} onBulkGenerate={createMails} />}
+    {selectedPublication && <RecommendationModal publication={selectedPublication} recommendations={recommendationsFor(selectedPublication)} drafts={drafts} onClose={() => { setSelectedPublication(null); setSelectedRecommendation(null); }} onOpenCustomer={setSelectedRecommendation} today={today} classify={classifyBulk} onReview={reviewMany} onSend={sendMany} />}
     {selectedPublication && selectedRecommendation && <ContentDraftModal key={selectedRecommendation.id} today={today} blockedBy={otherSentTitle(selectedRecommendation)} publication={selectedPublication} recommendation={selectedRecommendation} recommendations={selectedRecommendations} draft={drafts[selectedRecommendation.id] ?? createContentDraft(selectedRecommendation, selectedPublication)} onClose={() => setSelectedRecommendation(null)} onNavigate={setSelectedRecommendation} onChange={(change) => updateDraft(selectedRecommendation, change)} />}
   </div>;
 }
+
+/** 일괄 흐름에서 고른 사람의 상태별 묶음 */
+type BulkGroups = { done: Recommendation[]; excluded: Recommendation[]; waiting: Recommendation[]; reviewed: Recommendation[]; twoWeeks: Recommendation[] };
 
 /** 이번 회차에 보낼 사람: 제외 사유가 없고, 2주에 1편 규칙으로 고른 글(primary)인 경우. 같은 사람의 다른 글은 다음 회차 후보 */
 const isThisRound = (item: Recommendation) => !item.excludedReason && item.primary !== false;
@@ -176,7 +188,7 @@ function getPublicationStatus(recommendations: Recommendation[], drafts: Record<
 
 function DateField({ value, onChange, base: baseDate }: { value: string; onChange: (value: string) => void; base?: string }) { const [open, setOpen] = useState(false); const containerRef = useRef<HTMLDivElement>(null); const base = value ? new Date(`${value}T00:00:00`) : new Date(); const [month, setMonth] = useState(new Date(base.getFullYear(), base.getMonth(), 1)); const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate(); const offset = new Date(month.getFullYear(), month.getMonth(), 1).getDay(); useEffect(() => { if (!open) return; const outside = (event: MouseEvent) => { if (containerRef.current && !containerRef.current.contains(event.target as Node)) setOpen(false); }; const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); setOpen(false); } }; document.addEventListener("mousedown", outside); document.addEventListener("keydown", escape); return () => { document.removeEventListener("mousedown", outside); document.removeEventListener("keydown", escape); }; }, [open]); return <div ref={containerRef} className="personal-content-date-field"><button type="button" onClick={() => { const shown = value || baseDate; setMonth(shown ? new Date(`${shown}T00:00:00`) : month); setOpen((current) => !current); }}>{value || "날짜 선택"}</button>{open && <div className="newsletter-calendar personal-content-calendar"><div className="newsletter-calendar-head"><strong>{month.getFullYear()}년 {month.getMonth() + 1}월</strong><div className="newsletter-calendar-nav"><button type="button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))} aria-label="이전 달"><ChevronLeft size={14} /></button><button type="button" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))} aria-label="다음 달"><ChevronRight size={14} /></button></div></div><div className="newsletter-calendar-grid"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>{Array.from({ length: offset }, (_, index) => <span key={`empty-${index}`} />)}{Array.from({ length: days }, (_, index) => { const day = index + 1; const date = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`; return <button type="button" key={date} className={date === value ? "selected" : ""} onClick={() => { onChange(date); setOpen(false); }}>{day}</button>; })}</div></div>}</div>; }
 
-function RecommendationModal({ publication, recommendations, drafts, onClose, onOpenCustomer, onBulkGenerate }: { publication: Publication; recommendations: Recommendation[]; drafts: Record<string, ContentMailDraft>; onClose: () => void; onOpenCustomer: (recommendation: Recommendation) => void; onBulkGenerate: (recommendations: Recommendation[]) => Promise<{ sent: number; excluded: number }> }) {
+function RecommendationModal({ publication, recommendations, drafts, today, classify, onClose, onOpenCustomer, onReview, onSend }: { publication: Publication; recommendations: Recommendation[]; drafts: Record<string, ContentMailDraft>; today: string | null; classify: (items: Recommendation[]) => BulkGroups; onClose: () => void; onOpenCustomer: (recommendation: Recommendation) => void; onReview: (items: Recommendation[]) => Promise<void>; onSend: (items: Recommendation[], scheduledAt?: string) => Promise<void> }) {
   useModalClose({ onClose });
   const [query, setQuery] = useState("");
   const [type, setType] = useState<RecommendationType | "all">("all");
@@ -194,22 +206,31 @@ function RecommendationModal({ publication, recommendations, drafts, onClose, on
   // 전체 선택·선택 해제는 지금 보이는 목록 기준
   const visibleIds = filtered.filter((item) => !item.excludedReason).map((item) => item.id);
   const changeSelected = (next: (current: string[]) => string[]) => { setCreateNotice(null); setSelected(next); };
-  const [generating, setGenerating] = useState(false);
-  const generate = async () => {
-    const total = selectedItems.length;
-    setGenerating(true);
+  const [busy, setBusy] = useState(false);
+  const [sendStep, setSendStep] = useState<"choose" | "schedule" | null>(null);
+  const groups = classify(selectedItems);
+  const reviewCount = groups.waiting.length;
+  const sendCount = groups.reviewed.length;
+  /** "n명 중 m명 ○○, k명은 …라 건너뛰었어요". label 은 "검토 완료"·"발송"·"예약 …" */
+  const report = (count: number, label: string, skipped: [number, string][]) => {
+    const list = skipped.filter(([n]) => n);
+    const text = list.length ? `${selectedItems.length}명 중 ${count}명 ${label}, ${list.map(([n, reason]) => `${n}명은 ${reason}`).join(", ")} 건너뛰었어요` : `${selectedItems.length}명 ${label}했어요`;
+    setCreateNotice({ text, skipped: list.length > 0 });
+  };
+  /** 저장 실패는 서버가 막은 사유(409)가 있으면 그 문구로 */
+  const run = async (work: () => Promise<void>, done: () => void) => {
+    setBusy(true);
     setCreateNotice(null);
-    let result: { sent: number; excluded: number };
-    try { result = await onBulkGenerate(selectedItems); }
-    catch { setCreateNotice({ text: CONTENT_SAVE_FAILED, skipped: true }); return; }
-    finally { setGenerating(false); }
-    const { sent, excluded } = result;
-    const created = total - sent - excluded;
-    const reasons = [sent ? `${sent}명은 이미 발송(예정)이라` : "", excluded ? `${excluded}명은 발송 제외라` : ""].filter(Boolean);
-    // 한 가지 사유로 전원을 건너뛰면 "n명 모두 …"
-    const skippedText = !created && reasons.length === 1 ? `${total}명 모두 ${sent ? "이미 발송(예정)이라" : "발송 제외라"}` : `${total}명 중 ${reasons.join(", ")}`;
-    const text = !reasons.length ? `${total}명 메일을 만들었어요` : created ? `${skippedText} 건너뛰고, ${created}명 메일을 만들었어요` : `${skippedText} 건너뛰었어요`;
-    setCreateNotice({ text, skipped: reasons.length > 0 });
+    try { await work(); done(); return true; }
+    catch (error) { setCreateNotice({ text: error instanceof ApiError && error.status === 409 && error.message ? error.message : CONTENT_SAVE_FAILED, skipped: true }); return false; }
+    finally { setBusy(false); }
+  };
+  const reviewSelected = () => { const g = groups; void run(() => onReview(g.waiting), () => report(g.waiting.length, "검토 완료", [[g.done.length, "이미 발송·예약돼서"], [g.excluded.length, "발송 제외라"], [g.reviewed.length + g.twoWeeks.length, "이미 검토 완료라"]])); };
+  const sendSelected = async (scheduledAt?: string) => {
+    const g = groups;
+    const ok = await run(() => onSend(g.reviewed, scheduledAt), () => report(g.reviewed.length, scheduledAt ? `예약(${scheduledAt.slice(5, 10).replace("-", ".")} ${scheduledAt.slice(11)})` : "발송", [[g.done.length, "이미 발송·예약돼서"], [g.excluded.length, "발송 제외라"], [g.twoWeeks.length, "2주 안에 다른 글을 받아서"], [g.waiting.length, "아직 검토 대기라"]]));
+    if (ok) setSendStep(null);
+    return ok;
   };
   const selectVisible = () => changeSelected((current) => [...current, ...visibleIds.filter((id) => !current.includes(id))]);
   const clearVisible = () => changeSelected((current) => current.filter((id) => !visibleIds.includes(id)));
@@ -239,7 +260,20 @@ function RecommendationModal({ publication, recommendations, drafts, onClose, on
     </table>{!filtered.length && <EmptyState message="조건에 맞는 추천 참가자가 없습니다." />}</div>
     <div className="personal-content-excluded">{nextRound.length > 0 && <><button type="button" className="text-button" onClick={() => setShowNext((current) => !current)}>다음 회차 후보 {nextRound.length}명 {showNext ? "닫기" : "보기"}</button>{showNext && <span>2주에 1편만 보내므로 이번 회차에는 다른 글을 받는 분들입니다. 이 글을 보낼 차례가 되면 그때 초안을 만듭니다 — {nextRound.map((item) => `${item.customer.name}${item.customer.title ? ` ${item.customer.title}` : ""}`).join(" · ")}</span>}</>}<button type="button" className="text-button" onClick={() => setShowExcluded((current) => !current)}>제외 참가자 {excluded.length}명 {showExcluded ? "닫기" : "보기"}</button>{showExcluded && <span>{excluded.map((item) => `${item.customer.name}: ${item.excludedReason}`).join(" · ")}</span>}</div>
     {createNotice && <p className={`personal-content-notice ${createNotice.skipped ? "" : "is-done"}`} role="status">{createNotice.text}</p>}
-    <div className="modal-footer"><div><button type="button" className="secondary-button" disabled={!visibleIds.length} onClick={selectVisible}>전체 선택</button><button type="button" className="text-button" disabled={!visibleIds.some((id) => selected.includes(id))} onClick={clearVisible}>선택 해제</button><span>추천 {eligible.length}명 중 <strong>{selectedItems.length}명</strong> 선택</span></div><div><button type="button" className="secondary-button" onClick={onClose}>닫기</button><button type="button" className="primary-button" disabled={!selected.length || generating} onClick={generate}>선택한 {selectedItems.length}명 메일 만들기</button></div></div>
+    <div className="modal-footer"><div><button type="button" className="secondary-button" disabled={!visibleIds.length} onClick={selectVisible}>전체 선택</button><button type="button" className="text-button" disabled={!visibleIds.some((id) => selected.includes(id))} onClick={clearVisible}>선택 해제</button><span>추천 {eligible.length}명 중 <strong>{selectedItems.length}명</strong> 선택</span></div><div><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>닫기</button><button type="button" className="secondary-button" disabled={!reviewCount || busy} onClick={reviewSelected}><Check size={14} /> 선택한 {reviewCount}명 검토 완료</button><button type="button" className="primary-button" disabled={!sendCount || busy} onClick={() => setSendStep("choose")}><Send size={14} /> 검토 완료 {sendCount}명 발송…</button></div></div>
+    {sendStep === "choose" && <BulkSendDialog count={sendCount} title={publication.title} busy={busy} onClose={() => setSendStep(null)} onNow={() => void sendSelected()} onSchedule={() => setSendStep("schedule")} />}
+    {sendStep === "schedule" && <ScheduleDialog today={today} lead={`검토 완료 ${sendCount}명에게 '${publication.title}'을 예약 발송해요.`} onClose={() => setSendStep("choose")} onConfirm={sendSelected} />}
+  </div></div>, document.body);
+}
+
+/** 일괄 발송 확인: 검토 완료인 사람에게 지금 보낼지, 예약할지 고름 (실제 메일은 보내지 않음) */
+function BulkSendDialog({ count, title, busy, onClose, onNow, onSchedule }: { count: number; title: string; busy: boolean; onClose: () => void; onNow: () => void; onSchedule: () => void }) {
+  useModalClose({ onClose, busy });
+  return createPortal(<div className="modal-backdrop confirmation-backdrop" role="presentation"><div className="send-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="personal-content-bulk-send-title">
+    <div className="send-confirm-head"><span className="send-confirm-icon" aria-hidden="true"><Send size={20} /></span><h2 id="personal-content-bulk-send-title">맞춤 콘텐츠 발송</h2></div>
+    <p>검토 완료 <strong>{count}명</strong>에게 {`'${title}'`}을 지금 보낼까요?</p>
+    <p className="send-confirm-warning">발송이 완료되면 취소할 수 없습니다. (실제 메일은 보내지 않고 발송 상태만 기록합니다.)</p>
+    <div className="send-confirm-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onClose}>취소</button><button type="button" className="secondary-button" disabled={busy} onClick={onSchedule}><CalendarCheck size={15} /> 예약 발송</button><button type="button" className="primary-button" disabled={busy} onClick={onNow}>{busy ? "처리 중..." : <><Send size={15} /> 지금 발송</>}</button></div>
   </div></div>, document.body);
 }
 
@@ -312,7 +346,7 @@ function ContentDraftModal({ publication, recommendation, recommendations, draft
 }
 
 /** 예약 발송 일시 선택. 뉴스레터 6단계 예약과 같은 달력·시간 선택, 기준일 이전·지난 시각은 막음 */
-function ScheduleDialog({ today, initial, onClose, onConfirm }: { today: string | null; initial?: string; onClose: () => void; onConfirm: (scheduledAt: string) => Promise<boolean> }) {
+function ScheduleDialog({ today, initial, lead, onClose, onConfirm }: { today: string | null; initial?: string; lead?: string; onClose: () => void; onConfirm: (scheduledAt: string) => Promise<boolean> }) {
   const [saving, setSaving] = useState(false);
   useModalClose({ onClose, busy: saving });
   const match = initial?.match(SCHEDULE_FORMAT);
@@ -328,6 +362,7 @@ function ScheduleDialog({ today, initial, onClose, onConfirm }: { today: string 
   };
   return createPortal(<div className="modal-backdrop personal-content-schedule-backdrop" role="presentation"><div className="send-confirm-modal personal-content-schedule-modal" role="dialog" aria-modal="true" aria-labelledby="personal-content-schedule-title">
     <h2 id="personal-content-schedule-title">예약 발송</h2>
+    {lead && <p>{lead}</p>}
     <div className="newsletter-schedule-grid"><label>발송 예정일<ScheduleDateField value={date} min={today || undefined} onChange={(value) => { setDate(value); setNotice(""); }} /></label><label>발송 예정 시간<TimeFields value={time} onChange={(value) => { setTime(value); setNotice(""); }} /></label></div>
     {today === "" && <p>기준일을 불러오지 못해 발송 날짜를 직접 골라 주세요.</p>}
     {notice && <p className="personal-content-schedule-notice" role="alert">{notice}</p>}
