@@ -3,7 +3,7 @@
     python backend/db/reset_demo.py          # 기준본 → ieum.db, .env DEMO_TODAY=2026-09-24
     python backend/db/reset_demo.py --save   # 지금 ieum.db 를 새 기준본으로 저장 (기준본을 바꿀 때만)
 
-기준본 = 기준일 9/24 상태 (E01~E06 업로드만 한 상태, 승인·발송 같은 사람이 한 작업 없음).
+기준본 = 기준일 9/24 상태 (E01~E06 업로드 + 일부 처리한 시연 상태: backend/db/build_demo.py. 업로드만 한 DB 는 build_base.py).
 기준일 뒤 날짜 기록(E06 후속 연락, 9/26·9/28 발행 글·설문 응답)은 없습니다.
 API 서버를 끈 뒤 실행하고, 끝나면 다시 켜 주세요 (.env 는 서버가 요청마다 읽지만, 깔끔하게 다시 시작하는 것을 권장).
 .env 는 DEMO_TODAY 줄만 바꾸고 다른 줄은 그대로 둡니다.
@@ -64,7 +64,7 @@ def main():
         print(f"기준본 저장: {BASE.relative_to(ROOT)} ({summary(BASE)})")
         return 0
     if not BASE.exists():
-        print(f"오류: 기준본 {BASE.relative_to(ROOT)} 가 없습니다. 깨끗한 DB 에서 --save 로 먼저 만들어 주세요.", file=sys.stderr)
+        print(f"오류: 기준본 {BASE.relative_to(ROOT)} 가 없습니다. build_demo 로 만든 DB 를 data/processed/ieum_demo_base.db 로 두거나, 그 DB 를 ieum.db 로 두고 --save 로 저장해 주세요.", file=sys.stderr)
         return 1
     if target.exists():
         shutil.copy2(target, target.with_name(target.stem + "_before_reset.db"))

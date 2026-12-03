@@ -76,6 +76,51 @@ class ContentDraftApiTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"DEMO_TODAY": "2026-09-20"}):
             self.save(draft(status="scheduled", reviewed=True, scheduledAt=saved["scheduledAt"]))
 
+    def test_send_requires_reviewed_and_not_excluded(self):
+        for status, extra in (("sent", {}), ("scheduled", {"scheduledAt": "2026-09-18 09:00"})):
+            self.assert_status(409, self.save, draft(status=status, reviewed=False, **extra))
+            self.assert_status(409, self.save, draft(status=status, reviewed=True, excluded=True, **extra))
+        self.assertEqual(self.items(), {})
+        # 검토 완료(저장만)는 제외·미검토여도 막지 않음
+        self.save(draft(excluded=True, status="draft"))
+
+    def test_two_week_rule_blocks_other_publication(self):
+        def other(**change):
+            return draft(recommendationId="C02:a@example.com", reviewed=True, **change)
+
+        self.save(other(status="sent"))  # 오늘 발송
+        self.assert_status(409, self.save, draft(status="sent", reviewed=True))
+        self.assert_status(409, self.save, draft(status="scheduled", reviewed=True, scheduledAt="2026-09-20 09:00"))
+        self.save(draft(status="review", reviewed=True))  # 검토 완료 저장은 가능
+        self.save(draft("b", status="sent", reviewed=True))  # 다른 사람은 가능
+        with mock.patch.dict(os.environ, {"DEMO_TODAY": "2026-10-01"}):  # 14일 이상 떨어지면 통과
+            self.assertEqual(self.save(draft(status="sent", reviewed=True))["status"], "sent")
+
+    def test_two_week_rule_counts_scheduled_and_unknown_dates(self):
+        self.save(draft("a", recommendationId="C02:a@example.com", status="scheduled", reviewed=True, scheduledAt="2026-09-25 10:00"))
+        self.assert_status(409, self.save, draft(status="sent", reviewed=True))
+        con = connect()
+        con.execute("UPDATE content_mail_drafts SET scheduled_at = NULL, draft_json = json_remove(draft_json, '$.scheduledAt')")
+        con.commit()
+        con.close()
+        self.assert_status(409, self.save, draft(status="sent", reviewed=True))  # 날짜를 모르면 막음
+
+    def test_bulk_review_then_send_or_schedule(self):
+        people = "abcd"
+        pcd.save_drafts(pcd.SaveDrafts(drafts=[draft(p, reviewed=True) for p in people]))
+        sent = pcd.save_drafts(pcd.SaveDrafts(drafts=[draft(p, status="sent", reviewed=True) for p in "ab"]))["items"]
+        self.assertTrue(all(item["sentAt"].startswith("2026-09-17 ") for item in sent))
+        pcd.save_drafts(pcd.SaveDrafts(drafts=[draft(p, status="scheduled", reviewed=True, scheduledAt="2026-09-20 09:00") for p in "cd"]))
+        self.assertEqual({k[4]: v["status"] for k, v in self.items().items()}, {"a": "sent", "b": "sent", "c": "scheduled", "d": "scheduled"})
+        # 이미 발송된 사람이 섞인 일괄: 보낸 내용은 그대로, 새 건만 반영
+        self.assertEqual(pcd.save_drafts(pcd.SaveDrafts(drafts=[draft("a", status="sent", reviewed=True)]))["items"][0]["sentAt"], sent[0]["sentAt"])
+
+    def test_bulk_with_one_blocked_cancels_all(self):
+        self.save(draft("z", recommendationId="C02:b@example.com", status="sent", reviewed=True))
+        batch = pcd.SaveDrafts(drafts=[draft("a", status="sent", reviewed=True), draft("b", status="sent", reviewed=True)])
+        self.assert_status(409, pcd.save_drafts, batch)
+        self.assertNotIn("C01:a@example.com", self.items())
+
     def test_legacy_import_keeps_existing_and_times(self):
         existing = self.save(draft("a", subject="DB 값"))
         pcd.save_drafts(pcd.SaveDrafts(drafts=[

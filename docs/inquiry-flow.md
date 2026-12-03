@@ -13,7 +13,7 @@
 ## 1. 회신 들여오기와 분류
 
 1. 고객 회신을 분류합니다(`backend/reply_classifier/classify_replies.py` → `out/reply_results.json`). 분류 기준은 [reply-classifier.md](reply-classifier.md).
-2. 분류 결과를 문의 표에 넣습니다(`python -m backend.inquiry.import_replies`). 기준본에는 `build_base`가 이미 들여놨습니다([data-management.md](data-management.md)). 화면의 [문의 등록]으로 한 건씩 만들 수도 있습니다(`POST /inquiries`).
+2. 분류 결과를 문의 표에 넣습니다(`python -m backend.inquiry.import_replies`). 기준본에는 `build_base`(`build_demo`가 이어서 씀)가 이미 들여놨습니다([data-management.md](data-management.md)). 화면의 [문의 등록]으로 한 건씩 만들 수도 있습니다(`POST /inquiries`).
 3. 처음 상태: 자동 회신·감사 인사·수신 거부 → **답변 불필요**, 나머지 → **미확인**. 추천 부서도 붙습니다(영업 문의 → 영업, 담당자 확인·사실 확인은 본문 낱말을 부서 담당 업무와 맞춰 봄, 못 찾으면 마케팅).
 
 ## 2. 문의 상태

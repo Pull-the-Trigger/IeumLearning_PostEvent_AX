@@ -1,4 +1,4 @@
-"""시연 기준본 만들기: 빈 DB + 파일 업로드만 한 상태 (사람이 한 작업은 하나도 없는 DB).
+"""업로드만 한 DB 만들기: 빈 DB + 파일 업로드만 한 상태 (사람이 한 작업은 하나도 없는 DB). 시연 기준본은 이 DB 위에 build_demo.py 가 처리를 채운 것.
 
     python -m backend.db.build_base --db data/processed/new_base.db [--in data/raw] [--today 2026-09-24]
                                     [--exclude E06 ...] [--results out/reply_results.json] [--replies data/test/test_replies.json]
@@ -18,7 +18,7 @@
 AI 키(OPENAI_API_KEY, 환경변수 또는 .env)가 있으면 맞춤 메일 초안 문장을 AI 로 만들고(수 분, 호출 수는 끝에 보여 줌),
 없으면 기본 문장으로 진행합니다. 키를 넣은 기준본과 아닌 기준본은 문장이 다르니 시연용은 키를 켜고 만드세요.
 --db 는 기본값이 없고 이미 있는 파일이면 거부합니다. 임시 파일(<db>.build-tmp)에 만든 뒤 끝나면 옮기므로 실패하면 아무것도 안 남습니다.
-쓰는 DB 는 --db 뿐입니다 (data/processed/ieum.db 는 건드리지 않음). 기준본으로 쓰려면 끝난 뒤 reset_demo.py 설명을 보세요.
+쓰는 DB 는 --db 뿐입니다 (data/processed/ieum.db 는 건드리지 않음). 시연 기준본으로 쓰려면 build_demo.py 로 이어서 채우세요 (--base 로 이 DB 를 줌).
 """
 import argparse
 import io

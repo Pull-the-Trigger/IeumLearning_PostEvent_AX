@@ -3,6 +3,7 @@ draft_json 에 통째로 두고, 조회·집계에 쓰는 값만 따로 칸에 �
 
 서버가 정하는 값: updatedAt, sentAt (발송 완료로 바뀌는 저장에서 now_str: 기준일 + 실제 시각, 화면이 보낸 값은 무시).
 예약은 scheduledAt 이 기준일 이후여야 합니다(422). 발송 완료인 초안은 다른 상태로 되돌릴 수 없습니다(409).
+발송 완료·예약으로 새로 바꾸는 저장은 발송 제외·검토 전·2주 안에 다른 글 발송·예약(REQ-B04)이면 409.
 """
 import json
 from datetime import datetime
@@ -47,6 +48,24 @@ def _check_schedule(scheduled_at):
         raise HTTPException(status_code=422, detail="기준일 이후로만 예약할 수 있습니다.")
 
 
+def _check_sendable(con, saved):
+    """발송 완료·예약으로 새로 바뀌는 저장의 규칙 (화면 개별 발송과 같게): 발송 제외 · 검토 전 · 2주에 1편(REQ-B04)."""
+    if saved.get("excluded"):
+        raise HTTPException(status_code=409, detail="발송 제외한 메일은 보낼 수 없습니다.")
+    if not saved.get("reviewed"):
+        raise HTTPException(status_code=409, detail="검토 완료한 메일만 보낼 수 있습니다.")
+    email = saved["recommendationId"].partition(":")[2]
+    rows = con.execute("SELECT sent_at, scheduled_at FROM content_mail_drafts WHERE customer_email = ? AND recommendation_id != ? "
+                       "AND status IN ('sent', 'scheduled')", [email, saved["recommendationId"]]).fetchall()
+    for row in rows:
+        try:  # 날짜를 모르면 안전하게 막음
+            gap = abs((datetime.strptime((row["sent_at"] or row["scheduled_at"] or "")[:10], "%Y-%m-%d").date() - today()).days)
+        except ValueError:
+            gap = 0
+        if gap < 14:
+            raise HTTPException(status_code=409, detail="2주 안에 다른 글을 받았거나 받을 예정이라 보낼 수 없습니다.")
+
+
 def _write(con, saved):
     publication_id, _, email = saved["recommendationId"].partition(":")
     if not publication_id or not email:
@@ -74,6 +93,8 @@ def _save(con, draft):
     unchanged = previous and previous["status"] == "scheduled" and previous.get("scheduledAt") == draft.scheduledAt
     if draft.status == "scheduled" and not unchanged:
         _check_schedule(draft.scheduledAt)
+    if draft.status in ("scheduled", "sent") and not unchanged:
+        _check_sendable(con, saved)
     saved["updatedAt"] = now_str()
     _write(con, saved)
     return saved
