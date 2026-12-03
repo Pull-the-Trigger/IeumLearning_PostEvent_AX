@@ -202,9 +202,11 @@ function RecommendationModal({ publication, recommendations, drafts, today, clas
   const isHandoff = (item: Recommendation) => item.type === "R03" && Boolean(item.excludedReason?.startsWith("영업 담당 전달"));
   const filtered = recommendations.filter((item) => { const haystack = `${item.customer.name} ${item.customer.company} ${item.customer.title} ${item.customer.email}`.toLowerCase(); const itemStatus = viewStatus(drafts[item.id]); return (isThisRound(item) || (type === "R03" && isHandoff(item))) && (!query || haystack.includes(query.toLowerCase())) && (type === "all" || item.type === type) && (status === "all" || itemStatus === status); });
   const excluded = recommendations.filter((item) => item.excludedReason);
-  const selectedItems = eligible.filter((item) => selected.includes(item.id));
+  // 발송 완료·발송 예정인 사람은 고를 수 없음 (발송 제외는 고를 수 있고 일괄 처리 때 건너뜀)
+  const sentLabel = (item: Recommendation) => { const status = drafts[item.id]?.status; return status === "sent" ? "이미 발송했어요" : status === "scheduled" ? "발송 예정이에요" : ""; };
+  const selectedItems = eligible.filter((item) => selected.includes(item.id) && !sentLabel(item));
   // 전체 선택·선택 해제는 지금 보이는 목록 기준
-  const visibleIds = filtered.filter((item) => !item.excludedReason).map((item) => item.id);
+  const visibleIds = filtered.filter((item) => !item.excludedReason && !sentLabel(item)).map((item) => item.id);
   const changeSelected = (next: (current: string[]) => string[]) => { setCreateNotice(null); setSelected(next); };
   const [busy, setBusy] = useState(false);
   const [sendStep, setSendStep] = useState<"choose" | "schedule" | null>(null);
@@ -249,7 +251,7 @@ function RecommendationModal({ publication, recommendations, drafts, today, clas
         const itemStatus = viewStatus(drafts[item.id]);
         const evidence = [item.evidenceSource[0], item.supportingEvidence[0], item.reason].filter(Boolean).join(" · ");
         return <tr key={item.id} onClick={() => { if (!item.excludedReason) onOpenCustomer(item); }} className={`personal-content-customer-row ${item.excludedReason ? "is-excluded" : ""}`}>
-          <td onClick={(event) => event.stopPropagation()}><input type="checkbox" disabled={Boolean(item.excludedReason)} checked={selected.includes(item.id)} onChange={() => changeSelected((current) => current.includes(item.id) ? current.filter((id) => id !== item.id) : [...current, item.id])} aria-label={`${item.customer.name} 선택`} /></td>
+          <td onClick={(event) => event.stopPropagation()}><input type="checkbox" disabled={Boolean(item.excludedReason) || Boolean(sentLabel(item))} title={sentLabel(item) || undefined} checked={selected.includes(item.id) && !sentLabel(item)} onChange={() => changeSelected((current) => current.includes(item.id) ? current.filter((id) => id !== item.id) : [...current, item.id])} aria-label={`${item.customer.name} 선택`} /></td>
           <td><strong>{item.customer.name}</strong><small>{item.customer.company || "미등록"} · {item.customer.title || "미등록"}</small></td>
           <td><StatusText tone="pending">{reasonName(item.type)}</StatusText>{item.excludedReason?.startsWith("영업 담당 전달") ? <small>영업 담당 전달</small> : item.primary && item.otherPublicationTitles?.length ? <small>이번 회차 추천</small> : null}</td>
           <td className="personal-content-evidence" title={evidence}>{evidence}</td>
