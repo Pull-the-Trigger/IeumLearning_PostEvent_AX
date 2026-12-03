@@ -1,0 +1,12 @@
+{
+  "_설명": "고객 회신 들여오기 설정 (backend/inquiry/import_replies.py). 시연용 가정 값이라 실제 발송 기록이 생기면 바꿔야 함",
+  "newsletter_sent_dates": ["2026-07-30", "2026-08-28"],
+  "_newsletter_sent_dates": "뉴스레터 발송일(월 1회). backend/db/build_demo.py 의 7월호·8월호 발송일과 같아야 함. 회신은 행사 뒤·기준일 전 가장 최근 발송일의 뉴스레터에 답한 것으로 봄",
+  "newsletter_subject": "이번 주 추천 글",
+  "newsletter_body": "관심 분야에 맞춰 고른 이음러닝 발행 글을 모아 보낸 뉴스레터예요.",
+  "mail_hour": {"thanks_mail": "10:00", "custom_mail": "10:00", "newsletter": "08:00"},
+  "window_business_days": 15,
+  "_window_business_days": "받은 날짜를 기준일 전 몇 영업일 안에서 고를지 (너무 오래된 문의가 생기지 않게)",
+  "auto_reply_return_business_days": 3,
+  "_auto_reply_return_business_days": "자동 회신 본문의 복귀 날짜를 받은 날 + 몇 영업일로 바꿀지"
+}

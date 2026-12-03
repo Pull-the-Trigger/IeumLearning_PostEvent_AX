@@ -1,0 +1,4 @@
+{
+  "_note": "record_sent: 맞춤 메일을 '기존 발송 기록'으로 발송 완료 처리할 행사의 처음 값. 행사별 설정(event_mail_settings.personal_mail_record_sent)에 처음 넣을 때만 쓰고 그 뒤로는 DB 값이 기준. 새 행사는 '아님'. 원본 데이터에 맞춤 메일 발송 칸이 없어 감사 메일 원본 발송 기록(events.thanks_mail_sent='Y')과 같은 행사로 둔 시연용 가정. 발송 기한 날짜가 기준일 이하일 때만 적용 (docs/personal-mail.md)",
+  "record_sent": ["E01", "E02", "E04"]
+}
