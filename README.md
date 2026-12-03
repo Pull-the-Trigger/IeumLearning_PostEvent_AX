@@ -36,7 +36,7 @@ cd frontend && npm run dev              # http://localhost:3000
 
 ## 배포 (Vercel + Railway)
 
-- **백엔드 (Railway)**: 저장소 루트에서 실행. 루트 `requirements.txt`(→ `backend/requirements.txt`)·`.python-version`·`railway.json`(시작 명령 `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`, 헬스체크 `/health`)을 씁니다. 볼륨을 `/data`에 붙입니다.
+- **백엔드 (Railway)**: 저장소 루트에서 실행. 루트 `requirements.txt`(패키지 목록 본문. `backend/requirements.txt`는 이를 가리키기만 함)·`.python-version`·`railway.json`(시작 명령 `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`, 헬스체크 `/health`)을 씁니다. 볼륨을 `/data`에 붙입니다.
   - 환경변수: `DB_PATH=/data/ieum.db`, `SEED_DB_PATH=deploy/seed.db`, `CORS_ORIGINS=https://<프론트>.vercel.app`(쉼표로 여러 개), `DEMO_TODAY=2026-09-24`, `OPENAI_API_KEY`, `OPENAI_MODEL=gpt-5.4-mini`
   - 첫 실행 때 볼륨에 DB가 없으면 `deploy/seed.db`(시연 기준본, 가상 데이터)를 복사합니다. 이미 있으면 그대로 둡니다. 처음으로 돌리려면 볼륨의 `ieum.db`를 지우고 재시작합니다.
 - **프론트 (Vercel)**: Root Directory `frontend`, 환경변수 `NEXT_PUBLIC_API_URL=https://<백엔드>.up.railway.app` (빌드 때 들어가므로 바꾸면 다시 배포).
