@@ -240,3 +240,5 @@ out/
 *.sqlite
 *.sqlite3
 .claude/
+# 예외: 배포 첫 실행용 시연 기준본 (가상 데이터, SEED_DB_PATH)
+!deploy/seed.db

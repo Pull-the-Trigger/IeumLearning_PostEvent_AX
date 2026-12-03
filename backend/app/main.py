@@ -38,7 +38,7 @@ from backend.app.sales import router as sales_router
 from backend.app.thanks import router as thanks_router
 from backend.app.upload_history import router as upload_history_router
 from backend.app.uploads import router as uploads_router
-from backend.db.conn import connect, demo_today, read_env, today
+from backend.db.conn import connect, demo_today, read_env, seed_if_missing, today
 from backend.inquiry import department_requests as dept_rules
 from backend.inquiry import rules as inquiry_rules
 from backend.sales import performance as sales_performance_data
@@ -54,6 +54,7 @@ today()  # DEMO_TODAY 형식이 틀리면 서버 시작 때 바로 오류
 def _ensure_schema():
     """기존 DB 에 새 표·칸 추가 (backend/db/event_data.py ensure_schema). DB 가 아직 없으면 건너뜀."""
     from backend.db.event_data import ensure_schema
+    seed_if_missing()  # 배포 첫 실행: SEED_DB_PATH 가 있고 DB_PATH 파일이 없으면 시드 DB 복사 (backend/db/conn.py)
     con = connect()
     try:
         ensure_schema(con)

@@ -74,6 +74,27 @@ def db_path():
     return p if p.is_absolute() else ROOT / p
 
 
+def seed_if_missing():
+    """배포 첫 실행용: SEED_DB_PATH 가 있고 DB_PATH 파일이 아직 없을 때만 시드 DB 를 복사. 복사했으면 True.
+    SEED_DB_PATH 가 없으면(로컬·테스트) 아무것도 안 함. 이미 DB 가 있으면 건드리지 않음 (재배포해도 볼륨 데이터 유지)."""
+    value = read_env("SEED_DB_PATH")
+    target = db_path()
+    if not value or target.exists():
+        return False
+    seed = Path(value).expanduser()
+    seed = seed if seed.is_absolute() else ROOT / seed
+    if not seed.exists():
+        raise FileNotFoundError(f"SEED_DB_PATH 파일이 없습니다: {seed}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".seed-tmp")
+    with sqlite3.connect(f"file:{seed}?mode=ro", uri=True) as s, sqlite3.connect(tmp) as d:
+        s.backup(d)
+    s.close()
+    d.close()
+    tmp.replace(target)
+    return True
+
+
 def body_hash(subject, body):
     """메일 초안 승인 확인용 값 sha256(subject + "\n" + body). 제목만 바뀌어도 달라짐 → 다시 승인."""
     return hashlib.sha256(f"{subject or ''}\n{body or ''}".encode("utf-8")).hexdigest()
