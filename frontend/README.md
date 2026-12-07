@@ -4,7 +4,7 @@
 
 ## 실행
 
-백엔드 서버(`uvicorn backend.app.main:app --reload`, 순서는 [루트 README](../README.md))를 먼저 켭니다.
+백엔드 서버(`uvicorn backend.app.main:app --reload`, 순서는 [docs/setup.md](../docs/setup.md))를 먼저 켭니다.
 
 ```bash
 cd frontend
